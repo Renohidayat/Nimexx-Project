@@ -1,9 +1,39 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 class FavoriteService {
   static final _firestore = FirebaseFirestore.instance;
   static final _auth = FirebaseAuth.instance;
+
+  static String safeDocId(String raw) => raw.replaceAll('/', '__');
+
+  /// Konversi slug anime ke nama FCM topic yang valid ([a-zA-Z0-9_], max 490 char)
+  static String _topicSafe(String slug) {
+    final safe = slug.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
+    return safe.length > 490 ? safe.substring(0, 490) : safe;
+  }
+
+  /// Nama topik FCM resmi untuk anime tertentu
+  static String topicForAnime(String slug) => 'anime_${_topicSafe(slug)}';
+
+  /// Sinkronisasi topik FCM untuk semua anime favorit user yang sudah tersimpan sebelumnya.
+  static Future<void> syncFavoriteTopics() async {
+    if (kIsWeb) return;
+    final user = _auth.currentUser;
+    if (user == null) return;
+    try {
+      final favorites = await getUserFavorites(user.uid);
+      for (final fav in favorites) {
+        final slug = (fav['endpoint'] ?? '').toString().trim();
+        if (slug.isEmpty) continue;
+        try {
+          await FirebaseMessaging.instance.subscribeToTopic(topicForAnime(slug));
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
 
   static Future<bool> isSaved(String endpoint) async {
     final user = _auth.currentUser;
@@ -14,7 +44,7 @@ class FavoriteService {
             .collection('users')
             .doc(user.uid)
             .collection('favorites')
-            .doc(endpoint)
+            .doc(safeDocId(endpoint))
             .get();
 
     return doc.exists;
@@ -32,13 +62,19 @@ class FavoriteService {
         .collection('users')
         .doc(user.uid)
         .collection('favorites')
-        .doc(endpoint);
+        .doc(safeDocId(endpoint));
 
     final userDocRef = _firestore.collection('users').doc(user.uid);
     final doc = await docRef.get();
 
     if (doc.exists) {
       await docRef.delete();
+      // Unsubscribe dari FCM topic anime ini
+      if (!kIsWeb) {
+        try {
+          await FirebaseMessaging.instance.unsubscribeFromTopic(topicForAnime(endpoint));
+        } catch (_) {}
+      }
       try {
         final userDoc = await userDocRef.get();
         if (userDoc.exists) {
@@ -57,6 +93,12 @@ class FavoriteService {
         'thumb': imageUrl,
         'savedAt': FieldValue.serverTimestamp(),
       });
+      // Subscribe ke FCM topic anime ini agar dapat notif episode baru
+      if (!kIsWeb) {
+        try {
+          await FirebaseMessaging.instance.subscribeToTopic(topicForAnime(endpoint));
+        } catch (_) {}
+      }
       try {
         final userDoc = await userDocRef.get();
         final list = List<dynamic>.from(userDoc.data()?['public_favorites'] ?? []);

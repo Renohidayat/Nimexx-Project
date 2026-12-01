@@ -203,15 +203,18 @@ class _EpisodeViewChartState extends State<EpisodeViewChart> {
                               colors:
                                   isToday
                                       ? [
-                                        Colors.blueAccent,
-                                        Colors.lightBlueAccent,
+                                        const Color(0xFF60A5FA),
+                                        const Color(0xFF3B82F6),
                                       ]
                                       : isDark
                                       ? [
-                                        Colors.indigoAccent,
-                                        Colors.deepPurpleAccent,
+                                        const Color(0xFFE54B3C),
+                                        const Color(0xFFD93829),
                                       ]
-                                      : [Colors.indigo, Colors.purpleAccent],
+                                      : [
+                                        const Color(0xFFE54B3C),
+                                        const Color(0xFFD93829),
+                                      ],
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                             ),
@@ -265,8 +268,8 @@ class _EpisodeViewChartState extends State<EpisodeViewChart> {
                   gradient: LinearGradient(
                     colors:
                         isDark
-                            ? [Colors.indigoAccent, Colors.purpleAccent]
-                            : [Colors.indigo, Colors.purpleAccent],
+                            ? [const Color(0xFFE54B3C), const Color(0xFFD93829)]
+                            : [const Color(0xFFE54B3C), const Color(0xFFD93829)],
                   ),
                   borderRadius: BorderRadius.circular(3),
                 ),

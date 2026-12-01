@@ -1,117 +1,464 @@
-import 'package:firebase_remote_config/firebase_remote_config.dart';
-import 'package:flutter/foundation.dart'; // untuk kIsWeb
+import 'dart:async';
 import 'dart:convert';
+import 'package:firebase_remote_config/firebase_remote_config.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+enum AppGateMode {
+  none,
+  maintenance,
+  forceUpdate,
+}
+
+class AppGateState {
+  final AppGateMode mode;
+  final String currentVersion;
+  final int currentBuildNumber;
+  final String minVersion;
+  final int minBuildNumber;
+  final String latestVersion;
+  final String title;
+  final String reason;
+  final String downloadUrl;
+  final String? startDate;
+  final String? endDate;
+  final int? durationMinutes;
+  final List<String> newFeatures;
+  final bool isChecking;
+
+  const AppGateState({
+    required this.mode,
+    required this.currentVersion,
+    required this.currentBuildNumber,
+    required this.minVersion,
+    required this.minBuildNumber,
+    required this.latestVersion,
+    required this.title,
+    required this.reason,
+    required this.downloadUrl,
+    this.startDate,
+    this.endDate,
+    this.durationMinutes,
+    this.newFeatures = const [],
+    this.isChecking = false,
+  });
+
+  factory AppGateState.none({
+    String currentVersion = RemoteConfigService.fallbackAppVersion,
+    int currentBuildNumber = RemoteConfigService.fallbackBuildNumber,
+  }) {
+    return AppGateState(
+      mode: AppGateMode.none,
+      currentVersion: currentVersion,
+      currentBuildNumber: currentBuildNumber,
+      minVersion: currentVersion,
+      minBuildNumber: currentBuildNumber,
+      latestVersion: currentVersion,
+      title: '',
+      reason: '',
+      downloadUrl: RemoteConfigService.defaultUpdateLink,
+    );
+  }
+
+  bool get isBlocked => mode != AppGateMode.none;
+  bool get isMaintenance => mode == AppGateMode.maintenance;
+  bool get isForceUpdate => mode == AppGateMode.forceUpdate;
+
+  String get targetVersionLabel {
+    if (latestVersion.trim().isNotEmpty &&
+        RemoteConfigService.compareVersions(latestVersion, minVersion) >= 0) {
+      return latestVersion.trim();
+    }
+    return minVersion.trim().isNotEmpty ? minVersion.trim() : currentVersion;
+  }
+
+  AppGateState copyWith({
+    AppGateMode? mode,
+    String? currentVersion,
+    int? currentBuildNumber,
+    String? minVersion,
+    int? minBuildNumber,
+    String? latestVersion,
+    String? title,
+    String? reason,
+    String? downloadUrl,
+    String? startDate,
+    String? endDate,
+    int? durationMinutes,
+    List<String>? newFeatures,
+    bool? isChecking,
+  }) {
+    return AppGateState(
+      mode: mode ?? this.mode,
+      currentVersion: currentVersion ?? this.currentVersion,
+      currentBuildNumber: currentBuildNumber ?? this.currentBuildNumber,
+      minVersion: minVersion ?? this.minVersion,
+      minBuildNumber: minBuildNumber ?? this.minBuildNumber,
+      latestVersion: latestVersion ?? this.latestVersion,
+      title: title ?? this.title,
+      reason: reason ?? this.reason,
+      downloadUrl: downloadUrl ?? this.downloadUrl,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
+      durationMinutes: durationMinutes ?? this.durationMinutes,
+      newFeatures: newFeatures ?? this.newFeatures,
+      isChecking: isChecking ?? this.isChecking,
+    );
+  }
+}
 
 class RemoteConfigService {
-  static String _baseUrl = 'http://192.168.100.228:8000/api/v1'; // Default fallback
+  static const String _defaultApiUrl = 'https://ylnime-api.vercel.app/api/v1';
+  static const String defaultUpdateLink =
+      'https://play.google.com/store/apps/details?id=com.rennv.nimexxv2';
+  static const String fallbackAppVersion = '1.0.0';
+  static const int fallbackBuildNumber = 1;
+
+  static const MethodChannel _appInfoChannel =
+      MethodChannel('com.rennv.nimexxv2/app_info');
+
+  static String _baseUrl = _defaultApiUrl;
+  static String _installedVersion = fallbackAppVersion;
+  static int _installedBuildNumber = fallbackBuildNumber;
+  static bool _isInitialized = false;
+  static StreamSubscription<RemoteConfigUpdate>? _configUpdateSub;
+  static Future<void>? _launchSyncFuture;
+
+  static final ValueNotifier<AppGateState> gateNotifier =
+      ValueNotifier<AppGateState>(AppGateState.none());
 
   static String get baseUrl => _baseUrl;
+  static String get installedVersion => _installedVersion;
+  static int get installedBuildNumber => _installedBuildNumber;
 
-  // ✅ Getter untuk maintenance
+  static String _normalizeBaseUrl(String raw) {
+    final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isEmpty) return _defaultApiUrl;
+    return trimmed.endsWith('/api/v1') ? trimmed : '$trimmed/api/v1';
+  }
+
+  /// Validates external download/update URLs to allow only safe HTTP/HTTPS/Market links.
+  static String sanitizeUpdateUrl(
+    String? rawUrl, {
+    String fallback = defaultUpdateLink,
+  }) {
+    final candidate = (rawUrl ?? '').trim();
+    if (candidate.isEmpty) return fallback;
+
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || !uri.hasScheme) return fallback;
+
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https' || scheme == 'http') {
+      return uri.host.isNotEmpty ? candidate : fallback;
+    }
+    if (scheme == 'market') {
+      return uri.toString().startsWith('market://details')
+          ? candidate
+          : fallback;
+    }
+    return fallback;
+  }
+
+  /// Parses SemVer strings such as `1.2.3`, `v1.2.3`, or `1.2.3+4` into integer parts.
+  static List<int> _parseVersionParts(String raw) {
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first;
+    final core = cleaned.split('-').first;
+    if (core.isEmpty) return const [0, 0, 0];
+
+    return core.split('.').map((seg) {
+      final digits = RegExp(r'^\d+').stringMatch(seg.trim());
+      return int.tryParse(digits ?? '') ?? 0;
+    }).toList();
+  }
+
+  /// Returns negative if `a < b`, `0` if equal, and positive if `a > b`.
+  static int compareVersions(String a, String b) {
+    final partsA = _parseVersionParts(a);
+    final partsB = _parseVersionParts(b);
+    final maxLen =
+        partsA.length > partsB.length ? partsA.length : partsB.length;
+
+    for (int i = 0; i < maxLen; i++) {
+      final va = i < partsA.length ? partsA[i] : 0;
+      final vb = i < partsB.length ? partsB[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+
+  /// Checks whether the installed app fails the minimum version/build gate.
+  static bool isVersionOutdated({
+    required String currentVersion,
+    required int currentBuildNumber,
+    required String minVersion,
+    required int minBuildNumber,
+    String latestVersion = '',
+    bool forceUpdateFlag = false,
+  }) {
+    if (minBuildNumber > 0 && currentBuildNumber < minBuildNumber) {
+      return true;
+    }
+    if (minVersion.trim().isNotEmpty &&
+        compareVersions(currentVersion, minVersion) < 0) {
+      return true;
+    }
+    if (forceUpdateFlag &&
+        latestVersion.trim().isNotEmpty &&
+        compareVersions(currentVersion, latestVersion) < 0) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Computes deterministic [AppGateState] from config values + installed app version.
+  static AppGateState evaluateGateState({
+    required bool maintenance,
+    required String currentVersion,
+    required int currentBuildNumber,
+    required String minVersion,
+    required int minBuildNumber,
+    required String latestVersion,
+    required bool forceUpdateFlag,
+    required String updateLink,
+    String? maintenanceTitle,
+    String? maintenanceReason,
+    String? maintenanceStartDate,
+    String? maintenanceEndDate,
+    int? maintenanceDurationMinutes,
+    String? updateTitle,
+    String? updateMessage,
+    List<String>? newFeatures,
+    bool isChecking = false,
+  }) {
+    final safeUrl = sanitizeUpdateUrl(updateLink);
+    final parsedFeatures = newFeatures ?? const <String>[];
+
+    if (maintenance) {
+      final resolvedReason = (maintenanceReason ?? '').trim().isNotEmpty
+          ? maintenanceReason!.trim()
+          : 'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan keamanan layanan.';
+      return AppGateState(
+        mode: AppGateMode.maintenance,
+        currentVersion: currentVersion,
+        currentBuildNumber: currentBuildNumber,
+        minVersion: minVersion,
+        minBuildNumber: minBuildNumber,
+        latestVersion: latestVersion,
+        title: (maintenanceTitle ?? '').trim().isNotEmpty
+            ? maintenanceTitle!.trim()
+            : 'Pemeliharaan Sistem',
+        reason: resolvedReason,
+        downloadUrl: safeUrl,
+        startDate: maintenanceStartDate,
+        endDate: maintenanceEndDate,
+        durationMinutes: maintenanceDurationMinutes,
+        newFeatures: parsedFeatures,
+        isChecking: isChecking,
+      );
+    }
+
+    final outdated = isVersionOutdated(
+      currentVersion: currentVersion,
+      currentBuildNumber: currentBuildNumber,
+      minVersion: minVersion,
+      minBuildNumber: minBuildNumber,
+      latestVersion: latestVersion,
+      forceUpdateFlag: forceUpdateFlag,
+    );
+
+    if (outdated) {
+      final resolvedMsg = (updateMessage ?? '').trim().isNotEmpty
+          ? updateMessage!.trim()
+          : 'Versi aplikasi ini sudah tidak didukung demi keamanan akun dan stabilitas streaming. Silakan unduh versi terbaru untuk melanjutkan.';
+      return AppGateState(
+        mode: AppGateMode.forceUpdate,
+        currentVersion: currentVersion,
+        currentBuildNumber: currentBuildNumber,
+        minVersion: minVersion,
+        minBuildNumber: minBuildNumber,
+        latestVersion: latestVersion,
+        title: (updateTitle ?? '').trim().isNotEmpty
+            ? updateTitle!.trim()
+            : 'Pembaruan Wajib Tersedia',
+        reason: resolvedMsg,
+        downloadUrl: safeUrl,
+        newFeatures: parsedFeatures,
+        isChecking: isChecking,
+      );
+    }
+
+    return AppGateState.none(
+      currentVersion: currentVersion,
+      currentBuildNumber: currentBuildNumber,
+    ).copyWith(isChecking: isChecking);
+  }
+
   static bool get isMaintenance {
-    if (kIsWeb) return false; // Web tidak support maintenance
+    if (kIsWeb) return false;
     final value = FirebaseRemoteConfig.instance.getBool('maintenance');
-    debugPrint('🚧 isMaintenance: $value');
+    debugPrint('isMaintenance: $value');
     return value;
   }
 
-  // ✅ Getter untuk update link dengan validasi
   static String get updateLink {
-    if (kIsWeb) return ''; // Web tidak butuh update link
+    if (kIsWeb) return '';
     final value = FirebaseRemoteConfig.instance.getString('update_link');
-    debugPrint('🔗 updateLink: $value');
-
-    // Validasi URL
-    if (value.isEmpty) {
-      debugPrint('⚠️ Update link kosong!');
-      return 'https://play.google.com/store/apps/details?id=com.rennv.nimexx'; // fallback
-    }
-
-    try {
-      final uri = Uri.parse(value);
-      if (!uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https')) {
-        debugPrint('⚠️ URL tidak valid: $value');
-        return 'https://play.google.com/store/apps/details?id=com.rennv.nimexx'; // fallback
-      }
-    } catch (e) {
-      debugPrint('❌ Error parsing URL: $e');
-      return 'https://play.google.com/store/apps/details?id=com.rennv.nimexx'; // fallback
-    }
-
-    return value;
+    return sanitizeUpdateUrl(value);
   }
 
-  // 🆕 Getter untuk tanggal mulai maintenance
   static String? get maintenanceStartDate {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString(
       'maintenance_start_date',
     );
-    debugPrint('📅 maintenanceStartDate: $value');
     return value.isEmpty ? null : value;
   }
 
-  // 🆕 Getter untuk tanggal selesai maintenance
   static String? get maintenanceEndDate {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString(
       'maintenance_end_date',
     );
-    debugPrint('📅 maintenanceEndDate: $value');
     return value.isEmpty ? null : value;
   }
 
-  // 🆕 Getter untuk alasan maintenance
   static String? get maintenanceReason {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString('maintenance_reason');
-    debugPrint('📝 maintenanceReason: $value');
     return value.isEmpty ? null : value;
   }
 
-  // 🆕 Getter untuk list fitur baru
   static List<String>? get newFeatures {
     if (kIsWeb) return null;
-
     try {
       final value = FirebaseRemoteConfig.instance.getString('new_features');
-      debugPrint('✨ newFeatures JSON: $value');
-
       if (value.isEmpty) return null;
-
       final List<dynamic> featuresList = json.decode(value);
-      final result = featuresList.cast<String>();
-      debugPrint('✨ parsed newFeatures: $result');
-      return result;
+      return featuresList.map((e) => e.toString()).toList();
     } catch (e) {
-      debugPrint('❌ Error parsing new_features: $e');
+      debugPrint('Error parsing new_features: $e');
       return null;
     }
   }
 
-  // 🆕 Getter untuk judul maintenance (opsional)
   static String? get maintenanceTitle {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString('maintenance_title');
-    debugPrint('🏷️ maintenanceTitle: $value');
     return value.isEmpty ? null : value;
   }
 
-  // 🆕 Getter untuk estimasi durasi maintenance (dalam menit)
   static int? get maintenanceDurationMinutes {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getInt(
       'maintenance_duration_minutes',
     );
-    debugPrint('⏱️ maintenanceDurationMinutes: $value');
     return value == 0 ? null : value;
   }
 
-  static Future<void> init() async {
-    // 👉 Cek jika sedang berjalan di Web
+  static String get minVersion {
+    if (kIsWeb) return _installedVersion;
+    final value = FirebaseRemoteConfig.instance.getString('min_version').trim();
+    return value.isEmpty ? fallbackAppVersion : value;
+  }
+
+  static int get minBuildNumber {
+    if (kIsWeb) return _installedBuildNumber;
+    final value = FirebaseRemoteConfig.instance.getInt('min_build_number');
+    return value <= 0 ? fallbackBuildNumber : value;
+  }
+
+  static String get latestVersion {
+    if (kIsWeb) return _installedVersion;
+    final value =
+        FirebaseRemoteConfig.instance.getString('latest_version').trim();
+    return value.isEmpty ? minVersion : value;
+  }
+
+  static bool get forceUpdateFlag {
+    if (kIsWeb) return false;
+    return FirebaseRemoteConfig.instance.getBool('force_update');
+  }
+
+  static String? get updateTitle {
+    if (kIsWeb) return null;
+    final value = FirebaseRemoteConfig.instance.getString('update_title').trim();
+    return value.isEmpty ? null : value;
+  }
+
+  static String? get updateMessage {
+    if (kIsWeb) return null;
+    final value =
+        FirebaseRemoteConfig.instance.getString('update_message').trim();
+    return value.isEmpty ? null : value;
+  }
+
+  static bool get isUpdateRequired => gateNotifier.value.isForceUpdate;
+
+  static Future<void> _loadInstalledVersion() async {
+    if (kIsWeb) return;
+    try {
+      final info = await _appInfoChannel.invokeMapMethod<String, dynamic>(
+        'getAppVersion',
+      );
+      if (info != null) {
+        final rawVer = (info['versionName'] ?? '').toString().trim();
+        final rawBuild = info['buildNumber'];
+        if (rawVer.isNotEmpty) {
+          _installedVersion = rawVer;
+        }
+        if (rawBuild is num && rawBuild.toInt() > 0) {
+          _installedBuildNumber = rawBuild.toInt();
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed reading native version, using fallback: $e');
+    }
+  }
+
+  static RemoteConfigSettings _defaultConfigSettings() {
+    return RemoteConfigSettings(
+      fetchTimeout: const Duration(seconds: 6),
+      minimumFetchInterval:
+          kDebugMode ? const Duration(seconds: 30) : const Duration(minutes: 10),
+    );
+  }
+
+  static void _syncStateFromConfig({bool isChecking = false}) {
+    if (kIsWeb) return;
+    final remoteConfig = FirebaseRemoteConfig.instance;
+    final ylnimeRemoteUrl = remoteConfig.getString('ylnime_api_base_url');
+    if (ylnimeRemoteUrl.isNotEmpty) {
+      _baseUrl = _normalizeBaseUrl(ylnimeRemoteUrl);
+    }
+
+    gateNotifier.value = evaluateGateState(
+      maintenance: isMaintenance,
+      currentVersion: _installedVersion,
+      currentBuildNumber: _installedBuildNumber,
+      minVersion: minVersion,
+      minBuildNumber: minBuildNumber,
+      latestVersion: latestVersion,
+      forceUpdateFlag: forceUpdateFlag,
+      updateLink: updateLink,
+      maintenanceTitle: maintenanceTitle,
+      maintenanceReason: maintenanceReason,
+      maintenanceStartDate: maintenanceStartDate,
+      maintenanceEndDate: maintenanceEndDate,
+      maintenanceDurationMinutes: maintenanceDurationMinutes,
+      updateTitle: updateTitle,
+      updateMessage: updateMessage,
+      newFeatures: newFeatures,
+      isChecking: isChecking,
+    );
+  }
+
+  static Future<void> init({bool waitForFetch = true}) async {
+    await _loadInstalledVersion();
+
     if (kIsWeb) {
       debugPrint(
-        '⚠️ Remote Config tidak tersedia di Web. Menggunakan default baseUrl.',
+        'Remote Config tidak tersedia di Web. Menggunakan default baseUrl.',
       );
       return;
     }
@@ -119,110 +466,155 @@ class RemoteConfigService {
     try {
       final remoteConfig = FirebaseRemoteConfig.instance;
 
-      // 🆕 Set default values untuk parameter baru
       await remoteConfig.setDefaults({
-        'api_base_url': _baseUrl,
+        'ylnime_api_base_url': _defaultApiUrl,
+        'api_base_url': _defaultApiUrl,
         'maintenance': false,
-        'update_link':
-            'https://play.google.com/store/apps/details?id=com.rennv.nimexx',
+        'update_link': defaultUpdateLink,
         'maintenance_start_date': '',
         'maintenance_end_date': '',
         'maintenance_reason':
-            'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan menambahkan fitur-fitur terbaru.',
+            'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan keamanan layanan.',
         'new_features': '[]',
         'maintenance_title': '',
         'maintenance_duration_minutes': 0,
+        'min_version': fallbackAppVersion,
+        'min_build_number': fallbackBuildNumber,
+        'latest_version': fallbackAppVersion,
+        'force_update': false,
+        'update_title': 'Pembaruan Wajib Tersedia',
+        'update_message':
+            'Demi keamanan akun dan kelancaran streaming, silakan perbarui Nimexx ke versi terbaru untuk melanjutkan.',
       });
 
-      await remoteConfig.setConfigSettings(
-        RemoteConfigSettings(
-          fetchTimeout: const Duration(seconds: 10),
-          minimumFetchInterval: Duration.zero, // untuk testing
-        ),
-      );
+      await remoteConfig.setConfigSettings(_defaultConfigSettings());
+      _isInitialized = true;
+      _syncStateFromConfig();
+      _attachRealtimeListener();
 
-      debugPrint('📡 Fetching Remote Config...');
-      await remoteConfig.fetchAndActivate();
-
-      final remoteUrl = remoteConfig.getString('api_base_url');
-
-      if (remoteUrl.isNotEmpty) {
-        _baseUrl = remoteUrl;
+      if (waitForFetch) {
+        await refreshInBackground();
       }
-
-      // Debug semua parameter (termasuk yang baru)
-      debugPrint('✅ Remote Config initialized:');
-      debugPrint('   - API base URL: $_baseUrl');
-      debugPrint('   - Maintenance: ${remoteConfig.getBool('maintenance')}');
-      debugPrint('   - Update Link: ${remoteConfig.getString('update_link')}');
-      debugPrint(
-        '   - Maintenance Start: ${remoteConfig.getString('maintenance_start_date')}',
-      );
-      debugPrint(
-        '   - Maintenance End: ${remoteConfig.getString('maintenance_end_date')}',
-      );
-      debugPrint(
-        '   - Maintenance Reason: ${remoteConfig.getString('maintenance_reason')}',
-      );
-      debugPrint(
-        '   - New Features: ${remoteConfig.getString('new_features')}',
-      );
-      debugPrint(
-        '   - Maintenance Title: ${remoteConfig.getString('maintenance_title')}',
-      );
-      debugPrint(
-        '   - Maintenance Duration: ${remoteConfig.getInt('maintenance_duration_minutes')} minutes',
-      );
-      debugPrint('   - Last Fetch Time: ${remoteConfig.lastFetchTime}');
-      debugPrint('   - Last Fetch Status: ${remoteConfig.lastFetchStatus}');
     } catch (e) {
-      debugPrint('❌ Gagal inisialisasi Remote Config: $e');
+      debugPrint('Gagal inisialisasi Remote Config: $e');
     }
   }
 
-  // 🔧 Method untuk force refresh (debugging only)
-  static Future<void> forceRefresh() async {
-    if (kIsWeb) return;
+  static void _attachRealtimeListener() {
+    if (kIsWeb || _configUpdateSub != null) return;
+    try {
+      _configUpdateSub =
+          FirebaseRemoteConfig.instance.onConfigUpdated.listen(
+        (event) async {
+          try {
+            await FirebaseRemoteConfig.instance.activate();
+            _syncStateFromConfig();
+            debugPrint(
+              'Realtime Remote Config activated: ${gateNotifier.value.mode.name}',
+            );
+          } catch (e) {
+            debugPrint('Realtime activate error: $e');
+          }
+        },
+        onError: (Object error) {
+          debugPrint('Realtime Remote Config listener error: $error');
+        },
+        cancelOnError: false,
+      );
+    } catch (e) {
+      debugPrint('Realtime Remote Config unavailable: $e');
+    }
+  }
 
+  static Future<void> refreshInBackground() async {
+    if (kIsWeb || !_isInitialized) return;
     try {
       final remoteConfig = FirebaseRemoteConfig.instance;
-
-      debugPrint('🔄 Force refreshing Remote Config...');
-      await remoteConfig.fetchAndActivate();
-
-      debugPrint('🔄 Force refresh completed:');
-      debugPrint('   - Maintenance: ${remoteConfig.getBool('maintenance')}');
-      debugPrint('   - Update Link: ${remoteConfig.getString('update_link')}');
-      debugPrint('   - API URL: ${remoteConfig.getString('api_base_url')}');
+      await remoteConfig.fetchAndActivate().timeout(const Duration(seconds: 6));
+      _syncStateFromConfig();
       debugPrint(
-        '   - Maintenance Start: ${remoteConfig.getString('maintenance_start_date')}',
-      );
-      debugPrint(
-        '   - Maintenance End: ${remoteConfig.getString('maintenance_end_date')}',
-      );
-      debugPrint(
-        '   - Maintenance Reason: ${remoteConfig.getString('maintenance_reason')}',
-      );
-      debugPrint(
-        '   - New Features: ${remoteConfig.getString('new_features')}',
-      );
-      debugPrint(
-        '   - Maintenance Title: ${remoteConfig.getString('maintenance_title')}',
-      );
-      debugPrint(
-        '   - Duration: ${remoteConfig.getInt('maintenance_duration_minutes')} minutes',
+        'Remote Config synced ($_baseUrl, gate=${gateNotifier.value.mode.name}, app=v$_installedVersion+$_installedBuildNumber)',
       );
     } catch (e) {
-      debugPrint('❌ Error force refresh: $e');
+      debugPrint('Remote Config refresh skipped: $e');
     }
   }
 
-  // 🆕 Helper method untuk mendapatkan semua data maintenance sekaligus
+  /// Syncs gate status right during startup splash with a tight timeout.
+  static Future<void> syncGateOnLaunch({
+    Duration timeout = const Duration(milliseconds: 1800),
+  }) {
+    if (kIsWeb || !_isInitialized) return Future.value();
+    if (_launchSyncFuture != null) return _launchSyncFuture!;
+
+    _launchSyncFuture = () async {
+      try {
+        final remoteConfig = FirebaseRemoteConfig.instance;
+        await remoteConfig.setConfigSettings(
+          RemoteConfigSettings(
+            fetchTimeout: timeout,
+            minimumFetchInterval: kDebugMode
+                ? const Duration(seconds: 10)
+                : const Duration(seconds: 30),
+          ),
+        );
+        await remoteConfig.fetchAndActivate().timeout(timeout);
+        _syncStateFromConfig();
+      } catch (e) {
+        debugPrint('Launch gate sync fallback to cached/realtime: $e');
+      } finally {
+        try {
+          await FirebaseRemoteConfig.instance.setConfigSettings(
+            _defaultConfigSettings(),
+          );
+        } catch (_) {}
+        _launchSyncFuture = null;
+      }
+    }();
+    return _launchSyncFuture!;
+  }
+
+  /// Forces an immediate server fetch when the user checks update/maintenance status.
+  static Future<bool> forceCheckGate() async {
+    if (kIsWeb) return false;
+    gateNotifier.value = gateNotifier.value.copyWith(isChecking: true);
+    try {
+      final remoteConfig = FirebaseRemoteConfig.instance;
+      await remoteConfig.setConfigSettings(
+        RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 6),
+          minimumFetchInterval: Duration.zero,
+        ),
+      );
+      await remoteConfig.fetchAndActivate().timeout(const Duration(seconds: 6));
+      _syncStateFromConfig(isChecking: false);
+      return true;
+    } catch (e) {
+      debugPrint('Error force check gate: $e');
+      _syncStateFromConfig(isChecking: false);
+      return false;
+    } finally {
+      try {
+        await FirebaseRemoteConfig.instance.setConfigSettings(
+          _defaultConfigSettings(),
+        );
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> forceRefresh() => forceCheckGate();
+
   static Map<String, dynamic> get maintenanceData {
     if (kIsWeb) return {};
 
     return {
       'is_maintenance': isMaintenance,
+      'is_update_required': isUpdateRequired,
+      'current_version': _installedVersion,
+      'current_build_number': _installedBuildNumber,
+      'min_version': minVersion,
+      'min_build_number': minBuildNumber,
+      'latest_version': latestVersion,
       'update_link': updateLink,
       'start_date': maintenanceStartDate,
       'end_date': maintenanceEndDate,

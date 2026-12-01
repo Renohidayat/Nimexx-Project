@@ -12,7 +12,7 @@ class AdminSidebar extends StatelessWidget {
       child: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF1F1F1F), Color(0xFF121212)],
+            colors: [Color(0xFF131620), Color(0xFF0B0D13)],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ),
@@ -33,7 +33,7 @@ class AdminSidebar extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.orangeAccent,
+                  color: Color(0xFFE54B3C),
                 ),
               ),
             ),
@@ -130,15 +130,15 @@ class AdminSidebar extends StatelessWidget {
 
     return ListTile(
       selected: isSelected,
-      selectedTileColor: Colors.orange.withOpacity(0.15),
+      selectedTileColor: const Color(0xFFE54B3C).withValues(alpha: 0.14),
       leading: Icon(
         icon,
-        color: isSelected ? Colors.orangeAccent : Colors.white,
+        color: isSelected ? const Color(0xFFE54B3C) : const Color(0xFFF4F5F7),
       ),
       title: Text(
         label,
         style: TextStyle(
-          color: isSelected ? Colors.orangeAccent : Colors.white,
+          color: isSelected ? const Color(0xFFE54B3C) : const Color(0xFFF4F5F7),
           fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
         ),
       ),

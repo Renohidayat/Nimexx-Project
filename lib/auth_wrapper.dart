@@ -1,105 +1,244 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'admin/dashboard/dashboard_overview_page.dart';
+import 'pages/home_page.dart';
 import 'pages/login_android_page.dart';
 import 'pages/login_web_page.dart';
-import 'pages/home_page.dart';
 import 'service/auth_service.dart';
-import 'admin/dashboard/dashboard_overview_page.dart';
+import 'theme/nimexx_theme.dart';
 
 class AuthWrapper extends StatelessWidget {
-  const AuthWrapper({super.key});
+  final User? preResolvedUser;
+  final bool preResolvedBanned;
+  final String? preResolvedRole;
+  final bool hasPreResolved;
+
+  const AuthWrapper({
+    super.key,
+    this.preResolvedUser,
+    this.preResolvedBanned = false,
+    this.preResolvedRole,
+    this.hasPreResolved = false,
+  });
+
+  Widget _loginPage() =>
+      kIsWeb ? const WelcomeToLoginPage() : const WelcomeAndLoginAndroidPage();
 
   @override
   Widget build(BuildContext context) {
     final authService = AuthService();
 
     return StreamBuilder<User?>(
+      initialData: hasPreResolved ? preResolvedUser : FirebaseAuth.instance.currentUser,
       stream: authService.authState,
       builder: (context, userSnapshot) {
-        if (userSnapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+        if (userSnapshot.connectionState == ConnectionState.waiting &&
+            !hasPreResolved &&
+            userSnapshot.data == null) {
+          return const _BrandedAuthLoadingView(message: 'Menyiapkan akun...');
         }
 
         if (userSnapshot.hasError) {
-          return const Scaffold(
-            body: Center(
-              child: Text(
-                '❌ Gagal memuat akun.\nSilakan coba lagi nanti.',
-                textAlign: TextAlign.center,
-              ),
-            ),
+          return _BrandedAuthStatusView(
+            icon: Icons.wifi_off_rounded,
+            title: 'Gagal Memuat Akun',
+            subtitle: 'Periksa koneksi internet Anda lalu coba lagi.',
           );
         }
 
         final user = userSnapshot.data;
-
-        // 🔒 Jika belum login, arahkan ke login
         if (user == null) {
-          return kIsWeb
-              ? const WelcomeToLoginPage()
-              : const WelcomeAndLoginAndroidPage();
+          return _loginPage();
         }
 
-        // 🔒 Cek status blokir realtime dari Firestore
-        return StreamBuilder(
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: authService.userBanStatusStream(user.uid),
           builder: (context, snapshot) {
-            if (!snapshot.hasData) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              );
+            final bool waitingLiveBan = !snapshot.hasData;
+            if (waitingLiveBan && !hasPreResolved) {
+              return const _BrandedAuthLoadingView(message: 'Memverifikasi sesi...');
             }
 
             final userData = snapshot.data?.data();
-            final isBanned = userData?['isBanned'] == true;
+            final isBanned = waitingLiveBan
+                ? preResolvedBanned
+                : (userData?['isBanned'] == true);
 
             if (isBanned) {
-              // ✅ Logout otomatis
               WidgetsBinding.instance.addPostFrameCallback((_) async {
                 await authService.signOut();
-
-                // Gunakan rootNavigator biar bisa navigasi meskipun context-nya jauh
+                if (!context.mounted) return;
                 Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                    builder:
-                        (_) =>
-                            kIsWeb
-                                ? const WelcomeToLoginPage()
-                                : const WelcomeAndLoginAndroidPage(),
-                  ),
+                  MaterialPageRoute(builder: (_) => _loginPage()),
                   (route) => false,
                 );
               });
 
-              return const Scaffold(
-                body: Center(child: Text("🔒 Akun Anda telah diblokir.")),
+              return const _BrandedAuthStatusView(
+                icon: Icons.lock_outline_rounded,
+                title: 'Akun Diblokir',
+                subtitle: 'Akses akun Anda sedang ditangguhkan oleh admin.',
               );
             }
 
-            // 🔓 Jika tidak diblokir, cek role
+            if (waitingLiveBan && hasPreResolved) {
+              return preResolvedRole == 'admin'
+                  ? const DashboardOverviewPage()
+                  : const HomePage();
+            }
+
             return FutureBuilder<String?>(
+              initialData: hasPreResolved ? preResolvedRole : null,
               future: authService.getUserRole(user.uid),
               builder: (context, roleSnapshot) {
-                if (!roleSnapshot.hasData) {
-                  return const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
+                if (!roleSnapshot.hasData &&
+                    roleSnapshot.connectionState == ConnectionState.waiting &&
+                    !hasPreResolved) {
+                  return const _BrandedAuthLoadingView(
+                    message: 'Memuat beranda...',
                   );
                 }
 
-                final role = roleSnapshot.data;
+                final role = roleSnapshot.data ?? preResolvedRole;
                 if (role == 'admin') {
                   return const DashboardOverviewPage();
-                } else {
-                  return const HomePage();
                 }
+                return const HomePage();
               },
             );
           },
         );
       },
+    );
+  }
+}
+
+class _BrandedAuthLoadingView extends StatefulWidget {
+  final String message;
+
+  const _BrandedAuthLoadingView({required this.message});
+
+  @override
+  State<_BrandedAuthLoadingView> createState() =>
+      _BrandedAuthLoadingViewState();
+}
+
+class _BrandedAuthLoadingViewState extends State<_BrandedAuthLoadingView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FadeTransition(
+              opacity: Tween<double>(begin: 0.45, end: 1.0).animate(
+                CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
+              ),
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: NimexxColors.surface,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: NimexxColors.accentBorder),
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: NimexxColors.accentBright,
+                  size: 34,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'NIMEXX',
+              style: NimexxTypography.title().copyWith(letterSpacing: 3.0),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              widget.message,
+              style: NimexxTypography.caption(color: NimexxColors.textSecondary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BrandedAuthStatusView extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _BrandedAuthStatusView({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: NimexxColors.surface,
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+              border: Border.all(color: NimexxColors.borderSubtle),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: NimexxColors.accentSoft,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(icon, color: NimexxColors.accentBright, size: 28),
+                ),
+                const SizedBox(height: 16),
+                Text(title, style: NimexxTypography.title(), textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text(
+                  subtitle,
+                  style: NimexxTypography.body(),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

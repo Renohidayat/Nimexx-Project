@@ -54,7 +54,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     final currentUid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF08090D),
+      backgroundColor: const Color(0xFF0B0D13),
       body: SafeArea(
         child: Column(
           children: [
@@ -69,7 +69,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
                       child: CircularProgressIndicator(
-                        color: Color(0xFFFF5E1E),
+                        color: Color(0xFFE54B3C),
                       ),
                     );
                   }
@@ -109,8 +109,8 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                   return Stack(
                     children: [
                       RefreshIndicator(
-                        color: const Color(0xFFFF5E1E),
-                        backgroundColor: const Color(0xFF1E1512),
+                        color: const Color(0xFFE54B3C),
+                        backgroundColor: const Color(0xFF1B202E),
                         onRefresh: () async {
                           await _leaderboardService.autoSyncAllUsers(force: true);
                         },
@@ -143,7 +143,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                                       height: 18,
                                       margin: const EdgeInsets.only(right: 8),
                                       decoration: BoxDecoration(
-                                        color: const Color(0xFFFF3D00),
+                                        color: const Color(0xFFD93829),
                                         borderRadius: BorderRadius.circular(2),
                                       ),
                                     ),
@@ -163,9 +163,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [Color(0xFFFF3D00), Color(0xFFFF8800)],
-                                        ),
+                                        color: const Color(0xFFD93829),
                                         borderRadius: BorderRadius.circular(10),
                                       ),
                                       child: Text(
@@ -290,28 +288,22 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Color(0xFF74150D), // Merah Crimson nyata & jelas
-            Color(0xFF5A1C08), // Merah Oranye Membara
-            Color(0xFF3E2205), // Kuning Emas Amber hangat
-            Color(0xFF221203), // Emas Gelap Obsidian
+            Color(0xFF281216),
+            Color(0xFF1B1520),
+            Color(0xFF131620),
           ],
-          stops: [0.0, 0.35, 0.7, 1.0],
+          stops: [0.0, 0.48, 1.0],
         ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: const Color(0xFFFF9800).withValues(alpha: 0.55),
+          color: const Color(0xFFFBBF24).withValues(alpha: 0.45),
           width: 1.4,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF3D00).withValues(alpha: 0.35),
+            color: const Color(0xFFD93829).withValues(alpha: 0.22),
             blurRadius: 24,
             offset: const Offset(0, 8),
-          ),
-          BoxShadow(
-            color: const Color(0xFFFFB300).withValues(alpha: 0.18),
-            blurRadius: 16,
-            spreadRadius: -2,
           ),
         ],
       ),
@@ -321,14 +313,18 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           // Header Crown + Title
           Row(
             children: [
-              const Text('👑', style: TextStyle(fontSize: 18)),
+              const Icon(
+                Icons.workspace_premium_rounded,
+                color: Color(0xFFFBBF24),
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Text(
                 '3 BESAR JAWARA (THE BIG 3)',
                 style: GoogleFonts.oswald(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: const Color(0xFFFFD54F),
+                  color: const Color(0xFFFBBF24),
                   letterSpacing: 1.1,
                 ),
               ),
@@ -406,7 +402,11 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           if (isCenterTop)
             Container(
               margin: const EdgeInsets.only(bottom: 6),
-              child: const Text('👑', style: TextStyle(fontSize: 26)),
+              child: const Icon(
+                Icons.workspace_premium_rounded,
+                color: Color(0xFFFBBF24),
+                size: 28,
+              ),
             )
           else
             const SizedBox(height: 16),
@@ -544,16 +544,16 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: isMe
-                ? const Color(0xFF38150A)
+                ? const Color(0xFF24161D)
                 : (user.rankNumber == 1
-                    ? const Color(0xFF24140A)
+                    ? const Color(0xFF21181C)
                     : (user.rankNumber <= 3
-                        ? const Color(0xFF1E120D)
-                        : const Color(0xFF14151D))),
+                        ? const Color(0xFF191C28)
+                        : const Color(0xFF131620))),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isMe
-                  ? const Color(0xFFFF5E1E)
+                  ? const Color(0xFFE54B3C)
                   : (user.rankNumber <= 3
                       ? rankColor.withValues(alpha: 0.55)
                       : Colors.white.withValues(alpha: 0.06)),
@@ -632,7 +632,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                               vertical: 1.5,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFFF5722).withValues(alpha: 0.25),
+                              color: const Color(0xFFE54B3C).withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -640,7 +640,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                               style: GoogleFonts.outfit(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w800,
-                                color: const Color(0xFFFF7043),
+                                color: const Color(0xFFE54B3C),
                               ),
                             ),
                           ),
@@ -741,10 +741,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E0E07),
+        color: const Color(0xFF131620),
         border: Border(
           top: BorderSide(
-            color: const Color(0xFFFF5E1E).withValues(alpha: 0.4),
+            color: const Color(0xFFE54B3C).withValues(alpha: 0.4),
             width: 1.2,
           ),
         ),
@@ -765,7 +765,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
               displayName: myData.displayName,
               radius: 18,
               border: Border.all(
-                color: const Color(0xFFFF5E1E),
+                color: const Color(0xFFE54B3C),
                 width: 1.2,
               ),
             ),
@@ -810,7 +810,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
               icon: const Icon(Icons.my_location_rounded, size: 14),
               label: const Text('Posisi Saya'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF5722),
+                backgroundColor: const Color(0xFFD93829),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),

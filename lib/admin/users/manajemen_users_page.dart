@@ -10,9 +10,9 @@ class ManajemenUsersPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Color background = Color(0xFF121212);
-    const Color cardBackground = Color(0xFF1E1E1E);
-    const Color textPrimary = Colors.white;
+    const Color background = Color(0xFF0B0D13);
+    const Color cardBackground = Color(0xFF131620);
+    const Color textPrimary = Color(0xFFF4F5F7);
 
     return Scaffold(
       backgroundColor: background,
@@ -23,7 +23,7 @@ class ManajemenUsersPage extends StatelessWidget {
         iconTheme: const IconThemeData(color: textPrimary),
         title: Row(
           children: [
-            const Icon(Icons.group, color: Colors.orangeAccent),
+            const Icon(Icons.group, color: Color(0xFFE54B3C)),
             const SizedBox(width: 8),
             Text(
               'Manajemen Pengguna',
@@ -46,7 +46,7 @@ class ManajemenUsersPage extends StatelessWidget {
               children: [
                 const Icon(
                   Icons.admin_panel_settings,
-                  color: Colors.cyanAccent,
+                  color: Color(0xFF60A5FA),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -65,7 +65,7 @@ class ManajemenUsersPage extends StatelessWidget {
             const SizedBox(height: 32),
             Row(
               children: [
-                const Icon(Icons.bar_chart, color: Colors.purpleAccent),
+                const Icon(Icons.bar_chart, color: Color(0xFFE54B3C)),
                 const SizedBox(width: 8),
                 Text(
                   'Statistik Pengguna',

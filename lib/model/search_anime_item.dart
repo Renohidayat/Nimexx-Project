@@ -19,18 +19,16 @@ class SearchAnimeItem {
     return SearchAnimeItem(
       title: json['title']?.toString() ?? 'Unknown Title',
       thumb: json['thumb']?.toString() ?? '',
-      genres:
-          (json['genres'] as List<dynamic>?)
+      genres: (json['genres'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
-      status:
-          (json['status'] as List<dynamic>?)
+      status: (json['status'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           [],
-      rating: json['rating']?.toString() ?? 'N/A',
-      endpoint: json['endpoint']?.toString() ?? '',
+      rating: json['rating']?.toString() ?? '',
+      endpoint: (json['endpoint'] ?? json['slug'] ?? '').toString(),
     );
   }
 }

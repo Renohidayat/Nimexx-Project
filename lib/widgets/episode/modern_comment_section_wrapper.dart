@@ -27,8 +27,8 @@ class ModernCommentSectionWrapper extends StatefulWidget {
 
 class _ModernCommentSectionWrapperState extends State<ModernCommentSectionWrapper> {
   bool _isDescending = true;
-  static const Color primaryOrange = Color(0xFFFF5E1E);
-  static const Color surfaceColor = Color(0xFF0F1118);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color surfaceColor = Color(0xFF131620);
 
   @override
   Widget build(BuildContext context) {

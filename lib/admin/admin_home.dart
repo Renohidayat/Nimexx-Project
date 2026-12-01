@@ -10,13 +10,13 @@ class AdminHome extends StatelessWidget {
     final user = AuthService().currentUser;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D0D0D),
+      backgroundColor: const Color(0xFF0B0D13),
       drawer: const AdminSidebar(
         currentRoute: '/admin/dashboard',
       ), // ✅ aktifkan menu
       appBar: AppBar(
         elevation: 0,
-        backgroundColor: const Color(0xFF1A1A1A),
+        backgroundColor: const Color(0xFF131620),
         title: const Text(
           'Admin Panel',
           style: TextStyle(
@@ -53,7 +53,7 @@ class AdminHome extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  "Selamat Datang, Admin 👋",
+                  "Selamat Datang, Admin",
                   style: TextStyle(
                     fontSize: 28,
                     color: Colors.white,

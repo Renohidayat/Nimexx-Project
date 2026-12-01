@@ -284,7 +284,7 @@ class _KomentarStatistikCardState extends State<KomentarStatistikCard> {
             children: [
               Icon(
                 Icons.trending_up_rounded,
-                color: isDark ? Colors.purpleAccent[200] : Colors.purpleAccent,
+                color: isDark ? const Color(0xFFE54B3C) : const Color(0xFFD93829),
                 size: 24,
               ),
               const SizedBox(width: 12),
@@ -333,16 +333,9 @@ class _KomentarStatistikCardState extends State<KomentarStatistikCard> {
           Container(
             width: 36,
             height: 36,
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [
-                  isDark ? Colors.purpleAccent[400]! : Colors.purpleAccent,
-                  isDark
-                      ? Colors.deepPurpleAccent[200]!
-                      : Colors.deepPurpleAccent,
-                ],
-              ),
+              color: Color(0xFFD93829),
             ),
             child: Icon(
               Icons.play_arrow_rounded,
@@ -363,14 +356,7 @@ class _KomentarStatistikCardState extends State<KomentarStatistikCard> {
           Container(
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  isDark ? Colors.purpleAccent[400]! : Colors.purpleAccent,
-                  isDark
-                      ? Colors.deepPurpleAccent[200]!
-                      : Colors.deepPurpleAccent,
-                ],
-              ),
+              color: const Color(0xFFD93829),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(

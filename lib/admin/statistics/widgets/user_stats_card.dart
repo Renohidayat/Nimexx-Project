@@ -175,7 +175,7 @@ class _UserStatsCardState extends State<UserStatsCard> {
       children: [
         Row(
           children: [
-            const Icon(Icons.bar_chart, color: Colors.purpleAccent),
+            const Icon(Icons.bar_chart, color: Color(0xFFE54B3C)),
             const SizedBox(width: 8),
             Text(
               "Pertumbuhan Pengguna",
@@ -279,7 +279,7 @@ class _UserStatsCardState extends State<UserStatsCard> {
                 'MMM yyyy',
               ).format(DateTime.parse("${entry.key}-01")),
           yValueMapper: (entry, _) => entry.value,
-          color: Colors.purpleAccent,
+          color: const Color(0xFFE54B3C),
           dataLabelSettings: const DataLabelSettings(isVisible: true),
         ),
       ],
@@ -316,15 +316,15 @@ class _UserStatsCardState extends State<UserStatsCard> {
 
   List<Color> _getChartColors(int count) {
     return [
-      Colors.purpleAccent,
-      Colors.blueAccent,
-      Colors.tealAccent,
-      Colors.greenAccent,
-      Colors.amberAccent,
-      Colors.orangeAccent,
-      Colors.redAccent,
-      Colors.indigoAccent,
-      Colors.pinkAccent,
+      const Color(0xFFE54B3C),
+      const Color(0xFF60A5FA),
+      const Color(0xFF34D399),
+      const Color(0xFFFBBF24),
+      const Color(0xFFA6ADBB),
+      const Color(0xFFF87171),
+      const Color(0xFF38BDF8),
+      const Color(0xFF818CF8),
+      const Color(0xFFFB7185),
     ].take(count).toList();
   }
 }

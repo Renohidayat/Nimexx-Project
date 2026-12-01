@@ -1,82 +1,98 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+import 'dart:ui';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'firebase_options.dart';
-import 'package:timeago/timeago.dart' as timeago;
 import 'package:intl/date_symbol_data_local.dart';
-import 'service/remote_config_service.dart';
-import 'auth_wrapper.dart';
-import 'service/messaging_service.dart'; // Import fitur notifikasi
-import 'pages/login_web_page.dart';
-import 'pages/home_page.dart';
-import 'pages/genre_list_page.dart';
-import 'pages/release_schedule_page.dart';
-import 'pages/ongoing_anime_page.dart';
-import 'pages/search_page.dart';
-import 'pages/anime_list_page.dart';
-import 'pages/login_android_page.dart';
-import 'pages/profile_page.dart';
-import 'pages/history_page.dart';
-import 'pages/public_profile_page.dart';
-import 'pages/favorite_page.dart';
-import 'pages/notifications_page.dart';
-import 'pages/leaderboard_page.dart';
-import 'pages/episode_page.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import 'admin/admin_home.dart';
-import 'admin/dashboard/dashboard_overview_page.dart';
 import 'admin/comments/comments_management_page.dart';
+import 'admin/dashboard/dashboard_overview_page.dart';
 import 'admin/statistics/statistics_page.dart';
 import 'admin/users/manajemen_users_page.dart';
-import 'widgets/maintenance_dialog.dart'; // Import file maintenance yang baru
+import 'auth_wrapper.dart';
+import 'firebase_options.dart';
+import 'pages/anime_list_page.dart';
+import 'pages/chat_history_page.dart';
+import 'pages/collection_page.dart';
+import 'pages/completed_anime_page.dart';
+import 'pages/edit_profile_page.dart';
+import 'pages/episode_page.dart';
+import 'pages/explore_page.dart';
+import 'pages/favorite_page.dart';
+import 'pages/friend_list_page.dart';
+import 'pages/genre_list_page.dart';
+import 'pages/global_chat_page.dart';
+import 'pages/history_page.dart';
+import 'pages/home_page.dart';
+import 'pages/leaderboard_page.dart';
+import 'pages/login_android_page.dart';
+import 'pages/login_web_page.dart';
+import 'pages/notifications_page.dart';
+import 'pages/ongoing_anime_page.dart';
+import 'pages/privacy_policy_page.dart';
+import 'pages/profile_page.dart';
+import 'pages/public_profile_page.dart';
+import 'pages/release_schedule_page.dart';
+import 'pages/search_page.dart';
+import 'pages/splash_screen_page.dart';
+import 'service/active_player_service.dart';
+import 'service/device_cast_bridge.dart';
+import 'service/messaging_service.dart';
+import 'service/remote_config_service.dart';
+import 'service/telemetry_service.dart';
+import 'theme/nimexx_theme.dart';
+import 'widgets/episode/floating_mini_player.dart';
+import 'widgets/maintenance_dialog.dart';
+import 'package:video_player/video_player.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DeviceCastBridge.instance.init();
 
-  // ✅ Inisialisasi Hive untuk Caching
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    TelemetryService.recordError(
+      details.exception,
+      details.stack,
+      context: 'flutter_framework',
+      fatal: true,
+    );
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    TelemetryService.recordError(
+      error,
+      stack,
+      context: 'platform_dispatcher',
+      fatal: true,
+    );
+    return true;
+  };
+
   await Hive.initFlutter();
   await Hive.openBox('api_cache');
 
-  // ✅ Inisialisasi Firebase
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  await RemoteConfigService.init();
+  await RemoteConfigService.init(waitForFetch: false);
 
-  // ✅ Inisialisasi Firebase Cloud Messaging & Berlangganan Topik
-  await MessagingService.init();
-
-  // ✅ Persist login
-  await _setFirebasePersistence();
-
-  // ✅ Locale Indonesia untuk timeago & tanggal
   timeago.setLocaleMessages('id', timeago.IdMessages());
   await initializeDateFormatting('id_ID', null);
 
-  // ✅ Pengecekan maintenance
-  final isMaintenance = RemoteConfigService.isMaintenance;
-  final updateLink = RemoteConfigService.updateLink;
+  runApp(const MyApp());
 
-  // ✅ Data maintenance tambahan dari Remote Config
-  final maintenanceStartDate = RemoteConfigService.maintenanceStartDate;
-  final maintenanceEndDate = RemoteConfigService.maintenanceEndDate;
-  final maintenanceReason = RemoteConfigService.maintenanceReason;
-  final newFeatures = RemoteConfigService.newFeatures;
-  final maintenanceTitle = RemoteConfigService.maintenanceTitle;
-  final maintenanceDuration = RemoteConfigService.maintenanceDurationMinutes;
+  unawaited(RemoteConfigService.syncGateOnLaunch());
+  unawaited(_initPostLaunchServices());
+}
 
-  if (isMaintenance) {
-    runApp(
-      MaintenanceApp(
-        downloadUrl: updateLink,
-        startDate: maintenanceStartDate,
-        endDate: maintenanceEndDate,
-        reason: maintenanceReason,
-        newFeatures: newFeatures,
-        title: maintenanceTitle,
-        durationMinutes: maintenanceDuration,
-      ),
+Future<void> _initPostLaunchServices() async {
+  await _setFirebasePersistence();
+  try {
+    await MessagingService.init();
+  } catch (e, st) {
+    unawaited(
+      TelemetryService.recordError(e, st, context: 'messaging_init'),
     );
-  } else {
-    runApp(const MyApp());
   }
 }
 
@@ -84,12 +100,36 @@ Future<void> _setFirebasePersistence() async {
   try {
     await FirebaseAuth.instance.setPersistence(Persistence.LOCAL);
   } catch (e) {
-    debugPrint("❌ Set persistence error: $e");
+    debugPrint('Set persistence error: $e');
   }
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(RemoteConfigService.refreshInBackground());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,23 +137,69 @@ class MyApp extends StatelessWidget {
       title: 'Nimexx',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: Colors.black,
-      ),
-      navigatorKey: MessagingService.navigatorKey, // Kunci rahasia untuk routing dari background
+      theme: buildNimexxDarkTheme(),
+      navigatorKey: MessagingService.navigatorKey,
       initialRoute: '/',
+      builder: (context, child) {
+        return ValueListenableBuilder<AppGateState>(
+          valueListenable: RemoteConfigService.gateNotifier,
+          builder: (context, gate, _) {
+            if (gate.isBlocked) {
+              unawaited(ActivePlayerService.instance.controller?.pause());
+              return ScaffoldMessenger(
+                child: AppGateScreen(gate: gate),
+              );
+            }
+            return ValueListenableBuilder<bool>(
+              valueListenable: DeviceCastBridge.instance.isInPipModeNotifier,
+              builder: (context, inOsPip, _) {
+                final vc = ActivePlayerService.instance.controller;
+                if (inOsPip) {
+                  if (vc != null && vc.value.isInitialized) {
+                    return Scaffold(
+                      backgroundColor: Colors.black,
+                      body: Center(
+                        child: AspectRatio(
+                          aspectRatio: vc.value.aspectRatio > 0
+                              ? vc.value.aspectRatio
+                              : 16 / 9,
+                          child: VideoPlayer(vc),
+                        ),
+                      ),
+                    );
+                  }
+                  // Never shrink the entire Home/navigation tree inside OS PiP when idle.
+                  return const Scaffold(
+                    backgroundColor: Colors.black,
+                    body: SizedBox.shrink(),
+                  );
+                }
+                return Stack(
+                  children: [
+                    child ?? const SizedBox.shrink(),
+                    const FloatingMiniPlayerOverlay(),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
       onGenerateRoute: (settings) {
         final isLoggedIn = FirebaseAuth.instance.currentUser != null;
 
-        // ⛔️ Default route fallback
-        Widget errorPage = const Scaffold(
-          body: Center(child: Text("❌ Halaman tidak ditemukan")),
+        final Widget errorPage = Scaffold(
+          backgroundColor: NimexxColors.canvas,
+          appBar: AppBar(title: const Text('Halaman Tidak Ditemukan')),
+          body: const Center(
+            child: Text('Halaman yang diminta tidak tersedia.'),
+          ),
         );
 
         switch (settings.name) {
           case '/':
+            return MaterialPageRoute(builder: (_) => const SplashScreenPage());
+          case '/auth':
             return MaterialPageRoute(builder: (_) => const AuthWrapper());
           case '/login':
             return MaterialPageRoute(
@@ -125,6 +211,10 @@ class MyApp extends StatelessWidget {
             );
           case '/home':
             return _guardedRoute(const HomePage(), isLoggedIn);
+          case '/explore':
+            return _guardedRoute(const ExplorePage(), isLoggedIn);
+          case '/collection':
+            return _guardedRoute(const CollectionPage(), isLoggedIn);
           case '/admin':
             return _guardedRoute(const AdminHome(), isLoggedIn);
           case '/admin/dashboard':
@@ -141,12 +231,16 @@ class MyApp extends StatelessWidget {
             return _guardedRoute(const ReleaseSchedulePage(), isLoggedIn);
           case '/ongoing':
             return _guardedRoute(const OngoingAnimePage(), isLoggedIn);
+          case '/completed':
+            return _guardedRoute(const CompletedAnimePage(), isLoggedIn);
           case '/genre':
             return _guardedRoute(const GenreListPage(), isLoggedIn);
           case '/search':
             return _guardedRoute(const SearchPage(), isLoggedIn);
           case '/profile':
             return _guardedRoute(const ProfilePage(), isLoggedIn);
+          case '/edit_profile':
+            return _guardedRoute(const EditProfilePage(), isLoggedIn);
           case '/public_profile':
             final userId = settings.arguments as String?;
             if (userId == null) {
@@ -161,6 +255,16 @@ class MyApp extends StatelessWidget {
             return _guardedRoute(const NotificationPage(), isLoggedIn);
           case '/leaderboard':
             return _guardedRoute(const LeaderboardPage(), isLoggedIn);
+          case '/global_chat':
+            return _guardedRoute(const GlobalChatPage(), isLoggedIn);
+          case '/chat_history':
+            return _guardedRoute(const ChatHistoryPage(), isLoggedIn);
+          case '/friends':
+            return _guardedRoute(const FriendListPage(), isLoggedIn);
+          case '/privacy':
+            return MaterialPageRoute(
+              builder: (_) => const PrivacyPolicyPage(),
+            );
           case '/episode':
             final args = settings.arguments;
             if (args is! Map<String, dynamic> ||
@@ -168,14 +272,14 @@ class MyApp extends StatelessWidget {
               return MaterialPageRoute(builder: (_) => errorPage);
             }
             return MaterialPageRoute(
-              builder:
-                  (_) => EpisodePage(
-                    endpoint: args['endpoint'],
-                    episodeTitle: args['episodeTitle'] ?? '',
-                    animeTitle: args['animeTitle'] ?? '',
-                    thumbUrl: args['thumbUrl'] ?? '',
-                    highlightCommentId: args['highlightCommentId'],
-                  ),
+              builder: (_) => EpisodePage(
+                endpoint: args['endpoint'],
+                episodeTitle: args['episodeTitle'] ?? '',
+                animeTitle: args['animeTitle'] ?? '',
+                thumbUrl: args['thumbUrl'] ?? '',
+                highlightCommentId: args['highlightCommentId'],
+                animeEndpoint: args['animeEndpoint'],
+              ),
             );
           default:
             return MaterialPageRoute(builder: (_) => errorPage);
@@ -184,7 +288,6 @@ class MyApp extends StatelessWidget {
     );
   }
 
-  // 🔐 Fungsi pembungkus route dengan pengecekan login
   MaterialPageRoute _guardedRoute(Widget page, bool isLoggedIn) {
     return MaterialPageRoute(
       builder: (_) => isLoggedIn ? page : const WelcomeToLoginPage(),

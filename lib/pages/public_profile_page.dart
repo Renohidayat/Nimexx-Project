@@ -43,10 +43,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
   List<Map<String, dynamic>> _userComments = [];
   bool _isLoadingComments = true;
 
-  static const Color primaryOrange = Color(0xFFFF5E1E);
-  static const Color darkBg = Color(0xFF07080B);
-  static const Color surfaceCard = Color(0xFF0F1118);
-  static const Color elevatedCard = Color(0xFF171924);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color darkBg = Color(0xFF0B0D13);
+  static const Color surfaceCard = Color(0xFF131620);
+  static const Color elevatedCard = Color(0xFF1B202E);
 
   @override
   void initState() {
@@ -560,8 +560,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               }
               final activeExpNeeded = RankService.getExpForNextLevel(activeLevel);
 
-              // Auto-heal akun lama: jika data aktual dari stream lebih tinggi dari yang tersimpan di Firestore
-              if (activeTotalExp > recordedTotalExp && activeTotalExp > 0) {
+              // Auto-heal akun sendiri: jika data aktual dari stream lebih tinggi dari yang tersimpan di Firestore
+              if (_currentUser?.uid == widget.userId &&
+                  activeTotalExp > recordedTotalExp &&
+                  activeTotalExp > 0) {
                 FirebaseFirestore.instance.collection('users').doc(widget.userId).update({
                   'level': activeLevel,
                   'exp': activeExp,

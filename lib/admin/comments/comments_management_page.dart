@@ -9,9 +9,9 @@ class CommentsManagementPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Color background = Color(0xFF121212);
-    const Color cardBackground = Color(0xFF1E1E1E);
-    const Color textPrimary = Colors.white;
+    const Color background = Color(0xFF0B0D13);
+    const Color cardBackground = Color(0xFF131620);
+    const Color textPrimary = Color(0xFFF4F5F7);
 
     return Scaffold(
       backgroundColor: background,
@@ -22,7 +22,7 @@ class CommentsManagementPage extends StatelessWidget {
         iconTheme: const IconThemeData(color: textPrimary),
         title: Row(
           children: [
-            const Icon(Icons.comment_rounded, color: Colors.orangeAccent),
+            const Icon(Icons.comment_rounded, color: Color(0xFFE54B3C)),
             const SizedBox(width: 8),
             Text(
               'Manajemen Komentar',
@@ -47,7 +47,7 @@ class CommentsManagementPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.list, color: Colors.cyanAccent),
+                        const Icon(Icons.list, color: Color(0xFF60A5FA)),
                         const SizedBox(width: 8),
                         Text(
                           "Daftar Komentar",

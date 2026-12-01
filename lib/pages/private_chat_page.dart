@@ -110,7 +110,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
   void _showMessageOptions(BuildContext context, String messageId, bool isMe, String currentText) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF161622),
+      backgroundColor: const Color(0xFF131620),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -178,7 +178,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
               actions: [
                 if (widget.peerId.isNotEmpty)
                   IconButton(
-                    icon: const Icon(Icons.person_rounded, color: Color(0xFFFF5E1E)),
+                    icon: const Icon(Icons.person_rounded, color: Color(0xFFE54B3C)),
                     tooltip: 'Lihat Profil Lengkap',
                     onPressed: () {
                       Navigator.pop(context);
@@ -220,7 +220,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                             loadingBuilder: (context, child, loadingProgress) {
                               if (loadingProgress == null) return child;
                               return const Center(
-                                child: CircularProgressIndicator(color: Color(0xFFFF5E1E)),
+                                child: CircularProgressIndicator(color: Color(0xFFE54B3C)),
                               );
                             },
                             errorBuilder: (_, __, ___) => const Center(
@@ -237,9 +237,9 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                         width: 180,
                         height: 180,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF1E1E2E),
+                          color: const Color(0xFF1B202E),
                           shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFFF5E1E), width: 3),
+                          border: Border.all(color: const Color(0xFFE54B3C), width: 3),
                         ),
                         child: Center(
                           child: Text(
@@ -263,9 +263,9 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101018),
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF161622),
+        backgroundColor: const Color(0xFF131620),
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
@@ -340,7 +340,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                   stream: _chatService.getPrivateChatStream(widget.peerId),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator(color: Color(0xFFE25822)));
+                      return const Center(child: CircularProgressIndicator(color: Color(0xFFE54B3C)));
                     }
 
                     if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
@@ -393,7 +393,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
   Widget _buildInputContainer() {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF161622),
+        color: const Color(0xFF131620),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.5),
@@ -411,17 +411,17 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.05),
-                  border: const Border(left: BorderSide(color: Color(0xFFFF5722), width: 4)),
+                  border: const Border(left: BorderSide(color: Color(0xFFE54B3C), width: 4)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.reply_rounded, color: Color(0xFFFF5722), size: 20),
+                    const Icon(Icons.reply_rounded, color: Color(0xFFE54B3C), size: 20),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Membalas $_replyingToName', style: const TextStyle(color: Color(0xFFFF5722), fontWeight: FontWeight.bold, fontSize: 12)),
+                          Text('Membalas $_replyingToName', style: const TextStyle(color: Color(0xFFE54B3C), fontWeight: FontWeight.bold, fontSize: 12)),
                           Text(_replyingToText ?? '', style: TextStyle(color: Colors.grey[400], fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
@@ -465,9 +465,9 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                 padding: const EdgeInsets.all(12),
                 margin: const EdgeInsets.only(bottom: 8, left: 16, right: 16, top: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1C1C28),
+                  color: const Color(0xFF1B202E),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF6C5CE7).withOpacity(0.5)),
+                  border: Border.all(color: const Color(0xFFE54B3C).withValues(alpha: 0.45)),
                 ),
                 child: Row(
                   children: [
@@ -494,7 +494,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                             Text(
                               _currentTagData!['episodeTitle'].toUpperCase(),
                               style: const TextStyle(
-                                color: Color(0xFF6C5CE7),
+                                color: Color(0xFFE54B3C),
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -568,11 +568,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFFFF5722), Color(0xFFFF9800)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+                        color: Color(0xFFD93829),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
@@ -630,7 +626,7 @@ class _PrivateChatBubble extends StatelessWidget {
       } catch (_) {}
     }
 
-    final borderColor = isMe ? const Color(0xFFFF5722) : const Color(0xFF4FC3F7);
+    final borderColor = isMe ? const Color(0xFFE54B3C) : const Color(0xFF60A5FA);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -656,7 +652,7 @@ class _PrivateChatBubble extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF161622),
+                    color: const Color(0xFF131620),
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(20),
                       topRight: const Radius.circular(20),
@@ -683,7 +679,7 @@ class _PrivateChatBubble extends StatelessWidget {
                               borderRadius: BorderRadius.circular(8),
                               border: Border(
                                 left: BorderSide(
-                                  color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFFF5722)),
+                                  color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFE54B3C)),
                                   width: 3,
                                 ),
                               ),
@@ -694,7 +690,7 @@ class _PrivateChatBubble extends StatelessWidget {
                                 Text(
                                   repliedData['senderId'] == FirebaseAuth.instance.currentUser?.uid ? 'Anda' : 'Teman Anda',
                                   style: TextStyle(
-                                    color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFFF5722)),
+                                    color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFE54B3C)),
                                     fontWeight: FontWeight.w600,
                                     fontSize: 11,
                                   ),
@@ -781,7 +777,7 @@ class _PrivateChatBubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFF232332),
+          color: const Color(0xFF1B202E),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -811,7 +807,7 @@ class _PrivateChatBubble extends StatelessWidget {
                         ? data['episodeTitle'].toString().toUpperCase() 
                         : 'ANIME SERIES',
                     style: const TextStyle(
-                      color: Color(0xFF6C5CE7),
+                      color: Color(0xFFE54B3C),
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.5,

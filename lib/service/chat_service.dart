@@ -112,20 +112,20 @@ class ChatService {
       payload['tagData'] = tagData;
     }
 
-    // Kita simpan pesan di subcollection 'messages'
-    await _firestore
-        .collection('private_chats')
-        .doc(roomId)
-        .collection('messages')
-        .add(payload);
+    final batch = _firestore.batch();
+    final roomRef = _firestore.collection('private_chats').doc(roomId);
+    final messageRef = roomRef.collection('messages').doc();
 
-    // Kita juga bisa menyimpan metadata chat room untuk list obrolan
-    await _firestore.collection('private_chats').doc(roomId).set({
+    batch.set(roomRef, {
       'participants': [user.uid, peerId],
       'lastMessage': text.trim(),
       'lastTimestamp': FieldValue.serverTimestamp(),
       'lastSenderId': user.uid,
     }, SetOptions(merge: true));
+
+    batch.set(messageRef, payload);
+
+    await batch.commit();
   }
 
   Future<void> editPrivateMessage(String peerId, String messageId, String newText) async {

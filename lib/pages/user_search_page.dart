@@ -45,9 +45,9 @@ class _UserSearchPageState extends State<UserSearchPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0D0D0D),
+        backgroundColor: const Color(0xFF131620),
         title: Text(
           'Cari Pengguna',
           style: GoogleFonts.outfit(fontWeight: FontWeight.w600),
@@ -65,10 +65,10 @@ class _UserSearchPageState extends State<UserSearchPage> {
   Widget _buildSearchBar() {
     return Container(
       padding: const EdgeInsets.all(16),
-      color: const Color(0xFF0D0D0D),
+      color: const Color(0xFF131620),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF1A1A1A),
+          color: const Color(0xFF1B202E),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.grey[850]!),
         ),
@@ -103,7 +103,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
   Widget _buildResults() {
     if (_isLoading) {
       return const Center(
-        child: CircularProgressIndicator(color: Color(0xFFFF5722)),
+        child: CircularProgressIndicator(color: Color(0xFFE54B3C)),
       );
     }
 
@@ -135,7 +135,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
         final photo = user['photoUrl'] ?? '';
 
         return Card(
-          color: const Color(0xFF121212),
+          color: const Color(0xFF131620),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(color: Colors.grey[900]!),
@@ -166,7 +166,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
               style: TextStyle(color: Colors.grey[400]),
             ),
             trailing: IconButton(
-              icon: const Icon(Icons.person_add_rounded, color: Color(0xFFFF5722)),
+              icon: const Icon(Icons.person_add_rounded, color: Color(0xFFE54B3C)),
               onPressed: () {
                 // TODO: Implement Add Friend / View Profile
                 ScaffoldMessenger.of(context).showSnackBar(

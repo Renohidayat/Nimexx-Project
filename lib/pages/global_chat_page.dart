@@ -95,7 +95,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
   void _showMessageOptions(String messageId, String currentText, bool isMe) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF161622),
+      backgroundColor: const Color(0xFF131620),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -144,7 +144,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
   Widget build(BuildContext context) {
     if (_currentUser == null) {
       return Scaffold(
-        backgroundColor: const Color(0xFF0A0A10),
+        backgroundColor: const Color(0xFF0B0D13),
         appBar: _buildAppBar(),
         body: Center(
           child: Column(
@@ -163,7 +163,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101018), // Deep dark space background
+      backgroundColor: const Color(0xFF0B0D13), // Deep dark space background
       appBar: _buildAppBar(),
       body: Stack(
         children: [
@@ -191,7 +191,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      backgroundColor: const Color(0xFF101018),
+      backgroundColor: const Color(0xFF0B0D13),
       elevation: 0,
       leading: IconButton(
         icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
@@ -253,7 +253,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
-            child: CircularProgressIndicator(color: Color(0xFFFF5722)),
+            child: CircularProgressIndicator(color: Color(0xFFE54B3C)),
           );
         }
 
@@ -310,7 +310,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
   Widget _buildInputContainer() {
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFF101018), // Match background
+        color: Color(0xFF0B0D13), // Match background
       ),
       padding: EdgeInsets.fromLTRB(16, 8, 16, MediaQuery.of(context).padding.bottom + 16),
       child: Column(
@@ -321,7 +321,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF1C1C28),
+                color: const Color(0xFF1B202E),
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: Colors.grey[850]!),
               ),
@@ -331,7 +331,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                     width: 3,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFF5722),
+                      color: const Color(0xFFE54B3C),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -343,7 +343,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                         Text(
                           _replyToName ?? '',
                           style: const TextStyle(
-                            color: Color(0xFFFF5722),
+                            color: Color(0xFFE54B3C),
                             fontWeight: FontWeight.w600,
                             fontSize: 12,
                           ),
@@ -372,9 +372,9 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF1C1C28),
+                color: const Color(0xFF1B202E),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF6C5CE7).withOpacity(0.5)),
+                border: Border.all(color: const Color(0xFFE54B3C).withValues(alpha: 0.45)),
               ),
               child: Row(
                 children: [
@@ -401,7 +401,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                           Text(
                             _selectedTag!['episodeTitle'].toUpperCase(),
                             style: const TextStyle(
-                              color: Color(0xFF6C5CE7),
+                              color: Color(0xFFE54B3C),
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                             ),
@@ -437,7 +437,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1C1C28),
+                    color: const Color(0xFF1B202E),
                     borderRadius: BorderRadius.circular(24),
                   ),
                   child: Row(
@@ -558,7 +558,7 @@ class _ChatBubble extends StatelessWidget {
     );
 
     // Dynamic border color based on name
-    final borderColor = isMe ? const Color(0xFFFF5722) : _nameColor(senderName);
+    final borderColor = isMe ? const Color(0xFFE54B3C) : _nameColor(senderName);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -588,7 +588,7 @@ class _ChatBubble extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF161622),
+                  color: const Color(0xFF131620),
                   borderRadius: BorderRadius.only(
                     topLeft: const Radius.circular(20),
                     topRight: const Radius.circular(20),
@@ -735,7 +735,7 @@ class _ChatBubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 4),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xFF232332), // Dark card inside bubble
+          color: const Color(0xFF1B202E), // Dark card inside bubble
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -765,7 +765,7 @@ class _ChatBubble extends StatelessWidget {
                         ? data['episodeTitle'].toString().toUpperCase() 
                         : 'ANIME SERIES',
                     style: const TextStyle(
-                      color: Color(0xFF6C5CE7), // Purple accent for tags
+                      color: Color(0xFFE54B3C), // Purple accent for tags
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.5,

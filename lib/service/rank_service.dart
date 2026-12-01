@@ -1,5 +1,6 @@
 // service/rank_service.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 class RankTier {
@@ -629,6 +630,20 @@ class RankService {
 
     _isSyncingAll = true;
     try {
+      final currentUser = FirebaseAuth.instance.currentUser;
+      if (currentUser == null) return;
+
+      final currentDoc =
+          await _firestore.collection('users').doc(currentUser.uid).get();
+      final isAdmin = currentDoc.data()?['role'] == 'admin';
+
+      // Non-admin clients only sync their own account (enforced by Firestore rules)
+      if (!isAdmin) {
+        await syncUserHistoricalExp(currentUser.uid, force: force);
+        _hasSyncedAllOnce = true;
+        return;
+      }
+
       debugPrint('🔄 [RankService] Memulai auto-sync level & leaderboard untuk semua akun...');
 
       // 1. Ambil semua dokumen user di koleksi 'users'

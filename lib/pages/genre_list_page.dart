@@ -1,15 +1,18 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import '../service/anime_service.dart';
+import 'package:flutter/material.dart';
 import '../model/genre_model.dart';
-import 'genre_anime_page.dart';
-import '../widgets/web_app_bar.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../widgets/footer_widget.dart';
+import '../service/anime_service.dart';
+import '../theme/nimexx_theme.dart';
 import '../widgets/anime_loading_screens.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/footer_widget.dart';
+import '../widgets/web_app_bar.dart';
+import 'genre_anime_page.dart';
 
 class GenreListPage extends StatefulWidget {
-  const GenreListPage({Key? key}) : super(key: key);
+  final bool embedded;
+
+  const GenreListPage({super.key, this.embedded = false});
 
   @override
   State<GenreListPage> createState() => _GenreListPageState();
@@ -18,15 +21,7 @@ class GenreListPage extends StatefulWidget {
 class _GenreListPageState extends State<GenreListPage> {
   final AnimeService _service = AnimeService();
   late Future<List<GenreModel>> _genres;
-
   int _selectedIndex = 4;
-
-  void _handleMenuSelected(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-    _onWebNavSelected(index);
-  }
 
   @override
   void initState() {
@@ -34,7 +29,8 @@ class _GenreListPageState extends State<GenreListPage> {
     _genres = _service.fetchGenres();
   }
 
-  void _onWebNavSelected(int index) {
+  void _handleMenuSelected(int index) {
+    setState(() => _selectedIndex = index);
     switch (index) {
       case 0:
         Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
@@ -57,180 +53,198 @@ class _GenreListPageState extends State<GenreListPage> {
   }
 
   int _calculateCrossAxisCount(double width) {
-    if (width >= 1400) return 5;
-    if (width >= 1100) return 4;
-    if (width >= 800) return 3;
+    if (width >= 1200) return 5;
+    if (width >= 900) return 4;
+    if (width >= 600) return 3;
     return 2;
+  }
+
+  Widget _buildBody(BuildContext context) {
+    return FutureBuilder<List<GenreModel>>(
+      future: _genres,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return ModernLoadingScreens.buildLoadingScreen(
+            selectedIndex: _selectedIndex,
+            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
+          );
+        }
+        if (snapshot.hasError) {
+          return ModernLoadingScreens.buildErrorScreen(
+            snapshot.error.toString(),
+            selectedIndex: _selectedIndex,
+            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
+            onRetry: () {
+              setState(() {
+                _genres = _service.fetchGenres();
+              });
+            },
+          );
+        }
+
+        final list = snapshot.data ?? [];
+        if (list.isEmpty) {
+          return ModernLoadingScreens.buildNoDataScreen(
+            selectedIndex: _selectedIndex,
+            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
+            onRetry: () {
+              setState(() {
+                _genres = _service.fetchGenres();
+              });
+            },
+          );
+        }
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final crossAxisCount =
+                _calculateCrossAxisCount(constraints.maxWidth);
+            final isMobile = constraints.maxWidth < 600;
+
+            return RefreshIndicator(
+              color: NimexxColors.accentBright,
+              backgroundColor: NimexxColors.surface,
+              onRefresh: () async {
+                setState(() {
+                  _genres = _service.fetchGenres();
+                });
+              },
+              child: CustomScrollView(
+                slivers: [
+                  if (kIsWeb && !widget.embedded)
+                    SliverToBoxAdapter(
+                      child: WebAppBar(
+                        selectedIndex: _selectedIndex,
+                        onSelected: _handleMenuSelected,
+                      ),
+                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      isMobile ? 16 : 60,
+                      widget.embedded ? 12 : 20,
+                      isMobile ? 16 : 60,
+                      14,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: NimexxSectionHeader(
+                        title: 'Daftar Genre',
+                        badgeText: '${list.length} Kategori',
+                      ),
+                    ),
+                  ),
+                  SliverPadding(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
+                    sliver: SliverGrid(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) {
+                          final genre = list[index];
+                          return NimexxAnimatedPress(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => GenreAnimePage(
+                                  endpoint: genre.endpoint,
+                                  title: genre.genre,
+                                ),
+                              ),
+                            ),
+                            child: Container(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: NimexxColors.surface,
+                                borderRadius: BorderRadius.circular(
+                                  NimexxTokens.radiusMd,
+                                ),
+                                border: Border.all(
+                                  color: NimexxColors.borderSubtle,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      color: NimexxColors.accentSoft,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(
+                                      Icons.local_offer_outlined,
+                                      size: 16,
+                                      color: NimexxColors.accentBright,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      genre.genre,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NimexxTypography.label(),
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: NimexxColors.textMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                        childCount: list.length,
+                      ),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: crossAxisCount,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 12,
+                        childAspectRatio: 3.0,
+                      ),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: widget.embedded
+                          ? NimexxTokens.bottomBarClearance
+                          : 28,
+                    ),
+                  ),
+                  if (kIsWeb && !widget.embedded)
+                    const SliverToBoxAdapter(child: FooterWidget()),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return _buildBody(context);
+    }
+
     return Scaffold(
-      backgroundColor: Colors.black,
-      appBar:
-          !kIsWeb
-              ? AppBar(
-                backgroundColor: Colors.black,
-                title: Text(
-                  'NimeXx',
-                  style: GoogleFonts.oswald(
-                    textStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+      backgroundColor: NimexxColors.canvas,
+      appBar: !kIsWeb
+          ? AppBar(
+              backgroundColor: NimexxColors.canvas,
+              title: Text('Genre Anime', style: NimexxTypography.title()),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: 'Cari Anime',
+                  onPressed: () => Navigator.pushNamed(context, '/search'),
                 ),
-              )
-              : null,
-      body: FutureBuilder<List<GenreModel>>(
-        future: _genres,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return ModernLoadingScreens.buildLoadingScreen(
-              selectedIndex: _selectedIndex,
-              onMenuSelected: _handleMenuSelected,
-            );
-          }
-          // Handle error state
-          // Jika tidak ada data
-          else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return ModernLoadingScreens.buildNoDataScreen(
-              selectedIndex: _selectedIndex,
-              onMenuSelected: _handleMenuSelected,
-            );
-          }
-          final list = snapshot.data ?? [];
-
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              final crossAxisCount = _calculateCrossAxisCount(
-                constraints.maxWidth,
-              );
-              final isMobile = constraints.maxWidth < 600;
-
-              return CustomScrollView(
-                slivers: [
-                  if (kIsWeb)
-                    SliverToBoxAdapter(
-                      child: WebAppBar(
-                        selectedIndex: 4,
-                        onSelected: _onWebNavSelected,
-                      ),
-                    ),
-
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isMobile ? 16 : 60,
-                      vertical: 30,
-                    ),
-                    sliver: SliverList(
-                      delegate: SliverChildListDelegate([
-                        Text(
-                          'GENRE LIST',
-                          style: GoogleFonts.oswald(
-                            textStyle: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.5,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            width: 70, // atur panjang sesuai selera
-                            height: 4,
-                            color: Colors.orange,
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-                        GridView.builder(
-                          itemCount: list.length,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: crossAxisCount,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
-                                childAspectRatio: 3.5,
-                              ),
-                          itemBuilder: (context, index) {
-                            final genre = list[index];
-                            return GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder:
-                                        (_) => GenreAnimePage(
-                                          endpoint: genre.endpoint,
-                                          title: genre.genre,
-                                        ),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Colors.orange,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  genre.genre,
-                                  style: GoogleFonts.oswald(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 40),
-                      ]),
-                    ),
-                  ),
-
-                  if (kIsWeb) const SliverToBoxAdapter(child: FooterWidget()),
-                ],
-              );
-            },
-          );
-        },
-      ),
+              ],
+            )
+          : null,
+      body: _buildBody(context),
     );
-  }
-}
-
-class DummySearchDelegate extends SearchDelegate {
-  @override
-  List<Widget>? buildActions(BuildContext context) {
-    return [
-      IconButton(onPressed: () => query = '', icon: const Icon(Icons.clear)),
-    ];
-  }
-
-  @override
-  Widget? buildLeading(BuildContext context) {
-    return IconButton(
-      onPressed: () => close(context, null),
-      icon: const Icon(Icons.arrow_back),
-    );
-  }
-
-  @override
-  Widget buildResults(BuildContext context) {
-    return Center(child: Text('Hasil pencarian: $query'));
-  }
-
-  @override
-  Widget buildSuggestions(BuildContext context) {
-    return Center(child: Text('Cari: $query'));
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../theme/nimexx_theme.dart';
 import '../model/anime_detail.dart';
 import '../service/anime_service.dart';
 import '../service/history_service.dart';
@@ -78,7 +79,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: NimexxColors.canvas,
       body: Column(
         children: [
           WebAppBar(
@@ -145,7 +146,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                           BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
                             child: Container(
-                              color: Colors.black.withOpacity(0.2),
+                              color: NimexxColors.canvas.withValues(alpha: 0.35),
                             ),
                           ),
                           Positioned(
@@ -153,15 +154,15 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                             left: 0,
                             right: 0,
                             child: Container(
-                              height: headerHeight * 0.4,
+                              height: headerHeight * 0.45,
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
                                     Colors.transparent,
-                                    Colors.black87,
-                                    Colors.black,
+                                    Color(0xCC0B0D13),
+                                    NimexxColors.canvas,
                                   ],
                                 ),
                               ),
@@ -218,51 +219,87 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                         ),
                                       ),
                                       const SizedBox(height: 12),
-                                      ElevatedButton(
-                                        onPressed: () {},
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.white10,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              20,
+                                      Wrap(
+                                        spacing: 12,
+                                        runSpacing: 8,
+                                        alignment: WrapAlignment.center,
+                                        children: [
+                                          if (anime.episodes.isNotEmpty)
+                                            ElevatedButton.icon(
+                                              onPressed: () async {
+                                                final firstEp = anime.episodes.last;
+                                                await Navigator.push(
+                                                  context,
+                                                  MaterialPageRoute(
+                                                    builder: (_) => EpisodePage(
+                                                      endpoint: firstEp.endpoint,
+                                                      episodeTitle: firstEp.title,
+                                                      animeTitle: anime.title,
+                                                      thumbUrl: anime.proxyThumb(_baseUrl),
+                                                      animeEndpoint: widget.endpoint,
+                                                    ),
+                                                  ),
+                                                );
+                                                await _loadWatchedEpisodes();
+                                              },
+                                              icon: const Icon(
+                                                Icons.play_arrow_rounded,
+                                                color: Colors.white,
+                                              ),
+                                              label: const Text(
+                                                'Mulai Tonton',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: NimexxColors.accent,
+                                                padding: const EdgeInsets.symmetric(
+                                                  horizontal: 20,
+                                                  vertical: 12,
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius: BorderRadius.circular(12),
+                                                ),
+                                              ),
                                             ),
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          "NimeXx",
-                                          style: TextStyle(color: Colors.white),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      ElevatedButton.icon(
-                                        onPressed: () {
-                                          final title = anime.title;
-                                          final image = imageUrl;
-                                          _toggleFavorite(title, image);
-                                        },
-                                        icon: Icon(
-                                          _isSaved
-                                              ? Icons.bookmark
-                                              : Icons.bookmark_border,
-                                          color:
+                                          ElevatedButton.icon(
+                                            onPressed: () {
+                                              final title = anime.title;
+                                              final image = imageUrl;
+                                              _toggleFavorite(title, image);
+                                            },
+                                            icon: Icon(
                                               _isSaved
-                                                  ? Colors.red
-                                                  : Colors.white,
-                                        ),
-                                        label: Text(
-                                          _isSaved ? "Favorit" : "Simpan",
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.white10,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
+                                                  ? Icons.bookmark_rounded
+                                                  : Icons.bookmark_border_rounded,
+                                              color: _isSaved
+                                                  ? NimexxColors.accentBright
+                                                  : NimexxColors.textPrimary,
+                                            ),
+                                            label: Text(
+                                              _isSaved ? 'Favorit' : 'Simpan',
+                                              style: const TextStyle(
+                                                color: NimexxColors.textPrimary,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor: NimexxColors.surfaceElevated,
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 20,
+                                                vertical: 12,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.circular(12),
+                                                side: const BorderSide(
+                                                  color: NimexxColors.borderSubtle,
+                                                ),
+                                              ),
                                             ),
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -292,10 +329,13 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                 ),
                                 const SizedBox(height: 16),
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: const EdgeInsets.all(18),
                                   decoration: BoxDecoration(
-                                    color: Colors.white10,
-                                    borderRadius: BorderRadius.circular(12),
+                                    color: NimexxColors.surface,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: NimexxColors.borderSubtle,
+                                    ),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -304,7 +344,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                       const Text(
                                         "Sinopsis",
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: NimexxColors.textPrimary,
                                           fontSize: 18,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -319,7 +359,8 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                             ? anime.sinopsis.join('\n')
                                             : '${anime.sinopsis.join('\n').substring(0, 300)}...',
                                         style: const TextStyle(
-                                          color: Colors.white70,
+                                          color: NimexxColors.textSecondary,
+                                          height: 1.5,
                                         ),
                                       ),
                                       if (anime.sinopsis.join('\n').length >
@@ -336,14 +377,14 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                                 ? "Lihat Lebih Sedikit"
                                                 : "Lihat Selengkapnya",
                                             style: const TextStyle(
-                                              color: Colors.red,
+                                              color: NimexxColors.accentBright,
                                             ),
                                           ),
                                         ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                const SizedBox(height: 20),
                                 Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
@@ -351,7 +392,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                     const Text(
                                       "Daftar Episode",
                                       style: TextStyle(
-                                        color: Colors.redAccent,
+                                        color: NimexxColors.textPrimary,
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -363,22 +404,22 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                           ),
                                       icon: Icon(
                                         _isAscending
-                                            ? Icons.arrow_downward
-                                            : Icons.arrow_upward,
-                                        color: Colors.white,
+                                            ? Icons.arrow_downward_rounded
+                                            : Icons.arrow_upward_rounded,
+                                        color: NimexxColors.textSecondary,
                                       ),
                                       label: Text(
                                         _isAscending
-                                            ? "Urut: Awal → Akhir"
-                                            : "Urut: Akhir → Awal",
+                                            ? "Urut: Awal -> Akhir"
+                                            : "Urut: Akhir -> Awal",
                                         style: const TextStyle(
-                                          color: Colors.white,
+                                          color: NimexxColors.textSecondary,
                                         ),
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 10),
                                 ...(_isAscending
                                         ? anime.episodes
                                         : anime.episodes.reversed)
@@ -407,16 +448,24 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                           margin: const EdgeInsets.only(
                                             bottom: 8,
                                           ),
-                                          padding: const EdgeInsets.all(12),
+                                          padding: const EdgeInsets.all(14),
                                           decoration: BoxDecoration(
                                             color:
                                                 _watchedEpisodes.contains(
                                                       ep.endpoint,
                                                     )
-                                                    ? Colors.green
-                                                    : Colors.white10,
+                                                    ? NimexxColors.successSoft
+                                                    : NimexxColors.surface,
                                             borderRadius: BorderRadius.circular(
-                                              8,
+                                              12,
+                                            ),
+                                            border: Border.all(
+                                              color: _watchedEpisodes.contains(
+                                                ep.endpoint,
+                                              )
+                                                  ? NimexxColors.success
+                                                      .withValues(alpha: 0.35)
+                                                  : NimexxColors.borderSubtle,
                                             ),
                                           ),
                                           child: Row(
@@ -426,16 +475,25 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                               Expanded(
                                                 child: Text(
                                                   ep.title,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
+                                                  style: TextStyle(
+                                                    color: _watchedEpisodes
+                                                            .contains(ep.endpoint)
+                                                        ? NimexxColors.success
+                                                        : NimexxColors.textPrimary,
                                                     fontWeight: FontWeight.w600,
-                                                    fontSize: 16,
+                                                    fontSize: 15,
                                                   ),
                                                 ),
                                               ),
-                                              const Icon(
-                                                Icons.play_arrow,
-                                                color: Colors.white,
+                                              Icon(
+                                                _watchedEpisodes
+                                                        .contains(ep.endpoint)
+                                                    ? Icons.check_circle_rounded
+                                                    : Icons.play_arrow_rounded,
+                                                color: _watchedEpisodes
+                                                        .contains(ep.endpoint)
+                                                    ? NimexxColors.success
+                                                    : NimexxColors.accentBright,
                                               ),
                                             ],
                                           ),

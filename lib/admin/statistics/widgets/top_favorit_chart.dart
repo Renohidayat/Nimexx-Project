@@ -12,12 +12,12 @@ class TopFavoritChart extends StatefulWidget {
 class _TopFavoritChartState extends State<TopFavoritChart> {
   bool _isLoading = true;
   List<AnimeFavorite> _topFavorites = [];
-  final List<Color> _barColors = [
-    Colors.pinkAccent,
-    Colors.blueAccent,
-    Colors.purpleAccent,
-    Colors.orangeAccent,
-    Colors.greenAccent,
+  final List<Color> _barColors = const [
+    Color(0xFFE54B3C),
+    Color(0xFF60A5FA),
+    Color(0xFF34D399),
+    Color(0xFFFBBF24),
+    Color(0xFFF87171),
   ];
 
   @override

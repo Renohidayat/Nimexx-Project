@@ -1,0 +1,6 @@
+# Salin file ini menjadi android/key.properties lalu isi dengan kredensial keystore rilis Anda.
+# Jangan pernah commit android/key.properties atau file *.jks ke Git.
+storeFile=nimexx-key.jks
+storePassword=CHANGE_ME
+keyAlias=nimexxkey
+keyPassword=CHANGE_ME

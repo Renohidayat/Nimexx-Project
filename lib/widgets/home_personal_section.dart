@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/material.dart';
 import '../pages/anime_detail_page.dart';
+import '../pages/collection_page.dart';
 import '../pages/episode_page.dart';
 import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
+import 'common/nimexx_components.dart';
+import 'common/nimexx_poster_card.dart';
+import 'common/nimexx_state_view.dart';
 
 class HomePersonalSection extends StatelessWidget {
   const HomePersonalSection({super.key});
@@ -20,7 +24,7 @@ class HomePersonalSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildHistorySection(context, user.uid),
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
         _buildFavoriteSection(context, user.uid),
       ],
     );
@@ -29,15 +33,26 @@ class HomePersonalSection extends StatelessWidget {
   Widget _buildHistorySection(BuildContext context, String uid) {
     final width = MediaQuery.of(context).size.width;
     final horizontalPadding = width < 600 ? 16.0 : 100.0;
+    final cardWidth = width < 600 ? 164.0 : 220.0;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 10),
-          _SectionTitle(title: 'LANJUTKAN MENONTON'),
-          const SizedBox(height: 20),
+          NimexxSectionHeader(
+            title: 'Lanjutkan Menonton',
+            actionLabel: 'Riwayat',
+            onActionTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const CollectionPage(initialTab: 1),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('watch_history')
@@ -48,12 +63,15 @@ class HomePersonalSection extends StatelessWidget {
                 .snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
+                return NimexxStateViews.horizontalRailSkeleton(
+                  landscape: true,
+                  width: cardWidth,
+                );
               }
               if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return const Text(
-                  'Belum ada riwayat tontonan.',
-                  style: TextStyle(color: Colors.white54, fontSize: 14),
+                return _buildHintCard(
+                  icon: Icons.play_circle_outline_rounded,
+                  text: 'Belum ada riwayat tontonan. Pilih anime di bawah untuk mulai menonton.',
                 );
               }
 
@@ -62,19 +80,46 @@ class HomePersonalSection extends StatelessWidget {
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: docs.map((doc) {
                     final data = doc.data() as Map<String, dynamic>;
+                    final episodeId = data['episodeId'] ?? '';
+                    final episodeTitle = data['title'] ?? '';
+                    final animeTitle = data['animeTitle'] ?? 'Anime';
+                    final thumbUrl = (data['thumb'] ?? '').toString();
+                    final animeEndpoint = (data['animeEndpoint'] ?? '').toString();
+                    final lastPositionMs = (data['lastPositionMs'] as num?)?.toInt() ?? 0;
+                    final durationMs = (data['durationMs'] as num?)?.toInt() ?? 0;
+                    final fullThumbUrl = thumbUrl.startsWith('http')
+                        ? thumbUrl
+                        : '${RemoteConfigService.baseUrl}/$thumbUrl';
+                    final progress = (durationMs > 0 && lastPositionMs >= 5000)
+                        ? (lastPositionMs / durationMs).clamp(0.0, 1.0)
+                        : 0.0;
+
                     return Padding(
-                      padding: const EdgeInsets.only(right: 16.0),
-                      child: SizedBox(
-                        width: width < 600 ? 140 : 220,
-                        child: _HistoryCard(
-                          episodeId: data['episodeId'] ?? '',
-                          episodeTitle: data['title'] ?? '',
-                          animeTitle: data['animeTitle'] ?? 'Anime',
-                          thumbUrl: data['thumb'] ?? '',
-                          animeEndpoint: data['animeEndpoint'] ?? '',
-                        ),
+                      padding: const EdgeInsets.only(right: 12),
+                      child: NimexxContinueCard(
+                        width: cardWidth,
+                        title: animeTitle,
+                        episodeLabel: _extractEpisodeNumber(episodeTitle),
+                        imageUrl: fullThumbUrl,
+                        progress: progress,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => EpisodePage(
+                                endpoint: episodeId,
+                                episodeTitle: episodeTitle,
+                                animeTitle: animeTitle,
+                                thumbUrl: thumbUrl,
+                                animeEndpoint:
+                                    animeEndpoint.isNotEmpty ? animeEndpoint : null,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     );
                   }).toList(),
@@ -90,14 +135,26 @@ class HomePersonalSection extends StatelessWidget {
   Widget _buildFavoriteSection(BuildContext context, String uid) {
     final width = MediaQuery.of(context).size.width;
     final horizontalPadding = width < 600 ? 16.0 : 100.0;
+    final cardWidth = width < 600 ? 132.0 : 184.0;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SectionTitle(title: 'KOLEKSI SAYA'),
-          const SizedBox(height: 20),
+          NimexxSectionHeader(
+            title: 'Koleksi Saya',
+            actionLabel: 'Lihat Semua',
+            onActionTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const CollectionPage(initialTab: 0),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance
                 .collection('users')
@@ -107,12 +164,15 @@ class HomePersonalSection extends StatelessWidget {
                 .snapshots(),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
+                return NimexxStateViews.horizontalRailSkeleton(
+                  landscape: false,
+                  width: cardWidth,
+                );
               }
               if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return const Text(
-                  'Belum ada anime favorit yang disimpan.',
-                  style: TextStyle(color: Colors.white54, fontSize: 14),
+                return _buildHintCard(
+                  icon: Icons.bookmark_border_rounded,
+                  text: 'Simpan anime favoritmu agar mudah diakses langsung dari sini.',
                 );
               }
 
@@ -121,17 +181,29 @@ class HomePersonalSection extends StatelessWidget {
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: docs.map((doc) {
                     final data = doc.data() as Map<String, dynamic>;
+                    final imageUrl =
+                        (data['thumb'] ?? data['imageUrl'] ?? '').toString();
+                    final fullImageUrl = imageUrl.startsWith('http')
+                        ? imageUrl
+                        : '${RemoteConfigService.baseUrl}/$imageUrl';
+
                     return Padding(
-                      padding: const EdgeInsets.only(right: 16.0),
-                      child: SizedBox(
-                        width: width < 600 ? 140 : 220,
-                        child: _FavoriteCard(
-                          endpoint: doc.id,
-                          title: data['title'] ?? 'Anime',
-                          imageUrl: data['thumb'] ?? data['imageUrl'] ?? '',
-                        ),
+                      padding: const EdgeInsets.only(right: 12),
+                      child: NimexxPosterCard(
+                        width: cardWidth,
+                        title: data['title'] ?? 'Anime',
+                        imageUrl: fullImageUrl,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => AnimeDetailPage(endpoint: doc.id),
+                            ),
+                          );
+                        },
                       ),
                     );
                   }).toList(),
@@ -143,237 +215,42 @@ class HomePersonalSection extends StatelessWidget {
       ),
     );
   }
-}
 
-class _SectionTitle extends StatelessWidget {
-  final String title;
-  const _SectionTitle({required this.title});
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildHintCard({required IconData icon, required String text}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: const BoxDecoration(
-        border: Border(
-          left: BorderSide(color: Color.fromARGB(255, 255, 0, 0), width: 4),
-        ),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+        border: Border.all(color: NimexxColors.borderSubtle),
       ),
-      child: Text(
-        title,
-        style: GoogleFonts.oswald(
-          fontSize: 24,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
-          letterSpacing: 1.5,
-        ),
-      ),
-    );
-  }
-}
-
-class _HistoryCard extends StatelessWidget {
-  final String episodeId;
-  final String episodeTitle;
-  final String animeTitle;
-  final String thumbUrl;
-  final String animeEndpoint;
-
-  const _HistoryCard({
-    required this.episodeId,
-    required this.episodeTitle,
-    required this.animeTitle,
-    required this.thumbUrl,
-    required this.animeEndpoint,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final String fullThumbUrl = thumbUrl.startsWith('http')
-        ? thumbUrl
-        : '${RemoteConfigService.baseUrl}/$thumbUrl';
-
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => EpisodePage(
-              endpoint: episodeId,
-              episodeTitle: episodeTitle,
-              animeTitle: animeTitle,
-              thumbUrl: thumbUrl,
-              animeEndpoint: animeEndpoint.isNotEmpty ? animeEndpoint : null,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: NimexxColors.accentBright),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: NimexxTypography.body(color: NimexxColors.textSecondary)
+                  .copyWith(fontSize: 13),
             ),
           ),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: const Color(0xFF1A1A1A),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Stack(
-              children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: Image.network(
-                    fullThumbUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(color: Colors.grey[900]),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          Colors.black.withOpacity(0.9),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.9),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      _extractEpisodeNumber(episodeTitle),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-                const Positioned.fill(
-                  child: Center(
-                    child: Icon(Icons.play_circle_outline, color: Colors.white70, size: 40),
-                  ),
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Text(
-                animeTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
   String _extractEpisodeNumber(String fullTitle) {
-    // Mencoba mencari kata "Episode X"
-    final match = RegExp(r'Episode\s*([\d\.\-]+)', caseSensitive: false).firstMatch(fullTitle);
+    final match = RegExp(
+      r'Episode\s*([\d\.\-]+)',
+      caseSensitive: false,
+    ).firstMatch(fullTitle);
     if (match != null) {
       return 'Eps ${match.group(1)}';
     }
-    // Mencoba mencari "OVA" atau "Movie"
     if (fullTitle.toLowerCase().contains('ova')) return 'OVA';
     if (fullTitle.toLowerCase().contains('movie')) return 'Movie';
-    
     return 'Lanjutkan';
-  }
-}
-
-class _FavoriteCard extends StatelessWidget {
-  final String endpoint;
-  final String title;
-  final String imageUrl;
-
-  const _FavoriteCard({
-    required this.endpoint,
-    required this.title,
-    required this.imageUrl,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final String fullImageUrl = imageUrl.startsWith('http')
-        ? imageUrl
-        : '${RemoteConfigService.baseUrl}/$imageUrl';
-
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => AnimeDetailPage(endpoint: endpoint),
-          ),
-        );
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: const Color(0xFF1A1A1A),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            AspectRatio(
-              aspectRatio: 3 / 4,
-              child: Image.network(
-                fullImageUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(color: Colors.grey[900]),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(8.0),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  height: 1.2,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

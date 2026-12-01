@@ -149,10 +149,10 @@ class _CommentSectionState extends State<CommentSection>
         ),
         padding: EdgeInsets.all(screenWidth < 360 ? 10 : 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFFF6B35).withOpacity(0.1),
+          color: const Color(0xFFE54B3C).withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: const Color(0xFFFF6B35).withOpacity(0.3),
+            color: const Color(0xFFE54B3C).withValues(alpha: 0.32),
             width: 1,
           ),
         ),
@@ -160,7 +160,7 @@ class _CommentSectionState extends State<CommentSection>
           children: [
             Icon(
               Icons.reply_rounded,
-              color: const Color(0xFFFF6B35),
+              color: const Color(0xFFE54B3C),
               size: screenWidth < 360 ? 14 : 16,
             ),
             SizedBox(width: screenWidth < 360 ? 6 : 8),
@@ -168,7 +168,7 @@ class _CommentSectionState extends State<CommentSection>
               child: Text(
                 'Membalas @${replyingToUsername!}',
                 style: GoogleFonts.poppins(
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   fontSize: screenWidth < 360 ? 12 : 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -182,7 +182,7 @@ class _CommentSectionState extends State<CommentSection>
                 padding: EdgeInsets.zero,
                 icon: Icon(
                   Icons.close_rounded,
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   size: screenWidth < 360 ? 16 : 18,
                 ),
                 onPressed: () {
@@ -206,9 +206,9 @@ class _CommentSectionState extends State<CommentSection>
       margin: const EdgeInsets.only(bottom: 24),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1118),
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.05)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -263,7 +263,7 @@ class _CommentSectionState extends State<CommentSection>
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: const Color(0xFFFF5E1E).withOpacity(0.5)),
+                          borderSide: BorderSide(color: const Color(0xFFE54B3C).withValues(alpha: 0.6)),
                         ),
                         isDense: true,
                       ),
@@ -275,11 +275,11 @@ class _CommentSectionState extends State<CommentSection>
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFF5E1E),
+                    color: const Color(0xFFD93829),
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFF5E1E).withOpacity(0.3),
+                        color: const Color(0xFFD93829).withValues(alpha: 0.28),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       )
@@ -345,7 +345,7 @@ class _CommentSectionState extends State<CommentSection>
             padding: EdgeInsets.all(screenWidth < 360 ? 30 : 40),
             child: const Center(
               child: CircularProgressIndicator(
-                color: Color(0xFFFF6B35),
+                color: Color(0xFFE54B3C),
                 strokeWidth: 2,
               ),
             ),
@@ -473,12 +473,12 @@ class _CommentSectionState extends State<CommentSection>
       ),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1118).withOpacity(0.8), // bg-surface/80
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isHighlighted 
-            ? const Color(0xFFFF5E1E).withOpacity(0.5) 
-            : Colors.white.withOpacity(0.05),
+            ? const Color(0xFFE54B3C).withValues(alpha: 0.55) 
+            : Colors.white.withValues(alpha: 0.08),
         ),
       ),
       child: Column(
@@ -536,7 +536,7 @@ class _CommentSectionState extends State<CommentSection>
                             style: GoogleFonts.outfit(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFFFF5E1E), // cyberOrange
+                              color: const Color(0xFFE54B3C),
                             ),
                           ),
                         ],
@@ -592,10 +592,10 @@ class _CommentSectionState extends State<CommentSection>
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: const Color(0xFFFF5E1E).withOpacity(0.4),
+          color: const Color(0xFFE54B3C).withValues(alpha: 0.4),
           width: 1,
         ),
-        color: const Color(0xFF1E293B), // slate-800
+        color: const Color(0xFF1B202E),
       ),
       child: ClipOval(
         child: photoUrl != null && photoUrl.isNotEmpty
@@ -606,7 +606,7 @@ class _CommentSectionState extends State<CommentSection>
                   child: SizedBox(
                     width: 12, height: 12,
                     child: CircularProgressIndicator(
-                      color: Color(0xFFFF5E1E),
+                      color: Color(0xFFE54B3C),
                       strokeWidth: 1.5,
                     ),
                   ),
@@ -648,7 +648,7 @@ class _CommentSectionState extends State<CommentSection>
             fontSize: screenWidth < 360 ? 12 : 14,
           ),
           filled: true,
-          fillColor: const Color(0xFF0A0A0A),
+          fillColor: const Color(0xFF1B202E),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide.none,
@@ -834,7 +834,7 @@ class _CommentSectionState extends State<CommentSection>
               vertical: screenWidth < 360 ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFFFF6B35).withOpacity(0.1),
+              color: const Color(0xFFE54B3C).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -842,7 +842,7 @@ class _CommentSectionState extends State<CommentSection>
               children: [
                 Icon(
                   isExpanded ? Icons.expand_less : Icons.expand_more,
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   size: screenWidth < 360 ? 16 : 20,
                 ),
                 SizedBox(width: screenWidth < 360 ? 4 : 8),
@@ -853,7 +853,7 @@ class _CommentSectionState extends State<CommentSection>
                         : 'Lihat ${replies.length} balasan',
                     style: GoogleFonts.poppins(
                       fontSize: screenWidth < 360 ? 12 : 14,
-                      color: const Color(0xFFFF6B35),
+                      color: const Color(0xFFE54B3C),
                       fontWeight: FontWeight.w500,
                     ),
                     overflow: TextOverflow.ellipsis,
@@ -876,7 +876,7 @@ class _CommentSectionState extends State<CommentSection>
                   ),
                   width: 2,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2A2A2A),
+                    color: const Color(0xFF272E42),
                     borderRadius: BorderRadius.circular(1),
                   ),
                 ),
@@ -922,7 +922,7 @@ class _CommentSectionState extends State<CommentSection>
             'Komentar telah dilaporkan',
             style: GoogleFonts.poppins(fontSize: 12),
           ),
-          backgroundColor: const Color(0xFFFF6B35),
+          backgroundColor: const Color(0xFFD93829),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           margin: EdgeInsets.symmetric(
@@ -940,7 +940,7 @@ class _CommentSectionState extends State<CommentSection>
       context: context,
       builder:
           (context) => AlertDialog(
-            backgroundColor: const Color(0xFF1A1A1A),
+            backgroundColor: const Color(0xFF1B202E),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),

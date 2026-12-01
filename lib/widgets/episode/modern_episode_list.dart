@@ -1,8 +1,10 @@
 // widgets/episode/modern_episode_list.dart
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../model/anime_detail.dart';
 import '../../pages/episode_page.dart';
+import '../../service/active_player_service.dart';
 
 class ModernEpisodeList extends StatefulWidget {
   final Future<AnimeDetail>? animeDetail;
@@ -27,17 +29,16 @@ class ModernEpisodeList extends StatefulWidget {
 }
 
 class _ModernEpisodeListState extends State<ModernEpisodeList> {
-  bool _showEpisodeList = false;
   bool _isAscending = true;
   final ScrollController _scrollController = ScrollController();
   List<Episode> _cachedEpisodes = [];
   bool _isDataLoaded = false;
   String _searchQuery = '';
 
-  // Modern color scheme
-  static const Color primaryOrange = Color(0xFFFF5E1E);
-  static const Color surfaceElevated = Color(0xFF171924);
-  static const Color surfaceColor = Color(0xFF0F1118);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color ctaCrimson = Color(0xFFD93829);
+  static const Color surfaceElevated = Color(0xFF1B202E);
+  static const Color surfaceColor = Color(0xFF131620);
 
   @override
   void dispose() {
@@ -290,6 +291,7 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
               isCurrentEpisode
                   ? null
                   : () {
+                      unawaited(ActivePlayerService.instance.stopAndDispose());
                       Navigator.pushReplacement(
                         context,
                         PageRouteBuilder(
@@ -392,10 +394,14 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isCurrentEpisode ? primaryOrange.withOpacity(0.1) : Colors.green.withOpacity(0.1),
+                            color: isCurrentEpisode
+                                ? primaryOrange.withValues(alpha: 0.14)
+                                : const Color(0xFF34D399).withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(4),
                             border: Border.all(
-                              color: isCurrentEpisode ? primaryOrange.withOpacity(0.2) : Colors.green.withOpacity(0.2),
+                              color: isCurrentEpisode
+                                  ? primaryOrange.withValues(alpha: 0.3)
+                                  : const Color(0xFF34D399).withValues(alpha: 0.3),
                             ),
                           ),
                           child: Text(
@@ -403,7 +409,9 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
                             style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.bold,
-                              color: isCurrentEpisode ? primaryOrange : Colors.green,
+                              color: isCurrentEpisode
+                                  ? primaryOrange
+                                  : const Color(0xFF34D399),
                             ),
                           ),
                         ),
@@ -416,7 +424,7 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: isCurrentEpisode ? primaryOrange : surfaceElevated,
+                    color: isCurrentEpisode ? ctaCrimson : surfaceElevated,
                     shape: BoxShape.circle,
                     border: isCurrentEpisode ? null : Border.all(color: Colors.white.withOpacity(0.1)),
                   ),

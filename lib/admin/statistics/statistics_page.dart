@@ -70,9 +70,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   @override
   Widget build(BuildContext context) {
-    const Color background = Color(0xFF121212);
-    const Color cardBackground = Color(0xFF1E1E1E);
-    const Color textPrimary = Colors.white;
+    const Color background = Color(0xFF0B0D13);
+    const Color cardBackground = Color(0xFF131620);
+    const Color textPrimary = Color(0xFFF4F5F7);
 
     return Scaffold(
       backgroundColor: background,
@@ -85,7 +85,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
         ), // agar icon sidebar tetap terlihat
         title: Row(
           children: [
-            const Icon(Icons.bar_chart, color: Colors.purpleAccent),
+            const Icon(Icons.bar_chart, color: Color(0xFFE54B3C)),
             const SizedBox(width: 8),
             Text(
               'Statistik Detail',
@@ -106,7 +106,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
               ? _buildErrorState()
               : RefreshIndicator(
                 onRefresh: _loadCommentData,
-                color: Colors.orangeAccent,
+                color: Color(0xFFE54B3C),
                 backgroundColor: background,
                 child: CustomScrollView(
                   slivers: [
@@ -215,8 +215,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
                 style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
               ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orangeAccent,
-                foregroundColor: Colors.black,
+                backgroundColor: const Color(0xFFD93829),
+                foregroundColor: Colors.white,
               ),
               onPressed: _loadCommentData,
             ),

@@ -514,7 +514,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(msg),
-            backgroundColor: success ? const Color(0xFFFF5E1E) : Colors.redAccent,
+            backgroundColor: success ? const Color(0xFFE54B3C) : Colors.redAccent,
             duration: const Duration(seconds: 4),
           ),
         );
@@ -545,7 +545,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Selamat! Badge ${rank.badgeName} berhasil diklaim & dipasang!'),
-            backgroundColor: const Color(0xFFFF5E1E),
+            backgroundColor: const Color(0xFFD93829),
           ),
         );
       }
@@ -572,7 +572,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Badge aktif diubah ke ${rank.badgeName}'),
-            backgroundColor: const Color(0xFFFF5E1E),
+            backgroundColor: const Color(0xFFD93829),
           ),
         );
       }
@@ -593,7 +593,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
       decoration: const BoxDecoration(
-        color: Color(0xFF07080B),
+        color: Color(0xFF0B0D13),
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: Column(
@@ -977,12 +977,12 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
                         ElevatedButton(
                           onPressed: _isProcessing ? null : () => _handleClaim(rank),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF5E1E),
+                            backgroundColor: const Color(0xFFD93829),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             elevation: 4,
-                            shadowColor: const Color(0xFFFF5E1E).withOpacity(0.5),
+                            shadowColor: const Color(0xFFD93829).withValues(alpha: 0.45),
                           ),
                           child: const Text('Klaim', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                         )
@@ -998,7 +998,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
                           child: const Text('Pakai', style: TextStyle(fontSize: 12)),
                         )
                       else if (isActive)
-                        const Icon(Icons.check_circle_rounded, color: Color(0xFFFF5E1E), size: 24)
+                        const Icon(Icons.check_circle_rounded, color: Color(0xFFE54B3C), size: 24)
                       else
                         Icon(Icons.lock_rounded, color: Colors.grey[700], size: 20),
                     ],

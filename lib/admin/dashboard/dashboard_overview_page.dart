@@ -25,10 +25,10 @@ class DashboardOverviewPage extends StatelessWidget {
             ).format(user!.metadata.lastSignInTime!)
             : '-';
 
-    const Color darkBackground = Color(0xFF121212);
-    const Color cardBackground = Color(0xFF1E1E1E);
-    const Color textPrimary = Colors.white;
-    const Color textSecondary = Colors.white70;
+    const Color darkBackground = Color(0xFF0B0D13);
+    const Color cardBackground = Color(0xFF131620);
+    const Color textPrimary = Color(0xFFF4F5F7);
+    const Color textSecondary = Color(0xFFA6ADBB);
 
     return Scaffold(
       backgroundColor: darkBackground,
@@ -130,7 +130,7 @@ class DashboardOverviewPage extends StatelessWidget {
             // 📊 Statistik Utama
             Row(
               children: [
-                const Icon(Icons.bar_chart, color: Colors.purpleAccent),
+                const Icon(Icons.bar_chart, color: Color(0xFFE54B3C)),
                 const SizedBox(width: 8),
                 Text(
                   "Statistik Utama",
@@ -154,7 +154,7 @@ class DashboardOverviewPage extends StatelessWidget {
             const SizedBox(height: 32),
             Row(
               children: [
-                const Icon(Icons.show_chart, color: Colors.cyanAccent),
+                const Icon(Icons.show_chart, color: Color(0xFF60A5FA)),
                 const SizedBox(width: 8),
                 Text(
                   'Statistik Kunjungan Episode',

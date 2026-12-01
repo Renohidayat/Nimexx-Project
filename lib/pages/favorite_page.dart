@@ -1,59 +1,26 @@
-import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/material.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/web_app_bar.dart';
-
 import 'anime_detail_mobile.dart';
 import 'anime_detail_web.dart';
 
 class FavoritePage extends StatefulWidget {
-  const FavoritePage({super.key});
+  final bool embedded;
+
+  const FavoritePage({super.key, this.embedded = false});
 
   @override
   State<FavoritePage> createState() => _FavoritePageState();
 }
 
-class _FavoritePageState extends State<FavoritePage>
-    with TickerProviderStateMixin {
-  late AnimationController _fadeController;
-  late AnimationController _slideController;
+class _FavoritePageState extends State<FavoritePage> {
   bool _isDeleting = false;
-
-  // Design Constants
-  static const Color _primaryColor = Color(0xFFDC143C);
-  static const Color _backgroundColor = Color(0xFF0A0A0A);
-  static const Color _cardColor = Color(0xFF1A1A1A);
-  static const Color _borderColor = Color(0xFF2A2A2A);
-  static const Color _textSecondary = Color(0xFFB0B0B0);
-
-  @override
-  void initState() {
-    super.initState();
-    _initializeAnimations();
-  }
-
-  void _initializeAnimations() {
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _slideController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-
-    _fadeController.forward();
-    _slideController.forward();
-  }
-
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    _slideController.dispose();
-    super.dispose();
-  }
 
   Future<void> _deleteFavorite(String endpoint) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -64,15 +31,15 @@ class _FavoritePageState extends State<FavoritePage>
           .collection('users')
           .doc(user.uid)
           .collection('favorites')
-          .doc(endpoint)
+          .doc(endpoint.replaceAll('/', '__'))
           .delete();
 
       if (mounted) {
-        _showSnackBar('Anime berhasil dihapus dari favorit', Colors.green);
+        _showSnackBar('Anime dihapus dari favorit.', NimexxColors.success);
       }
     } catch (e) {
       if (mounted) {
-        _showSnackBar('Gagal menghapus anime: $e', _primaryColor);
+        _showSnackBar('Gagal menghapus anime: $e', NimexxColors.danger);
       }
     }
   }
@@ -84,14 +51,12 @@ class _FavoritePageState extends State<FavoritePage>
     setState(() => _isDeleting = true);
 
     try {
-      final favs =
-          await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .collection('favorites')
-              .get();
+      final favs = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .collection('favorites')
+          .get();
 
-      // Batch delete untuk performa lebih baik
       final batch = FirebaseFirestore.instance.batch();
       for (var doc in favs.docs) {
         batch.delete(doc.reference);
@@ -99,26 +64,29 @@ class _FavoritePageState extends State<FavoritePage>
       await batch.commit();
 
       if (mounted) {
-        _showSnackBar('Semua anime favorit berhasil dihapus', Colors.green);
+        _showSnackBar('Semua anime favorit berhasil dihapus.', NimexxColors.success);
       }
     } catch (e) {
       if (mounted) {
-        _showSnackBar('Gagal menghapus semua favorit: $e', _primaryColor);
+        _showSnackBar('Gagal menghapus semua favorit: $e', NimexxColors.danger);
       }
     } finally {
-      if (mounted) {
-        setState(() => _isDeleting = false);
-      }
+      if (mounted) setState(() => _isDeleting = false);
     }
   }
 
-  void _showSnackBar(String message, Color color) {
+  void _showSnackBar(String message, Color accentColor) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: GoogleFonts.poppins(color: Colors.white)),
-        backgroundColor: color,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        content: Text(
+          message,
+          style: NimexxTypography.body(color: NimexxColors.textPrimary),
+        ),
+        backgroundColor: NimexxColors.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          side: BorderSide(color: accentColor.withValues(alpha: 0.45)),
+        ),
       ),
     );
   }
@@ -126,72 +94,45 @@ class _FavoritePageState extends State<FavoritePage>
   Future<bool?> _showDeleteDialog({required bool deleteAll}) {
     return showDialog<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: _cardColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: _borderColor),
-          ),
-          title: Row(
-            children: [
-              const Icon(
-                Icons.delete_outline_rounded,
-                color: _primaryColor,
-                size: 28,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  deleteAll ? 'Hapus Semua Favorit' : 'Hapus dari Favorit',
-                  style: GoogleFonts.poppins(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            deleteAll
-                ? 'Semua anime favorit akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.'
-                : 'Anime ini akan dihapus dari daftar favorit Anda.',
-            style: GoogleFonts.poppins(color: _textSecondary, fontSize: 14),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(
-                'Batal',
-                style: GoogleFonts.poppins(
-                  color: _textSecondary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+      builder: (context) => AlertDialog(
+        backgroundColor: NimexxColors.surface,
+        title: Row(
+          children: [
+            const Icon(
+              Icons.delete_outline_rounded,
+              color: NimexxColors.danger,
+              size: 24,
             ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primaryColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
+            const SizedBox(width: 10),
+            Expanded(
               child: Text(
-                deleteAll ? 'Hapus Semua' : 'Hapus',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
+                deleteAll ? 'Hapus Semua Favorit' : 'Hapus dari Favorit',
+                style: NimexxTypography.title(),
               ),
             ),
           ],
-        );
-      },
+        ),
+        content: Text(
+          deleteAll
+              ? 'Semua anime favorit akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.'
+              : 'Anime ini akan dihapus dari daftar favorit Anda.',
+          style: NimexxTypography.body(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NimexxColors.accent,
+              minimumSize: const Size(88, 42),
+            ),
+            child: Text(deleteAll ? 'Hapus Semua' : 'Hapus'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -203,566 +144,311 @@ class _FavoritePageState extends State<FavoritePage>
       '/ongoing',
       '/genre',
       '/search',
-      '/notification',
+      '/notifications',
       '/history',
     ];
-    if (index < routes.length) {
+    if (index >= 0 && index < routes.length) {
       Navigator.pushNamed(context, routes[index]);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildBody(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final screenWidth = MediaQuery.of(context).size.width;
-
     if (user == null) {
-      return Scaffold(
-        backgroundColor: _backgroundColor,
-        body: Center(child: _buildLoginPrompt()),
+      return NimexxStateViews.emptyView(
+        icon: Icons.login_rounded,
+        title: 'Login Diperlukan',
+        subtitle: 'Masuk dengan akun Anda untuk menyimpan dan melihat anime favorit.',
+        actionLabel: 'Masuk Sekarang',
+        onAction: () => Navigator.pushNamed(context, '/login'),
       );
     }
 
-    final favoriteStream =
-        FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .collection('favorites')
-            .orderBy('savedAt', descending: true)
-            .snapshots();
+    final screenWidth = MediaQuery.of(context).size.width;
+    final horizontalPad = screenWidth > 1200 ? 120.0 : 16.0;
+    final favoriteStream = FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .collection('favorites')
+        .orderBy('savedAt', descending: true)
+        .snapshots();
 
-    return Scaffold(
-      backgroundColor: _backgroundColor,
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF1A0A0A), _backgroundColor],
+    return CustomScrollView(
+      slivers: [
+        if (kIsWeb && !widget.embedded)
+          SliverToBoxAdapter(
+            child: WebAppBar(
+              selectedIndex: -1,
+              onSelected: (index) => _onWebNavSelected(index, context),
+            ),
           ),
-        ),
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child:
-                  kIsWeb
-                      ? WebAppBar(
-                        selectedIndex: -1,
-                        onSelected:
-                            (index) => _onWebNavSelected(index, context),
-                      )
-                      : _buildMobileAppBar(),
-            ),
-            SliverToBoxAdapter(
-              child: FadeTransition(
-                opacity: _fadeController,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: screenWidth > 1200 ? 200 : 16,
-                    vertical: 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (kIsWeb) _buildWebHeader(),
-                      const SizedBox(height: 20),
-                      _buildFavoritesList(favoriteStream),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoginPrompt() {
-    return FadeTransition(
-      opacity: _fadeController,
-      child: Container(
-        padding: const EdgeInsets.all(40),
-        decoration: BoxDecoration(
-          color: _cardColor,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _primaryColor.withOpacity(0.3)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              spreadRadius: 2,
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.login_rounded, size: 60, color: _primaryColor),
-            const SizedBox(height: 20),
-            Text(
-              "Login Diperlukan",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              "Silakan login untuk melihat anime favorit Anda",
-              style: GoogleFonts.poppins(color: _textSecondary, fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMobileAppBar() {
-    return Container(
-      decoration: const BoxDecoration(
-        color: _cardColor,
-        border: Border(bottom: BorderSide(color: _borderColor)),
-      ),
-      child: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: Text(
-          "Anime Favorit",
-          style: GoogleFonts.oswald(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 24,
-            letterSpacing: -0.5,
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            widget.embedded ? 12 : 20,
+            horizontalPad,
+            12,
           ),
-        ),
-        actions: [_buildDeleteAllButton(), const SizedBox(width: 8)],
-      ),
-    );
-  }
-
-  Widget _buildWebHeader() {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, -0.3),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Anime Favorit",
-                style: GoogleFonts.oswald(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -1,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                "Koleksi anime terbaik pilihan Anda",
-                style: GoogleFonts.poppins(color: _textSecondary, fontSize: 16),
-              ),
-            ],
-          ),
-          _buildDeleteAllButton(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDeleteAllButton() {
-    return Container(
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap:
-              _isDeleting
-                  ? null
-                  : () async {
-                    final confirm = await _showDeleteDialog(deleteAll: true);
-                    if (confirm == true) {
-                      await _deleteAllFavorites();
-                    }
-                  },
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          sliver: SliverToBoxAdapter(
             child: Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                if (_isDeleting)
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 2,
+                const Expanded(
+                  child: NimexxSectionHeader(title: 'Anime Favorit'),
+                ),
+                TextButton.icon(
+                  onPressed: _isDeleting
+                      ? null
+                      : () async {
+                          final confirm =
+                              await _showDeleteDialog(deleteAll: true);
+                          if (confirm == true) {
+                            await _deleteAllFavorites();
+                          }
+                        },
+                  icon: _isDeleting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: NimexxColors.danger,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.delete_sweep_outlined,
+                          size: 18,
+                          color: NimexxColors.textSecondary,
+                        ),
+                  label: Text(
+                    'Hapus Semua',
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.textSecondary,
                     ),
-                  )
-                else
-                  const Icon(
-                    Icons.delete_forever_rounded,
-                    color: Colors.white,
-                    size: 37,
                   ),
-                const SizedBox(width: 8),
+                ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+          sliver: SliverToBoxAdapter(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: favoriteStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return NimexxStateViews.posterGridSkeleton(
+                    padding: EdgeInsets.zero,
+                  );
+                }
 
-  Widget _buildFavoritesList(Stream<QuerySnapshot> favoriteStream) {
-    return StreamBuilder<QuerySnapshot>(
-      stream: favoriteStream,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _buildLoadingState();
-        }
+                if (snapshot.hasError) {
+                  return NimexxStateViews.errorView(
+                    message: 'Terjadi kesalahan saat mengambil daftar favorit.',
+                    onRetry: () => setState(() {}),
+                  );
+                }
 
-        if (snapshot.hasError) {
-          return _buildErrorState();
-        }
+                final favorites = snapshot.data?.docs ?? [];
+                if (favorites.isEmpty) {
+                  return NimexxStateViews.emptyView(
+                    icon: Icons.favorite_border_rounded,
+                    title: 'Belum Ada Favorit',
+                    subtitle:
+                        'Simpan anime kesukaanmu agar lebih mudah diakses dan dipantau updatenya.',
+                    actionLabel: 'Jelajah Anime',
+                    onAction: () => Navigator.pushNamed(context, '/explore'),
+                  );
+                }
 
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-          return _buildEmptyState();
-        }
+                int crossAxisCount = 2;
+                if (screenWidth > 1200) {
+                  crossAxisCount = 5;
+                } else if (screenWidth > 900) {
+                  crossAxisCount = 4;
+                } else if (screenWidth > 540) {
+                  crossAxisCount = 3;
+                }
 
-        final favorites = snapshot.data!.docs;
-        final screenWidth = MediaQuery.of(context).size.width;
-
-        // Responsive grid
-        int crossAxisCount;
-        double childAspectRatio;
-
-        if (kIsWeb) {
-          if (screenWidth > 1400) {
-            crossAxisCount = 4;
-            childAspectRatio = 0.7;
-          } else if (screenWidth > 1000) {
-            crossAxisCount = 3;
-            childAspectRatio = 0.65;
-          } else {
-            crossAxisCount = 2;
-            childAspectRatio = 0.6;
-          }
-        } else {
-          crossAxisCount = screenWidth > 600 ? 3 : 2;
-          childAspectRatio = 0.65;
-        }
-
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 0.3),
-            end: Offset.zero,
-          ).animate(
-            CurvedAnimation(
-              parent: _slideController,
-              curve: Curves.easeOutCubic,
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    childAspectRatio: 0.60,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 16,
+                  ),
+                  itemCount: favorites.length,
+                  itemBuilder: (context, index) =>
+                      _buildAnimeCard(favorites[index]),
+                );
+              },
             ),
           ),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              childAspectRatio: childAspectRatio,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-            ),
-            itemCount: favorites.length,
-            itemBuilder: (context, index) {
-              final fav = favorites[index];
-              return _buildAnimeCard(fav);
-            },
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: widget.embedded ? NimexxTokens.bottomBarClearance : 28,
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 
   Widget _buildAnimeCard(QueryDocumentSnapshot fav) {
-    final title = fav['title'] ?? 'Tanpa Judul';
-    final endpoint = fav['endpoint'] ?? '';
-    final thumb = fav['thumb'] ?? '';
+    final data = fav.data() as Map<String, dynamic>;
+    final title = (data['title'] ?? 'Tanpa Judul').toString();
+    final endpoint = (data['endpoint'] ?? '').toString();
+    final thumb = (data['thumb'] ?? '').toString();
 
-    return Container(
-      decoration: BoxDecoration(
-        color: _cardColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _borderColor),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            spreadRadius: 1,
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+    return NimexxAnimatedPress(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => kIsWeb
+                ? AnimeDetailWeb(endpoint: endpoint, title: title)
+                : AnimeDetailMobile(endpoint: endpoint, title: title),
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder:
-                    (_) =>
-                        kIsWeb
-                            ? AnimeDetailWeb(endpoint: endpoint, title: title)
-                            : AnimeDetailMobile(
-                              endpoint: endpoint,
-                              title: title,
-                            ),
-              ),
-            );
-          },
-          borderRadius: BorderRadius.circular(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Thumbnail
-              Expanded(
-                flex: 4,
-                child: Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(16),
+        );
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: NimexxColors.surface,
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          border: Border.all(color: NimexxColors.borderSubtle),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (thumb.isNotEmpty)
+                    CachedNetworkImage(
+                      imageUrl: thumb,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => const ColoredBox(
+                        color: NimexxColors.surfaceElevated,
                       ),
-                      child: Image.network(
-                        thumb,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.cover,
-                        errorBuilder:
-                            (_, __, ___) => Container(
-                              width: double.infinity,
-                              height: double.infinity,
-                              color: Colors.grey[800],
-                              child: const Icon(
-                                Icons.broken_image_rounded,
-                                color: Colors.white54,
-                                size: 40,
-                              ),
-                            ),
+                      errorWidget: (_, __, ___) => const ColoredBox(
+                        color: NimexxColors.surfaceElevated,
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: NimexxColors.textMuted,
+                        ),
+                      ),
+                    )
+                  else
+                    const ColoredBox(
+                      color: NimexxColors.surfaceElevated,
+                      child: Icon(
+                        Icons.movie_outlined,
+                        color: NimexxColors.textMuted,
                       ),
                     ),
-                    // Gradient overlay
-                    Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: Container(
-                        height: 60,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withOpacity(0.7),
-                            ],
-                          ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            NimexxColors.canvas.withValues(alpha: 0.7),
+                          ],
+                          stops: const [0.55, 1.0],
                         ),
                       ),
                     ),
-                    // Menu button
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.7),
-                          borderRadius: BorderRadius.circular(20),
+                  ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: NimexxColors.canvas.withValues(alpha: 0.78),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: NimexxColors.borderSubtle),
+                      ),
+                      child: PopupMenuButton<String>(
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(
+                          Icons.more_vert_rounded,
+                          color: NimexxColors.textPrimary,
+                          size: 18,
                         ),
-                        child: PopupMenuButton<String>(
-                          icon: const Icon(
-                            Icons.more_vert_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          color: _borderColor,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: const BorderSide(color: Color(0xFF3A3A3A)),
-                          ),
-                          onSelected: (value) async {
-                            if (value == 'delete') {
-                              final confirm = await _showDeleteDialog(
-                                deleteAll: false,
-                              );
-                              if (confirm == true) {
-                                await _deleteFavorite(endpoint);
-                              }
+                        color: NimexxColors.surfaceElevated,
+                        onSelected: (value) async {
+                          if (value == 'delete') {
+                            final confirm =
+                                await _showDeleteDialog(deleteAll: false);
+                            if (confirm == true) {
+                              await _deleteFavorite(endpoint);
                             }
-                          },
-                          itemBuilder:
-                              (context) => [
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: _primaryColor,
-                                        size: 18,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Text(
-                                        'Hapus',
-                                        style: GoogleFonts.poppins(
-                                          color: Colors.white,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ],
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: NimexxColors.danger,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Hapus',
+                                  style: NimexxTypography.body(
+                                    color: NimexxColors.textPrimary,
                                   ),
                                 ),
                               ],
-                        ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              // Title
-              Expanded(
-                flex: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            height: 1.3,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _primaryColor.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: _primaryColor.withOpacity(0.3),
-                          ),
-                        ),
-                        child: Text(
-                          'Favorit',
-                          style: GoogleFonts.poppins(
-                            color: _primaryColor,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoadingState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Column(
-          children: [
-            Container(
-              child: const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: NimexxTypography.label().copyWith(fontSize: 13),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              "Memuat anime favorit...",
-              style: GoogleFonts.poppins(color: _textSecondary, fontSize: 14),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildErrorState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(30),
-        decoration: BoxDecoration(
-          color: _cardColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _primaryColor.withOpacity(0.3)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              size: 48,
-              color: _primaryColor,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              "Gagal Memuat Data",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Terjadi kesalahan saat mengambil data favorit.",
-              style: GoogleFonts.poppins(color: _textSecondary, fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () => setState(() {}),
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text("Coba Lagi"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primaryColor,
-                foregroundColor: Colors.white,
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: NimexxColors.accentSoft,
+                      borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
+                    ),
+                    child: Text(
+                      'Favorit',
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.accentBright,
+                      ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -771,40 +457,23 @@ class _FavoritePageState extends State<FavoritePage>
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(40),
-        decoration: BoxDecoration(
-          color: _cardColor,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: _borderColor),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.favorite_border_outlined,
-              size: 64,
-              color: Color(0xFF555555),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              "Belum Ada Favorit",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Mulai tambahkan anime ke favorit untuk melihatnya di sini 💖",
-              style: GoogleFonts.poppins(color: _textSecondary, fontSize: 14),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+  @override
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return _buildBody(context);
+    }
+
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      appBar: !kIsWeb
+          ? AppBar(
+              backgroundColor: NimexxColors.canvas,
+              title: Text('Anime Favorit', style: NimexxTypography.title()),
+            )
+          : null,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+        child: _buildBody(context),
       ),
     );
   }

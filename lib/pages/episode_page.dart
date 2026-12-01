@@ -1,22 +1,23 @@
 // pages/episode_page.dart (Refactored Version)
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb, SynchronousFuture;
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'package:url_launcher/url_launcher.dart';
 import '../model/episode_detail.dart';
 import '../model/anime_detail.dart';
+import '../service/active_player_service.dart';
 import '../service/anime_service.dart';
+import '../service/cast_relay_service.dart';
 import '../widgets/web_app_bar.dart';
 import '../widgets/footer_widget.dart';
 import '../service/history_service.dart';
 import '../service/comment_service.dart';
 import '../service/notification_service.dart';
-import '../service/remote_config_service.dart';
 import '../service/rank_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 // Import modular widgets
+import '../widgets/episode/cast_control_sheet.dart';
 import '../widgets/episode/modern_episode_header.dart';
 import '../widgets/episode/modern_video_player.dart';
 import '../widgets/episode/modern_quality_section.dart';
@@ -48,51 +49,55 @@ class EpisodePage extends StatefulWidget {
 }
 
 class _EpisodePageState extends State<EpisodePage>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late Future<EpisodeDetail> _episodeDetail;
   Future<AnimeDetail>? _animeDetail;
-  String? _streamingUrlMobile;
+  StreamLink? _selectedStream;
+  StreamLink? _activeStream;
+  int _selectionNonce = 0;
+  String? _resolvedAnimeEndpoint;
   String? _highlightCommentId;
   late final CommentService _commentService;
   late AnimationController _animationController;
-  late AnimationController _pulseController;
   late Animation<double> _fadeAnimation;
+  final ScrollController _scrollController = ScrollController();
   bool _isFetchingStream = false;
-  bool _isInitialStreamFetched = false;
+  bool _hasRecordedWatch = false;
+  bool _isSwitchingEpisode = false;
 
   List<String> _watchedEpisodes = [];
 
   // Modern color scheme
-  static const Color darkBackground = Color(0xFF07080B);
-  static const Color cardBackground = Color(0xFF171924);
-  static const Color surfaceColor = Color(0xFF0F1118);
-  static const Color primaryOrange = Color(0xFFFF5E1E);
+  static const Color darkBackground = Color(0xFF0B0D13);
+  static const Color cardBackground = Color(0xFF1B202E);
+  static const Color surfaceColor = Color(0xFF131620);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color ctaCrimson = Color(0xFFD93829);
   
   int _activeTab = 0;
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _animationController.dispose();
-    _pulseController.dispose();
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
-    _episodeDetail = AnimeService().fetchEpisodeDetail(widget.endpoint);
+    _resolvedAnimeEndpoint =
+        (widget.animeEndpoint != null && widget.animeEndpoint!.isNotEmpty)
+            ? widget.animeEndpoint
+            : null;
+    _episodeDetail = _loadEpisodeFuture();
     _commentService = CommentService(NotificationService());
     _highlightCommentId = widget.highlightCommentId;
 
-    // Initialize animations
     _animationController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 500),
       vsync: this,
     );
-    _pulseController = AnimationController(
-      duration: const Duration(milliseconds: 2000),
-      vsync: this,
-    )..repeat(reverse: true);
 
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
@@ -100,19 +105,75 @@ class _EpisodePageState extends State<EpisodePage>
 
     _animationController.forward();
 
-    String? animeEp = widget.animeEndpoint;
-    if (animeEp == null || animeEp.isEmpty) {
-      final clean = widget.endpoint.replaceAll(RegExp(r'^/episode/|/$'), '');
-      final derived = clean.replaceAll(RegExp(r'-episode-\d+'), '');
-      if (derived.isNotEmpty) {
-        animeEp = derived;
-      }
-    }
-    if (animeEp != null && animeEp.isNotEmpty) {
-      _animeDetail = AnimeService().fetchAnimeDetail(animeEp);
+    if (_resolvedAnimeEndpoint != null) {
+      _animeDetail = _watchSafeAnimeDetail(_resolvedAnimeEndpoint!);
     }
 
     _loadWatchedEpisodes();
+  }
+
+  Future<AnimeDetail> _watchSafeAnimeDetail(
+    String slug, {
+    bool forceRefresh = false,
+  }) {
+    final future = AnimeService().fetchAnimeDetail(
+      slug,
+      forceRefresh: forceRefresh,
+    );
+    // Attach error listener so transient background failures don't trigger unhandled zone errors
+    future.then<void>((_) {}, onError: (_) {});
+    return future;
+  }
+
+  Future<EpisodeDetail> _loadEpisodeFuture({bool forceRefresh = false}) {
+    if (!forceRefresh &&
+        ActivePlayerService.instance.canAdopt(widget.endpoint) &&
+        ActivePlayerService.instance.episode != null) {
+      final cachedEp = ActivePlayerService.instance.episode!;
+      if ((_resolvedAnimeEndpoint == null || _resolvedAnimeEndpoint!.isEmpty) &&
+          cachedEp.seriesSlug.isNotEmpty) {
+        _resolvedAnimeEndpoint = cachedEp.seriesSlug;
+        _animeDetail ??= _watchSafeAnimeDetail(cachedEp.seriesSlug);
+      }
+      return SynchronousFuture<EpisodeDetail>(cachedEp);
+    }
+
+    return _fetchEpisodeDetailAsync(forceRefresh: forceRefresh);
+  }
+
+  Future<EpisodeDetail> _fetchEpisodeDetailAsync({
+    bool forceRefresh = false,
+  }) async {
+    // Request without pinning ?reso= so all genuine resolutions (360p/480p/720p/1080p)
+    // and direct native streams load together in one round-trip.
+    final ep = await AnimeService().fetchEpisodeDetail(
+      widget.endpoint,
+      animeEndpoint: widget.animeEndpoint,
+      animeTitle: widget.animeTitle,
+      forceRefresh: forceRefresh,
+    );
+    if ((_resolvedAnimeEndpoint == null || _resolvedAnimeEndpoint!.isEmpty) &&
+        ep.seriesSlug.isNotEmpty) {
+      _resolvedAnimeEndpoint = ep.seriesSlug;
+      _animeDetail ??= _watchSafeAnimeDetail(
+        ep.seriesSlug,
+        forceRefresh: forceRefresh,
+      );
+    }
+    return ep;
+  }
+
+  String _formatEpisodeError(Object? error) {
+    final msg = (error ?? '').toString();
+    if (msg.contains('404')) {
+      return 'Episode tidak ditemukan atau sedang bermasalah di server sumber (404). Coba muat ulang.';
+    }
+    if (msg.contains('504') ||
+        msg.contains('TimeoutException') ||
+        msg.contains('timed out')) {
+      return 'Server sumber terlalu lama merespons. Periksa koneksi lalu ketuk Coba Lagi.';
+    }
+    return msg.replaceFirst('Exception: ', '');
   }
 
   Future<void> _loadWatchedEpisodes() async {
@@ -124,81 +185,135 @@ class _EpisodePageState extends State<EpisodePage>
     }
   }
 
+  void _minimizeAndPop() {
+    if (!kIsWeb && ActivePlayerService.instance.hasInitializedPlayer) {
+      ActivePlayerService.instance.prepareMinimizeOnDispose();
+    }
+    Navigator.pop(context);
+  }
+
+  void _openCastFromEpisode(EpisodeDetail episode) {
+    final StreamLink? candidate =
+        (_activeStream != null && _activeStream!.isNativelyPlayable)
+            ? _activeStream
+            : (episode.orderedPlayableStreams().isNotEmpty
+                ? episode.orderedPlayableStreams().first
+                : null);
+
+    if (candidate == null) {
+      ModernSnackBarHelper.showSnackBar(
+        context,
+        'Stream video belum tersedia untuk dibagikan ke TV/PC.',
+        isError: true,
+      );
+      return;
+    }
+
+    final payload = CastMediaPayload(
+      episodeId: widget.endpoint,
+      episodeTitle: widget.episodeTitle,
+      animeTitle: widget.animeTitle,
+      thumbUrl: widget.thumbUrl,
+      streamUrl: candidate.playableUrl,
+      streamType: candidate.type,
+      quality: candidate.quality.isNotEmpty ? candidate.quality : 'HD',
+      initialPositionSec:
+          ActivePlayerService.instance.lastKnownPosition.inSeconds,
+    );
+    unawaited(showCastControlSheet(context, media: payload));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: darkBackground,
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (kIsWeb) _buildModernWebAppBar(),
-            Expanded(
-              child: FutureBuilder<EpisodeDetail>(
-                future: _episodeDetail,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return ModernLoadingScreens.buildLoadingScreen();
-                  } else if (snapshot.hasError) {
-                    return ModernLoadingScreens.buildErrorScreen(
-                      snapshot.error.toString(),
-                      onRetry: () {
-                        setState(() {
-                          _episodeDetail = AnimeService().fetchEpisodeDetail(widget.endpoint);
-                        });
-                      },
-                    );
-                  } else if (!snapshot.hasData) {
-                    return ModernLoadingScreens.buildNoDataScreen();
-                  }
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop &&
+            !kIsWeb &&
+            !_isSwitchingEpisode &&
+            ActivePlayerService.instance.hasInitializedPlayer) {
+          ActivePlayerService.instance.prepareMinimizeOnDispose();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: darkBackground,
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (kIsWeb) _buildModernWebAppBar(),
+              Expanded(
+                child: FutureBuilder<EpisodeDetail>(
+                  future: _episodeDetail,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return ModernLoadingScreens.buildLoadingScreen();
+                    } else if (snapshot.hasError) {
+                      return ModernLoadingScreens.buildErrorScreen(
+                        _formatEpisodeError(snapshot.error),
+                        onRetry: () {
+                          setState(() {
+                            _selectedStream = null;
+                            _activeStream = null;
+                            _selectionNonce = 0;
+                            _hasRecordedWatch = false;
+                            _episodeDetail =
+                                _loadEpisodeFuture(forceRefresh: true);
+                            if (_resolvedAnimeEndpoint != null) {
+                              _animeDetail = _watchSafeAnimeDetail(
+                                _resolvedAnimeEndpoint!,
+                                forceRefresh: true,
+                              );
+                            }
+                          });
+                        },
+                      );
+                    } else if (!snapshot.hasData) {
+                      return ModernLoadingScreens.buildNoDataScreen();
+                    }
 
-                  final episode = snapshot.data!;
-                  
-                  if (!_isInitialStreamFetched) {
-                    _isInitialStreamFetched = true;
-                    String? megaLink;
-                    for (final link in episode.mirror720p) {
-                      if (link.driver.toLowerCase().contains('mega')) { megaLink = link.link; break; }
-                    }
-                    if (megaLink == null) {
-                      for (final link in episode.mirror480p) {
-                        if (link.driver.toLowerCase().contains('mega')) { megaLink = link.link; break; }
-                      }
-                    }
-                    if (megaLink == null) {
-                      for (final link in episode.mirror360p) {
-                        if (link.driver.toLowerCase().contains('mega')) { megaLink = link.link; break; }
-                      }
-                    }
-                    if (megaLink == null && episode.mirror720p.isNotEmpty) megaLink = episode.mirror720p.first.link;
-                    if (megaLink == null && episode.mirror480p.isNotEmpty) megaLink = episode.mirror480p.first.link;
-                    if (megaLink == null && episode.mirror360p.isNotEmpty) megaLink = episode.mirror360p.first.link;
-                    
-                    if (megaLink != null) {
+                    final episode = snapshot.data!;
+
+                    if (!_hasRecordedWatch) {
+                      _hasRecordedWatch = true;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && !kIsWeb) {
-                          _onStreamButtonPressed(megaLink!);
-                        }
+                        if (mounted) _recordWatchHistoryAndExp();
                       });
                     }
-                  }
 
-                  _streamingUrlMobile ??= _findFirstStreamingUrl(episode);
-                  return Column(
-                    children: [
-                      ModernEpisodeHeader(
-                        episode: episode,
-                        onBackPressed: () => Navigator.pop(context),
-                        isWeb: kIsWeb,
-                      ),
-                      Expanded(
-                        child: _buildContentWithFooter(episode),
-                      ),
-                    ],
-                  );
-                },
+                    return Column(
+                      children: [
+                        ListenableBuilder(
+                          listenable: Listenable.merge([
+                            CastRelayService.instance,
+                            ActivePlayerService.instance,
+                          ]),
+                          builder: (_, __) {
+                            return ModernEpisodeHeader(
+                              episode: episode,
+                              onBackPressed: _minimizeAndPop,
+                              isWeb: kIsWeb,
+                              isCastActive:
+                                  CastRelayService.instance.state.isAnyCastActive,
+                              canMinimize: !kIsWeb &&
+                                  ActivePlayerService
+                                      .instance.hasInitializedPlayer,
+                              onCastPressed: !kIsWeb
+                                  ? () => _openCastFromEpisode(episode)
+                                  : null,
+                              onMinimizePressed: _minimizeAndPop,
+                            );
+                          },
+                        ),
+                        Expanded(
+                          child: _buildContentWithFooter(episode),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -214,7 +329,7 @@ class _EpisodePageState extends State<EpisodePage>
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF6B35).withOpacity(0.1),
+            color: ctaCrimson.withValues(alpha: 0.14),
             blurRadius: 20,
             offset: const Offset(0, 4),
           ),
@@ -243,6 +358,7 @@ class _EpisodePageState extends State<EpisodePage>
     return FadeTransition(
       opacity: _fadeAnimation,
       child: CustomScrollView(
+        controller: _scrollController,
         slivers: [
           SliverToBoxAdapter(
             child: _buildEpisodeContent(episode),
@@ -257,9 +373,31 @@ class _EpisodePageState extends State<EpisodePage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Video Player (Mobile only) - Edge to edge
-        if (!kIsWeb && _streamingUrlMobile != null)
-          ModernVideoPlayer(streamingUrl: _streamingUrlMobile!),
+        // Video Player (Mobile only) - Native Chewie/ExoPlayer with weak-signal adaptation
+        if (!kIsWeb)
+          ModernVideoPlayer(
+            episode: episode,
+            episodeId: widget.endpoint,
+            episodeTitle: widget.episodeTitle,
+            animeTitle: widget.animeTitle,
+            thumbUrl: widget.thumbUrl,
+            animeEndpoint: _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+            selectedStream: _selectedStream,
+            selectionNonce: _selectionNonce,
+            onMinimizeRequested: _minimizeAndPop,
+            onActiveStreamChanged: (stream) {
+              if (mounted && _activeStream?.link != stream.link) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    setState(() => _activeStream = stream);
+                  }
+                });
+              }
+            },
+          ),
+
+        if (episode.prevEpisodeId != null || episode.nextEpisodeId != null)
+          _buildPrevNextBar(episode),
 
         // Content padding
         Padding(
@@ -329,30 +467,32 @@ class _EpisodePageState extends State<EpisodePage>
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF171924),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: Colors.amber.withOpacity(0.3)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
-                        const SizedBox(width: 3),
-                        Text(
-                          score != '-' ? score : '8.5',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                  if (score != '-') ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: cardBackground,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
+                          const SizedBox(width: 3),
+                          Text(
+                            score,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   if (genre != 'Unknown Genre' && genre.isNotEmpty) ...[
                     const SizedBox(width: 8),
                     Text('•', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
@@ -386,16 +526,16 @@ class _EpisodePageState extends State<EpisodePage>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF171924),
+                      color: cardBackground,
                       borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: primaryOrange.withOpacity(0.3)),
+                      border: Border.all(color: primaryOrange.withValues(alpha: 0.35)),
                     ),
                     child: Text(
                       _extractEpisodeNumber(widget.episodeTitle),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: primaryOrange,
+                        color: Color(0xFFF26457),
                       ),
                     ),
                   ),
@@ -403,7 +543,7 @@ class _EpisodePageState extends State<EpisodePage>
               ),
               const SizedBox(height: 4),
               Text(
-                'Tonton Petualangan ${widget.animeTitle} - Subtitle Indonesia Resmi',
+                '${widget.animeTitle} • Subtitle Indonesia',
                 style: TextStyle(fontSize: 11, color: Colors.grey[400]),
               ),
             ],
@@ -433,7 +573,7 @@ class _EpisodePageState extends State<EpisodePage>
       child: Row(
         children: [
           _buildTabButton(0, 'Episode', Icons.list),
-          _buildTabButton(1, 'Server', Icons.hd_outlined),
+          _buildTabButton(1, 'Kualitas', Icons.hd_outlined),
           _buildTabButton(2, 'Komentar', Icons.chat_bubble_outline),
         ],
       ),
@@ -449,12 +589,12 @@ class _EpisodePageState extends State<EpisodePage>
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isActive ? const Color(0xFFFF5E1E) : Colors.transparent,
+            color: isActive ? ctaCrimson : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             boxShadow: isActive
                 ? [
                     BoxShadow(
-                      color: const Color(0xFFFF5E1E).withOpacity(0.3),
+                      color: ctaCrimson.withValues(alpha: 0.28),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     )
@@ -489,16 +629,104 @@ class _EpisodePageState extends State<EpisodePage>
     );
   }
 
+  Widget _buildPrevNextBar(EpisodeDetail episode) {
+    final activeSlug = _resolvedAnimeEndpoint ??
+        (episode.seriesSlug.isNotEmpty ? episode.seriesSlug : null);
+
+    void goToEpisode(String targetEpisodeId) {
+      _isSwitchingEpisode = true;
+      ActivePlayerService.instance.cancelMinimizeOnDispose();
+      unawaited(ActivePlayerService.instance.stopAndDispose());
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EpisodePage(
+            endpoint: targetEpisodeId,
+            episodeTitle: targetEpisodeId,
+            animeTitle:
+                episode.seriesTitle.isNotEmpty ? episode.seriesTitle : widget.animeTitle,
+            thumbUrl: widget.thumbUrl,
+            animeEndpoint: activeSlug,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: episode.prevEpisodeId != null
+                  ? () => goToEpisode(episode.prevEpisodeId!)
+                  : null,
+              icon: const Icon(Icons.skip_previous_rounded, size: 18),
+              label: const Text(
+                'Sebelumnya',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                disabledForegroundColor: Colors.white24,
+                backgroundColor: surfaceColor,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                side: BorderSide(
+                  color: episode.prevEpisodeId != null
+                      ? Colors.white24
+                      : Colors.white10,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: ElevatedButton.icon(
+              onPressed: episode.nextEpisodeId != null
+                  ? () => goToEpisode(episode.nextEpisodeId!)
+                  : null,
+              icon: const Icon(Icons.skip_next_rounded, size: 18),
+              label: const Text(
+                'Berikutnya',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: episode.nextEpisodeId != null
+                    ? ctaCrimson
+                    : surfaceColor,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: surfaceColor,
+                disabledForegroundColor: Colors.white24,
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildTabContent(EpisodeDetail episode) {
+    final effectiveAnimeEndpoint = _resolvedAnimeEndpoint ??
+        (episode.seriesSlug.isNotEmpty ? episode.seriesSlug : null);
+
     switch (_activeTab) {
       case 0:
-        return widget.animeEndpoint != null
+        return effectiveAnimeEndpoint != null
             ? ModernEpisodeList(
                 animeDetail: _animeDetail,
                 currentEndpoint: widget.endpoint,
                 animeTitle: widget.animeTitle,
                 thumbUrl: widget.thumbUrl,
-                animeEndpoint: widget.animeEndpoint,
+                animeEndpoint: effectiveAnimeEndpoint,
                 watchedEpisodes: _watchedEpisodes,
               )
             : const SizedBox.shrink();
@@ -507,6 +735,7 @@ class _EpisodePageState extends State<EpisodePage>
           episode: episode,
           onStreamButtonPressed: _onStreamButtonPressed,
           isFetchingStream: _isFetchingStream,
+          activeStream: _activeStream,
         );
       case 2:
         return ModernCommentSectionWrapper(
@@ -522,134 +751,91 @@ class _EpisodePageState extends State<EpisodePage>
     }
   }
 
-  Future<void> _onStreamButtonPressed(String apiPath) async {
-    if (_isFetchingStream) return;
-    
-    setState(() {
-      _isFetchingStream = true;
-    });
-
-    final cleanPath = apiPath.replaceFirst(RegExp(r'^/api/v1'), '');
-    final apiUrl = Uri.parse('${RemoteConfigService.baseUrl}$cleanPath');
-
+  Future<void> _recordWatchHistoryAndExp() async {
     try {
-      final futures = List.generate(3, (index) => _raceApiRequest(apiUrl));
-      final response = await Future.any(futures);
-      
-      if (response.statusCode != 200) {
-        if (mounted) {
-          setState(() { _isFetchingStream = false; });
-          ModernSnackBarHelper.showSnackBar(
-            context,
-            'Gagal mengambil link streaming (HTTP ${response.statusCode})',
-            isError: true,
-          );
-        }
-        return;
-      }
-
-      final data = json.decode(response.body);
-      final streamUrl = data['streaming_url'];
-
-      if (streamUrl == null || streamUrl.isEmpty) {
-        if (mounted) {
-          setState(() { _isFetchingStream = false; });
-          ModernSnackBarHelper.showSnackBar(
-            context,
-            'Link streaming tidak ditemukan dalam respons API.',
-            isError: true,
-          );
-        }
-        return;
-      }
-
       await HistoryService().saveWatchHistory(
         episodeId: widget.endpoint,
         episodeTitle: widget.episodeTitle,
         animeTitle: widget.animeTitle,
         thumbUrl: widget.thumbUrl,
-        animeEndpoint: widget.animeEndpoint ?? '',
+        animeEndpoint: _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
       );
 
-      // Berikan reward EXP tontonan episode (+15 EXP, maks 3/hari)
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
-        try {
-          final res = await RankService().addExp(uid: currentUser.uid, actionType: 'watch');
-          if (res.success && mounted) {
-            ModernSnackBarHelper.showSnackBar(
-              context,
-              '⚔️ ${res.message}',
-            );
-          }
-        } catch (_) {}
-      }
-
-      await _loadWatchedEpisodes();
-
-      if (kIsWeb) {
-        if (mounted) {
-          setState(() { _isFetchingStream = false; });
-        }
-        final streamUri = Uri.parse(streamUrl);
-        if (await canLaunchUrl(streamUri)) {
-          await launchUrl(streamUri, mode: LaunchMode.externalApplication);
-          if (mounted) {
-            ModernSnackBarHelper.showSnackBar(
-              context,
-              'Membuka streaming di aplikasi eksternal...',
-            );
-          }
-        } else {
-          if (mounted) {
-            ModernSnackBarHelper.showSnackBar(
-              context,
-              'Tidak dapat membuka link: $streamUrl',
-              isError: true,
-            );
-          }
-        }
-      } else {
-        if (mounted) {
-          setState(() {
-            _streamingUrlMobile = streamUrl;
-            _isFetchingStream = false;
-          });
+        final res = await RankService().addExp(
+          uid: currentUser.uid,
+          actionType: 'watch',
+        );
+        if (res.success && mounted) {
           ModernSnackBarHelper.showSnackBar(
             context,
-            'Stream dimuat! Scroll ke atas untuk menonton.',
+            res.message,
           );
         }
       }
-    } catch (e) {
+
+      await _loadWatchedEpisodes();
+    } catch (_) {}
+  }
+
+  Future<void> _onStreamButtonPressed(StreamLink link) async {
+    if (_isFetchingStream) return;
+
+    final String targetUrl = link.link.trim().isNotEmpty
+        ? link.link.trim()
+        : link.watchUrl.trim();
+    if (targetUrl.isEmpty) {
       if (mounted) {
-        setState(() { _isFetchingStream = false; });
         ModernSnackBarHelper.showSnackBar(
           context,
-          'Terjadi kesalahan saat membuka link: $e',
+          'Link streaming tidak ditemukan.',
           isError: true,
         );
       }
+      return;
     }
-  }
 
-  Future<http.Response> _raceApiRequest(Uri apiUrl) async {
-    for (int i = 0; i < 10; i++) {
-      try {
-        final res = await http.get(apiUrl).timeout(const Duration(milliseconds: 1500));
-        if (res.statusCode == 200) return res;
-      } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 100));
+    if (kIsWeb) {
+      final streamUri = Uri.tryParse(targetUrl);
+      if (streamUri != null && await canLaunchUrl(streamUri)) {
+        await launchUrl(streamUri, mode: LaunchMode.externalApplication);
+        if (mounted) {
+          ModernSnackBarHelper.showSnackBar(
+            context,
+            'Membuka streaming di aplikasi eksternal...',
+          );
+        }
+      } else if (mounted) {
+        ModernSnackBarHelper.showSnackBar(
+          context,
+          'Tidak dapat membuka link: $targetUrl',
+          isError: true,
+        );
+      }
+      return;
     }
-    return http.Response('Error', 500);
-  }
 
-  String? _findFirstStreamingUrl(EpisodeDetail episode) {
-    if (episode.realStreamUrl != null && episode.realStreamUrl!.isNotEmpty) {
-      return episode.realStreamUrl;
+    setState(() {
+      _selectedStream = link;
+      _selectionNonce++;
+    });
+
+    if (_scrollController.hasClients && _scrollController.offset > 80) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+      );
     }
-    // Jika tidak ada URL streaming asli, kembalikan null
-    // Ini akan menyembunyikan video player sampai user memilih resolusi
-    return null;
+
+    if (mounted) {
+      final qualLabel =
+          link.quality.isNotEmpty ? '${link.quality.toUpperCase()} ' : '';
+      ModernSnackBarHelper.showSnackBar(
+        context,
+        'Memuat $qualLabel(${link.driver}) di player native...',
+      );
+    }
   }
 }

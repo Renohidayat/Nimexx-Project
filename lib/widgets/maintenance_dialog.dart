@@ -1,9 +1,595 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
+import 'common/nimexx_components.dart';
 
-class MaintenanceDialog extends StatefulWidget {
+/// Unbypassable gate screen displayed over all routes when `maintenance == true`
+/// or when the installed app version/build fails `min_version` / `min_build_number`.
+class AppGateScreen extends StatefulWidget {
+  final AppGateState gate;
+  final Future<void> Function()? onCheckStatus;
+  final Future<void> Function(String url)? onOpenUpdateUrl;
+
+  const AppGateScreen({
+    super.key,
+    required this.gate,
+    this.onCheckStatus,
+    this.onOpenUpdateUrl,
+  });
+
+  @override
+  State<AppGateScreen> createState() => _AppGateScreenState();
+}
+
+class _AppGateScreenState extends State<AppGateScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fadeAnim;
+  bool _isLaunchingUrl = false;
+  bool _isCheckingLocal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: NimexxTokens.animSlow,
+      vsync: this,
+    );
+    _fadeAnim = CurvedAnimation(
+      parent: _controller,
+      curve: NimexxTokens.curveStandard,
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _formatDate(String? dateString) {
+    if (dateString == null || dateString.trim().isEmpty) {
+      return 'Menunggu konfirmasi';
+    }
+    try {
+      final date = DateTime.parse(dateString.trim());
+      return DateFormat('dd MMM yyyy, HH:mm', 'id_ID').format(date);
+    } catch (_) {
+      return dateString;
+    }
+  }
+
+  String _formatDuration(int? minutes) {
+    if (minutes == null || minutes <= 0) return 'Secepatnya';
+    if (minutes < 60) return '$minutes menit';
+    final hours = minutes ~/ 60;
+    final mins = minutes % 60;
+    if (mins == 0) return '$hours jam';
+    return '$hours jam $mins menit';
+  }
+
+  Future<void> _openUpdateLink() async {
+    if (_isLaunchingUrl) return;
+    final safeUrl = RemoteConfigService.sanitizeUpdateUrl(
+      widget.gate.downloadUrl,
+    );
+
+    if (widget.onOpenUpdateUrl != null) {
+      await widget.onOpenUpdateUrl!(safeUrl);
+      return;
+    }
+
+    setState(() => _isLaunchingUrl = true);
+    HapticFeedback.lightImpact();
+
+    try {
+      final uri = Uri.parse(safeUrl);
+      bool opened = false;
+      if (await canLaunchUrl(uri)) {
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+      if (!opened) {
+        opened = await launchUrl(uri, mode: LaunchMode.platformDefault);
+      }
+
+      if (!mounted) return;
+      if (!opened) {
+        await Clipboard.setData(ClipboardData(text: safeUrl));
+        if (!mounted) return;
+        _showFeedback(
+          'Browser tidak merespons. Link unduhan sudah disalin ke clipboard.',
+          isError: true,
+        );
+      }
+    } catch (_) {
+      await Clipboard.setData(ClipboardData(text: safeUrl));
+      if (mounted) {
+        _showFeedback(
+          'Gagal membuka link langsung. Link unduhan disalin ke clipboard.',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLaunchingUrl = false);
+    }
+  }
+
+  Future<void> _copyLink() async {
+    final safeUrl = RemoteConfigService.sanitizeUpdateUrl(
+      widget.gate.downloadUrl,
+    );
+    await Clipboard.setData(ClipboardData(text: safeUrl));
+    if (mounted) {
+      _showFeedback('Link pembaruan disalin ke clipboard.');
+    }
+  }
+
+  Future<void> _handleCheckStatus() async {
+    if (_isCheckingLocal || widget.gate.isChecking) return;
+    setState(() => _isCheckingLocal = true);
+    HapticFeedback.selectionClick();
+    try {
+      if (widget.onCheckStatus != null) {
+        await widget.onCheckStatus!();
+        return;
+      }
+      final ok = await RemoteConfigService.forceCheckGate();
+      if (!mounted) return;
+      final currentGate = RemoteConfigService.gateNotifier.value;
+      if (!ok) {
+        _showFeedback(
+          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+          isError: true,
+        );
+      } else if (currentGate.isMaintenance) {
+        _showFeedback('Sistem masih dalam masa pemeliharaan.');
+      } else if (currentGate.isForceUpdate) {
+        _showFeedback(
+          'Pembaruan ke v${currentGate.targetVersionLabel} tetap wajib sebelum melanjutkan.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCheckingLocal = false);
+    }
+  }
+
+  void _showFeedback(String msg, {bool isError = false}) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? NimexxColors.accent : NimexxColors.surfaceElevated,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gate = widget.gate;
+    final isForceUpdate = gate.isForceUpdate;
+    final busyChecking = _isCheckingLocal || gate.isChecking;
+    final hasValidLink =
+        RemoteConfigService.sanitizeUpdateUrl(gate.downloadUrl, fallback: '')
+            .isNotEmpty;
+
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: NimexxColors.canvas,
+        body: Stack(
+          children: [
+            Positioned(
+              top: -110,
+              right: -70,
+              child: Container(
+                width: 260,
+                height: 260,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: (isForceUpdate
+                          ? NimexxColors.accent
+                          : NimexxColors.warning)
+                      .withValues(alpha: 0.14),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: FadeTransition(
+                opacity: _fadeAnim,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Padding(
+                      padding: const EdgeInsets.all(NimexxTokens.spaceLg),
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: SingleChildScrollView(
+                              physics: const BouncingScrollPhysics(),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  const SizedBox(height: NimexxTokens.spaceLg),
+                                  _buildHeroBadge(isForceUpdate),
+                                  const SizedBox(height: NimexxTokens.spaceBase),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isForceUpdate
+                                          ? NimexxColors.accentSoft
+                                          : NimexxColors.warningSoft,
+                                      borderRadius: BorderRadius.circular(
+                                        NimexxTokens.radiusPill,
+                                      ),
+                                      border: Border.all(
+                                        color: isForceUpdate
+                                            ? NimexxColors.accentBorder
+                                            : NimexxColors.warning
+                                                .withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      isForceUpdate
+                                          ? 'KEAMANAN & PEMBARUAN WAJIB'
+                                          : 'PEMELIHARAAN SISTEM',
+                                      style: NimexxTypography.caption(
+                                        color: isForceUpdate
+                                            ? NimexxColors.accentBright
+                                            : NimexxColors.warning,
+                                      ).copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.6,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: NimexxTokens.spaceMd),
+                                  Text(
+                                    gate.title.isNotEmpty
+                                        ? gate.title
+                                        : (isForceUpdate
+                                            ? 'Pembaruan Wajib Tersedia'
+                                            : 'Pemeliharaan Sistem'),
+                                    textAlign: TextAlign.center,
+                                    style: NimexxTypography.headline(),
+                                  ),
+                                  const SizedBox(height: NimexxTokens.spaceSm),
+                                  Text(
+                                    gate.reason,
+                                    textAlign: TextAlign.center,
+                                    style: NimexxTypography.body(
+                                      color: NimexxColors.textSecondary,
+                                    ).copyWith(height: 1.55),
+                                  ),
+                                  const SizedBox(height: NimexxTokens.spaceLg),
+                                  if (isForceUpdate)
+                                    _buildVersionComparisonCard(gate)
+                                  else
+                                    _buildMaintenanceInfoCard(gate),
+                                  if (gate.newFeatures.isNotEmpty) ...[
+                                    const SizedBox(height: NimexxTokens.spaceBase),
+                                    _buildChangelogCard(gate.newFeatures),
+                                  ],
+                                  const SizedBox(height: NimexxTokens.spaceLg),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (isForceUpdate) ...[
+                            NimexxButton(
+                              label: 'Unduh & Update Aplikasi',
+                              icon: Icons.system_update_alt_rounded,
+                              expand: true,
+                              isLoading: _isLaunchingUrl,
+                              onPressed: hasValidLink ? _openUpdateLink : null,
+                            ),
+                            const SizedBox(height: NimexxTokens.spaceSm),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: NimexxButton(
+                                    label: 'Salin Link',
+                                    icon: Icons.copy_rounded,
+                                    variant: NimexxButtonVariant.secondary,
+                                    expand: true,
+                                    onPressed: hasValidLink ? _copyLink : null,
+                                  ),
+                                ),
+                                const SizedBox(width: NimexxTokens.spaceSm),
+                                Expanded(
+                                  child: NimexxButton(
+                                    label: 'Cek Ulang',
+                                    icon: Icons.refresh_rounded,
+                                    variant: NimexxButtonVariant.secondary,
+                                    expand: true,
+                                    isLoading: busyChecking,
+                                    onPressed: _handleCheckStatus,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ] else ...[
+                            NimexxButton(
+                              label: 'Periksa Status Server',
+                              icon: Icons.refresh_rounded,
+                              expand: true,
+                              isLoading: busyChecking,
+                              onPressed: _handleCheckStatus,
+                            ),
+                            if (hasValidLink) ...[
+                              const SizedBox(height: NimexxTokens.spaceSm),
+                              NimexxButton(
+                                label: 'Buka Link Pembaruan',
+                                icon: Icons.open_in_new_rounded,
+                                variant: NimexxButtonVariant.secondary,
+                                expand: true,
+                                isLoading: _isLaunchingUrl,
+                                onPressed: _openUpdateLink,
+                              ),
+                            ],
+                          ],
+                          const SizedBox(height: NimexxTokens.spaceMd),
+                          Text(
+                            isForceUpdate
+                                ? 'Akses versi lama dinonaktifkan demi keamanan pengguna.'
+                                : 'Aplikasi akan terbuka otomatis saat pemeliharaan selesai.',
+                            textAlign: TextAlign.center,
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroBadge(bool isForceUpdate) {
+    final badgeColor =
+        isForceUpdate ? NimexxColors.accentBright : NimexxColors.warning;
+    return Container(
+      width: 76,
+      height: 76,
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusXl),
+        border: Border.all(color: badgeColor.withValues(alpha: 0.38)),
+      ),
+      child: Icon(
+        isForceUpdate
+            ? Icons.verified_user_rounded
+            : Icons.construction_rounded,
+        size: 38,
+        color: badgeColor,
+      ),
+    );
+  }
+
+  Widget _buildVersionComparisonCard(AppGateState gate) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+        border: Border.all(color: NimexxColors.borderSubtle),
+      ),
+      child: Column(
+        children: [
+          _versionRow(
+            icon: Icons.phone_android_rounded,
+            label: 'Versi Terpasang',
+            value: 'v${gate.currentVersion} (Build ${gate.currentBuildNumber})',
+            badge: 'Versi Lama',
+            badgeColor: NimexxColors.danger,
+            badgeBg: NimexxColors.dangerSoft,
+          ),
+          const Divider(color: NimexxColors.borderSubtle, height: 22),
+          _versionRow(
+            icon: Icons.new_releases_rounded,
+            label: 'Versi Minimum Wajib',
+            value:
+                'v${gate.targetVersionLabel} (Build ${gate.minBuildNumber}+)',
+            badge: 'Wajib Update',
+            badgeColor: NimexxColors.success,
+            badgeBg: NimexxColors.successSoft,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _versionRow({
+    required IconData icon,
+    required String label,
+    required String value,
+    required String badge,
+    required Color badgeColor,
+    required Color badgeBg,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: NimexxColors.surfaceElevated,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+          ),
+          child: Icon(icon, size: 20, color: NimexxColors.textSecondary),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: NimexxTypography.caption(color: NimexxColors.textMuted),
+              ),
+              const SizedBox(height: 2),
+              Text(value, style: NimexxTypography.numeric()),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: badgeBg,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
+          ),
+          child: Text(
+            badge,
+            style: NimexxTypography.caption(color: badgeColor)
+                .copyWith(fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMaintenanceInfoCard(AppGateState gate) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+        border: Border.all(color: NimexxColors.borderSubtle),
+      ),
+      child: Column(
+        children: [
+          _infoItem(
+            Icons.schedule_rounded,
+            'Mulai Pemeliharaan',
+            _formatDate(gate.startDate),
+          ),
+          const Divider(color: NimexxColors.borderSubtle, height: 20),
+          _infoItem(
+            Icons.event_available_rounded,
+            'Estimasi Selesai',
+            _formatDate(gate.endDate),
+          ),
+          if (gate.durationMinutes != null && gate.durationMinutes! > 0) ...[
+            const Divider(color: NimexxColors.borderSubtle, height: 20),
+            _infoItem(
+              Icons.hourglass_bottom_rounded,
+              'Perkiraan Durasi',
+              _formatDuration(gate.durationMinutes),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _infoItem(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: NimexxColors.surfaceElevated,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+          ),
+          child: Icon(icon, size: 18, color: NimexxColors.textSecondary),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: NimexxTypography.caption(color: NimexxColors.textMuted),
+              ),
+              const SizedBox(height: 2),
+              Text(value, style: NimexxTypography.body(color: NimexxColors.textPrimary)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChangelogCard(List<String> features) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+      decoration: BoxDecoration(
+        color: NimexxColors.accentSoft,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+        border: Border.all(color: NimexxColors.accentBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 18,
+                color: NimexxColors.accentBright,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Pembaruan di Versi Baru',
+                style: NimexxTypography.subtitle(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...features.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 5,
+                    height: 5,
+                    margin: const EdgeInsets.only(top: 7, right: 10),
+                    decoration: const BoxDecoration(
+                      color: NimexxColors.accentBright,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      item,
+                      style: NimexxTypography.body(
+                        color: NimexxColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Backward-compatible wrapper preserving the legacy `MaintenanceDialog` API.
+class MaintenanceDialog extends StatelessWidget {
   final String downloadUrl;
   final String? startDate;
   final String? endDate;
@@ -24,430 +610,29 @@ class MaintenanceDialog extends StatefulWidget {
   });
 
   @override
-  State<MaintenanceDialog> createState() => _MaintenanceDialogState();
-}
-
-class _MaintenanceDialogState extends State<MaintenanceDialog>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _slideAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeOut),
-    );
-
-    _slideAnimation = Tween<double>(begin: 30.0, end: 0.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
-    );
-
-    _animationController.forward();
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
-
-  String _formatDate(String? dateString) {
-    if (dateString == null || dateString.isEmpty) return 'Belum ditentukan';
-    try {
-      final date = DateTime.parse(dateString);
-      return DateFormat('dd MMM yyyy, HH:mm', 'id_ID').format(date);
-    } catch (e) {
-      return dateString;
-    }
-  }
-
-  String _formatDuration(int? minutes) {
-    if (minutes == null || minutes <= 0) return 'Tidak tersedia';
-    if (minutes < 60) return '$minutes menit';
-    final hours = minutes ~/ 60;
-    final remainingMinutes = minutes % 60;
-    if (remainingMinutes == 0) return '$hours jam';
-    return '$hours jam $remainingMinutes menit';
-  }
-
-  Widget _buildInfoItem(String label, String value, IconData icon) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: Colors.white70),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.white60,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.white,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animationController,
-      builder: (context, child) {
-        return FadeTransition(
-          opacity: _fadeAnimation,
-          child: Transform.translate(
-            offset: Offset(0, _slideAnimation.value),
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              body: Container(
-                width: double.infinity,
-                height: double.infinity,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xFF1a1a1a),
-                      Color(0xFF0d0d0d),
-                      Color(0xFF000000),
-                    ],
-                  ),
-                ),
-                child: SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: Column(
-                              children: [
-                                const SizedBox(height: 40),
-
-                                // Icon dan Title
-                                Container(
-                                  width: 80,
-                                  height: 80,
-                                  decoration: BoxDecoration(
-                                    color: Colors.orange.withOpacity(0.2),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: const Icon(
-                                    Icons.construction_rounded,
-                                    size: 40,
-                                    color: Colors.orange,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 24),
-
-                                Text(
-                                  widget.title ?? 'Maintenance',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                    letterSpacing: -0.5,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 8),
-
-                                Text(
-                                  'Aplikasi sedang dalam pemeliharaan',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.white.withOpacity(0.7),
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-
-                                const SizedBox(height: 40),
-
-                                // Info Container
-                                Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.05),
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: Colors.white.withOpacity(0.1),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      if (widget.reason != null)
-                                        _buildInfoItem(
-                                          'Alasan',
-                                          widget.reason!,
-                                          Icons.info_outline,
-                                        ),
-
-                                      _buildInfoItem(
-                                        'Mulai',
-                                        _formatDate(widget.startDate),
-                                        Icons.schedule,
-                                      ),
-
-                                      _buildInfoItem(
-                                        'Estimasi Selesai',
-                                        _formatDate(widget.endDate),
-                                        Icons.schedule_outlined,
-                                      ),
-
-                                      if (widget.durationMinutes != null)
-                                        _buildInfoItem(
-                                          'Durasi',
-                                          _formatDuration(
-                                            widget.durationMinutes,
-                                          ),
-                                          Icons.hourglass_empty,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-
-                                // New Features
-                                if (widget.newFeatures != null &&
-                                    widget.newFeatures!.isNotEmpty) ...[
-                                  const SizedBox(height: 24),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.all(20),
-                                    decoration: BoxDecoration(
-                                      color: Colors.orange.withOpacity(0.05),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: Colors.orange.withOpacity(0.2),
-                                        width: 1,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Row(
-                                          children: [
-                                            Icon(
-                                              Icons.new_releases_outlined,
-                                              color: Colors.orange,
-                                              size: 20,
-                                            ),
-                                            SizedBox(width: 8),
-                                            Text(
-                                              'Yang Baru',
-                                              style: TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w600,
-                                                color: Colors.orange,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 12),
-                                        ...widget.newFeatures!.map(
-                                          (feature) => Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 6,
-                                            ),
-                                            child: Row(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Container(
-                                                  margin: const EdgeInsets.only(
-                                                    top: 6,
-                                                  ),
-                                                  width: 4,
-                                                  height: 4,
-                                                  decoration:
-                                                      const BoxDecoration(
-                                                        color: Colors.orange,
-                                                        shape: BoxShape.circle,
-                                                      ),
-                                                ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Text(
-                                                    feature,
-                                                    style: const TextStyle(
-                                                      fontSize: 14,
-                                                      color: Colors.white70,
-                                                      height: 1.4,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-
-                                const SizedBox(height: 40),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Update Button
-                        Container(
-                          width: double.infinity,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFFFF6B35), Color(0xFFFF8E53)],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.orange.withOpacity(0.3),
-                                blurRadius: 20,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () async {
-                                HapticFeedback.lightImpact();
-                                try {
-                                  final uri = Uri.parse(widget.downloadUrl);
-                                  if (await canLaunchUrl(uri)) {
-                                    await launchUrl(
-                                      uri,
-                                      mode: LaunchMode.externalApplication,
-                                    );
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Membuka update...'),
-                                          backgroundColor: Colors.green,
-                                          behavior: SnackBarBehavior.floating,
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                    }
-                                  } else {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Tidak dapat membuka link',
-                                          ),
-                                          backgroundColor: Colors.red,
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                    }
-                                  }
-                                } catch (e) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('Error: $e'),
-                                        backgroundColor: Colors.red,
-                                        behavior: SnackBarBehavior.floating,
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: const Center(
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.download_rounded,
-                                      color: Colors.white,
-                                      size: 22,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Update Sekarang',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 16,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        // Thank you message
-                        Text(
-                          'Terima kasih atas kesabarannya',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.white.withOpacity(0.6),
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-
-                        const SizedBox(height: 8),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    final gate = AppGateState(
+      mode: AppGateMode.maintenance,
+      currentVersion: RemoteConfigService.installedVersion,
+      currentBuildNumber: RemoteConfigService.installedBuildNumber,
+      minVersion: RemoteConfigService.minVersion,
+      minBuildNumber: RemoteConfigService.minBuildNumber,
+      latestVersion: RemoteConfigService.latestVersion,
+      title: (title ?? '').trim().isNotEmpty ? title!.trim() : 'Pemeliharaan Sistem',
+      reason: (reason ?? '').trim().isNotEmpty
+          ? reason!.trim()
+          : 'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan keamanan layanan.',
+      downloadUrl: RemoteConfigService.sanitizeUpdateUrl(downloadUrl),
+      startDate: startDate,
+      endDate: endDate,
+      durationMinutes: durationMinutes,
+      newFeatures: newFeatures ?? const [],
     );
+    return AppGateScreen(gate: gate);
   }
 }
 
+/// Backward-compatible standalone MaterialApp entry when launched directly.
 class MaintenanceApp extends StatelessWidget {
   final String downloadUrl;
   final String? startDate;
@@ -470,24 +655,11 @@ class MaintenanceApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Set status bar style
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: Brightness.light,
-      ),
-    );
-
+    SystemChrome.setSystemUIOverlayStyle(NimexxTokens.systemOverlayStyle);
     return MaterialApp(
-      title: 'Maintenance',
+      title: 'Pemeliharaan Nimexx',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        fontFamily: 'Roboto',
-        useMaterial3: true,
-      ),
+      theme: buildNimexxDarkTheme(),
       home: MaintenanceDialog(
         downloadUrl: downloadUrl,
         startDate: startDate,

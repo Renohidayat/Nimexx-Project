@@ -22,9 +22,9 @@ class _FriendListPageState extends State<FriendListPage> {
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101018),
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF161622),
+        backgroundColor: const Color(0xFF131620),
         elevation: 0,
         title: Text(
           'Daftar Teman',
@@ -121,7 +121,7 @@ class _FriendListPageState extends State<FriendListPage> {
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                         leading: CircleAvatar(
                           radius: 26,
-                          backgroundColor: const Color(0xFF232332),
+                          backgroundColor: const Color(0xFF1B202E),
                           backgroundImage: peerAvatar.isNotEmpty ? NetworkImage(peerAvatar) : null,
                           child: peerAvatar.isEmpty
                               ? Text(peerName.isNotEmpty ? peerName[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 20))
@@ -140,7 +140,7 @@ class _FriendListPageState extends State<FriendListPage> {
                         trailing: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFE25822).withOpacity(0.1),
+                            color: const Color(0xFFE54B3C).withOpacity(0.1),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(Icons.chat_bubble_rounded, color: Color(0xFFE25822), size: 20),

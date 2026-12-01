@@ -24,7 +24,7 @@ class SectionTitle extends StatelessWidget {
 
     return Row(
       children: [
-        if (icon != null) Icon(icon, color: Colors.orangeAccent),
+        if (icon != null) Icon(icon, color: const Color(0xFFE54B3C)),
         if (icon != null) const SizedBox(width: 8),
         Text(title, style: style),
       ],

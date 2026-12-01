@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/nimexx_theme.dart';
 
 class FooterWidget extends StatelessWidget {
   const FooterWidget({super.key});
@@ -13,52 +14,41 @@ class FooterWidget extends StatelessWidget {
 
             return Container(
               width: double.infinity,
-              color: const Color(0xFFD6D6D6),
+              decoration: const BoxDecoration(
+                color: NimexxColors.surface,
+                border: Border(
+                  top: BorderSide(color: NimexxColors.borderSubtle),
+                ),
+              ),
               padding: EdgeInsets.symmetric(
                 horizontal: isMobile ? 16 : 24,
-                vertical:
-                    isMobile ? 16 : 40, // Reduced vertical padding for mobile
+                vertical: isMobile ? 20 : 40,
               ),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1000),
-                  child:
-                      isMobile
-                          ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: _buildFooterContent(isMobile: true),
-                          )
-                          : Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: _buildFooterContent(isMobile: false),
-                          ),
+                  child: isMobile
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: _buildFooterContent(isMobile: true),
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: _buildFooterContent(isMobile: false),
+                        ),
                 ),
               ),
             );
           },
         ),
-        const Divider(height: 0, thickness: 1, color: Colors.grey),
         Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Color(0xFFFF6F00), Color(0xFFD32F2F)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ), // Reduced padding
+          color: NimexxColors.canvasDeep,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           width: double.infinity,
-          child: const Text(
-            "Rights reserved © Copyright 2025, Nimexx. Created using Flutter",
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              height: 1.4,
-            ), // Reduced font size
+          child: Text(
+            'Hak cipta dilindungi. Nimexx Anime Streaming.',
+            style: NimexxTypography.caption(color: NimexxColors.textMuted),
             textAlign: TextAlign.center,
           ),
         ),
@@ -69,29 +59,27 @@ class FooterWidget extends StatelessWidget {
   List<Widget> _buildFooterContent({required bool isMobile}) {
     final sections = [
       {
-        'title': "About",
+        'title': 'Tentang Nimexx',
         'content':
-            "Streaming Anime Subtitle Indonesia Resolusi 360p, 480p, 720p.",
+            'Streaming Anime Subtitle Indonesia hingga resolusi 1080p dengan pemutar bawaan yang ringan.',
       },
       {
-        'title': "Tips",
-        'content': "Simpan dan bookmark halaman nimexx.web.app di HP kalian!",
+        'title': 'Tips Menonton',
+        'content':
+            'Simpan anime favorit ke Koleksi agar mendapat pembaruan episode lebih cepat.',
       },
       {
-        'title': "Info",
+        'title': 'Informasi',
         'content':
-            "Web dalam tahap pengembangan. Laporkan ke admin bila ada error.",
+            'Gunakan fitur Obrolan atau Laporkan kendala jika menemukan stream bermasalah.',
       },
     ];
 
     if (isMobile) {
-      // Mobile: Column
       return sections
           .map(
             (section) => Padding(
-              padding: const EdgeInsets.symmetric(
-                vertical: 8,
-              ), // Reduced vertical padding
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: _footerSection(
                 title: section['title']!,
                 content: section['content']!,
@@ -99,22 +87,19 @@ class FooterWidget extends StatelessWidget {
             ),
           )
           .toList();
-    } else {
-      // Web: Row with spacing
-      return sections.map((section) {
-        return Flexible(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-            ), // Added horizontal padding
-            child: _footerSection(
-              title: section['title']!,
-              content: section['content']!,
-            ),
-          ),
-        );
-      }).toList();
     }
+
+    return sections.map((section) {
+      return Flexible(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _footerSection(
+            title: section['title']!,
+            content: section['content']!,
+          ),
+        ),
+      );
+    }).toList();
   }
 
   Widget _footerSection({required String title, required String content}) {
@@ -123,26 +108,22 @@ class FooterWidget extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
-            fontSize: 16, // Reduced font size
-            fontWeight: FontWeight.bold,
-            color: Colors.black,
-          ),
+          style: NimexxTypography.subtitle(),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Container(
           height: 2,
-          width: 100, // Adjusted width for better responsiveness
-          color: const Color.fromARGB(255, 0, 0, 0),
+          width: 44,
+          decoration: BoxDecoration(
+            color: NimexxColors.accentBright,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+          ),
         ),
-        const SizedBox(height: 8), // Reduced spacing
+        const SizedBox(height: 8),
         Text(
           content,
-          style: const TextStyle(
-            fontSize: 14, // Reduced font size
-            color: Colors.black,
-            height: 1.4,
-          ),
+          style: NimexxTypography.body(color: NimexxColors.textSecondary)
+              .copyWith(fontSize: 13),
         ),
       ],
     );

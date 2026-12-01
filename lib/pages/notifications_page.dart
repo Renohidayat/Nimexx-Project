@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../widgets/web_app_bar.dart';
+import 'anime_detail_page.dart';
 
 class NotificationPage extends StatefulWidget {
   const NotificationPage({super.key});
@@ -20,11 +21,11 @@ class _NotificationPageState extends State<NotificationPage>
   bool _isDeleting = false; // Tambah loading state untuk delete operations
 
   // Konstanta untuk mengurangi magic numbers
-  static const Color _primaryColor = Color(0xFFFF6B35);
-  static const Color _backgroundColor = Color(0xFF0A0A0A);
-  static const Color _cardColor = Color(0xFF1A1A1A);
-  static const Color _borderColor = Color(0xFF2A2A2A);
-  static const Color _textSecondary = Color(0xFFB0B0B0);
+  static const Color _primaryColor = Color(0xFFE54B3C);
+  static const Color _backgroundColor = Color(0xFF0B0D13);
+  static const Color _cardColor = Color(0xFF131620);
+  static const Color _borderColor = Color(0xFF272E42);
+  static const Color _textSecondary = Color(0xFFA6ADBB);
 
   void _onWebNavSelected(int index, BuildContext context) {
     final routes = [
@@ -99,7 +100,7 @@ class _NotificationPageState extends State<NotificationPage>
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF1A0A0A), _backgroundColor],
+            colors: [Color(0xFF17131E), _backgroundColor],
           ),
         ),
         child: CustomScrollView(
@@ -315,7 +316,7 @@ class _NotificationPageState extends State<NotificationPage>
               height: 50,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [_primaryColor, Color(0xFFFF6B6B)],
+                  colors: [_primaryColor, Color(0xFFD93829)],
                 ),
                 borderRadius: BorderRadius.circular(25),
               ),
@@ -464,14 +465,18 @@ class _NotificationPageState extends State<NotificationPage>
     BuildContext context,
   ) {
     final notifId = doc.id;
-    final fromUsername = data['fromUsername'] ?? 'Someone';
-    final message = data['message'] ?? '';
+    final notifType = (data['type'] ?? '').toString();
+    final isNewEpisode = notifType == 'new_episode';
+    final prefixText = isNewEpisode
+        ? (data['animeTitle'] ?? 'Update Anime').toString()
+        : (data['fromUsername'] ?? 'Someone').toString();
+    final message = (data['message'] ?? '').toString();
     final timestamp = (data['timestamp'] as Timestamp?)?.toDate();
     final isRead = data['read'] ?? false;
 
     return Container(
       decoration: BoxDecoration(
-        color: isRead ? _cardColor : const Color(0xFF2A1A1A),
+        color: isRead ? _cardColor : const Color(0xFF1D1824),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isRead ? _borderColor : _primaryColor.withOpacity(0.3),
@@ -512,10 +517,14 @@ class _NotificationPageState extends State<NotificationPage>
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(
-                    isRead
-                        ? Icons.notifications_none_rounded
-                        : Icons.notifications_active_rounded,
-                    color: isRead ? const Color(0xFF666666) : _primaryColor,
+                    isNewEpisode
+                        ? (isRead
+                            ? Icons.new_releases_outlined
+                            : Icons.new_releases_rounded)
+                        : (isRead
+                            ? Icons.notifications_none_rounded
+                            : Icons.notifications_active_rounded),
+                    color: isRead ? const Color(0xFF8C95A6) : _primaryColor,
                     size: 24,
                   ),
                 ),
@@ -530,7 +539,7 @@ class _NotificationPageState extends State<NotificationPage>
                         text: TextSpan(
                           children: [
                             TextSpan(
-                              text: fromUsername,
+                              text: prefixText,
                               style: GoogleFonts.poppins(
                                 color: _primaryColor,
                                 fontSize: 15,
@@ -553,7 +562,7 @@ class _NotificationPageState extends State<NotificationPage>
                         Text(
                           timeago.format(timestamp, locale: 'en'),
                           style: GoogleFonts.poppins(
-                            color: const Color(0xFF666666),
+                            color: const Color(0xFF8C95A6),
                             fontSize: 12,
                           ),
                         ),
@@ -566,13 +575,13 @@ class _NotificationPageState extends State<NotificationPage>
                 PopupMenuButton<String>(
                   icon: const Icon(
                     Icons.more_vert_rounded,
-                    color: Color(0xFF666666),
+                    color: Color(0xFF8C95A6),
                     size: 20,
                   ),
                   color: _borderColor,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: Color(0xFF3A3A3A)),
+                    side: const BorderSide(color: Color(0xFF272E42)),
                   ),
                   onSelected:
                       (value) =>
@@ -633,6 +642,21 @@ class _NotificationPageState extends State<NotificationPage>
             arguments: fromUserId,
           );
         }
+      } else if (data['type'] == 'new_episode') {
+        final animeEndpoint = data['animeEndpoint'] ?? data['endpoint'];
+        if (animeEndpoint != null &&
+            animeEndpoint.toString().isNotEmpty &&
+            context.mounted) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AnimeDetailPage(
+                endpoint: animeEndpoint.toString(),
+                title: data['animeTitle']?.toString(),
+              ),
+            ),
+          );
+        }
       } else {
         // Default navigate to episode if episodeId exists
         final episodeId = data['episodeId'];
@@ -646,6 +670,7 @@ class _NotificationPageState extends State<NotificationPage>
               'animeTitle': data['animeTitle'] ?? '',
               'thumbUrl': data['thumbUrl'] ?? '',
               'highlightCommentId': data['commentId'],
+              'animeEndpoint': data['animeEndpoint'],
             },
           );
         }

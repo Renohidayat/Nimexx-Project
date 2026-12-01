@@ -1,204 +1,258 @@
 import 'package:flutter/material.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
 
 class PrivacyPolicyPage extends StatelessWidget {
   const PrivacyPolicyPage({super.key});
 
-  TextStyle get _titleStyle => const TextStyle(
-    fontSize: 22,
-    fontWeight: FontWeight.w800,
-    color: Color(0xFF2c3e50),
-  );
-
-  TextStyle get _headingStyle => const TextStyle(
-    fontSize: 18,
-    fontWeight: FontWeight.w700,
-    color: Color(0xFF2980b9),
-    height: 1.4,
-  );
-
-  TextStyle get _normalStyle =>
-      const TextStyle(fontSize: 16, color: Color(0xFF34495e), height: 1.6);
-
-  TextStyle get _highlightStyle => const TextStyle(
-    fontSize: 16,
-    color: Color(0xFFe74c3c),
-    fontWeight: FontWeight.w600,
-  );
-
-  Widget _sectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 28.0, bottom: 12),
-      child: Text(title, style: _headingStyle),
-    );
-  }
-
-  Widget _bullet(String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 3, right: 8),
-            child: Icon(Icons.circle, size: 8, color: Color(0xFF2980b9)),
-          ),
-          Expanded(child: Text(text, style: _normalStyle)),
-        ],
-      ),
-    );
-  }
-
-  Widget _highlightBox(Widget child) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFEAEDF0), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: NimexxColors.canvas,
       appBar: AppBar(
-        title: const Text(
-          "Kebijakan Privasi Nimexx",
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: const Color(0xFFe74c3c),
+        backgroundColor: NimexxColors.surface,
         elevation: 0,
-        centerTitle: true,
+        leading: Padding(
+          padding: const EdgeInsets.all(6),
+          child: NimexxIconButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Kembali',
+            backgroundColor: NimexxColors.surfaceElevated,
+            onTap: () => Navigator.pop(context),
+          ),
+        ),
+        title: Text(
+          'Kebijakan Privasi',
+          style: NimexxTypography.title().copyWith(fontSize: 18),
+        ),
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, color: NimexxColors.borderSubtle),
+        ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Kebijakan Privasi", style: _titleStyle),
-            const SizedBox(height: 8),
-            const Text(
-              "Terakhir diperbarui: 1 Juli 2025",
-              style: TextStyle(
-                fontStyle: FontStyle.italic,
-                color: Colors.grey,
-                fontSize: 14,
-              ),
-            ),
-            const SizedBox(height: 24),
-            _highlightBox(
-              Text(
-                "Nimexx (\"kami\", \"kita\", atau \"milik kita\") berkomitmen untuk melindungi privasi Anda. "
-                "Dokumen ini menjelaskan bagaimana informasi pribadi pengguna dikumpulkan, digunakan, dan dilindungi "
-                "dalam aplikasi mobile dan web kami.",
-                style: _normalStyle.copyWith(height: 1.7),
-              ),
-            ),
-
-            _sectionTitle("1. Ruang Lingkup"),
-            _bullet("Aplikasi Flutter Nimexx (Android/iOS)"),
-            _bullet("Situs web Nimexx dan subdomain terkait"),
-            _bullet(
-              "Semua fitur termasuk streaming anime, komentar, sistem notifikasi, dan panel admin",
-            ),
-
-            _sectionTitle("2. Data yang Kami Kumpulkan"),
-            _bullet(
-              "Data Akun: Email, nama pengguna, dan foto profil (opsional)",
-            ),
-            _bullet(
-              "Data Aktivitas: Riwayat tonton, daftar anime, komentar, dan pencarian",
-            ),
-            _bullet("Data Teknis: Alamat IP, tipe perangkat, versi aplikasi"),
-
-            _sectionTitle("3. Keamanan Data"),
-            _bullet("Enkripsi data transit (SSL/TLS)"),
-            _bullet("Aturan keamanan Firebase yang ketat"),
-            _bullet("Autentikasi berbasis OAuth 2.0"),
-
-            _sectionTitle("4. Panel Admin"),
-            _bullet("Moderasi komentar dan balasan"),
-            _bullet("Manajemen pengguna (blokir/reset)"),
-            _bullet("Statistik bulanan dan laporan"),
-            Padding(
-              padding: const EdgeInsets.only(left: 24, top: 8),
-              child: Text(
-                "Admin tidak dapat melihat password pengguna.",
-                style: _normalStyle.copyWith(
-                  fontStyle: FontStyle.italic,
-                  color: Colors.grey[700],
-                ),
-              ),
-            ),
-
-            _sectionTitle("5. Persetujuan Pengguna"),
-            _bullet("Penyimpanan riwayat tonton selama 1 tahun"),
-            _bullet("Pemrosesan komentar dan notifikasi"),
-            _bullet("Penggunaan cookie untuk pengalaman optimal"),
-
-            _sectionTitle("Hak Pengguna"),
-            _highlightBox(
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _bullet("Meminta penghapusan akun"),
-                  _bullet("Mengekspor data pribadi"),
-                  _bullet("Menonaktifkan riwayat pencarian"),
-                  const SizedBox(height: 12),
-                  RichText(
-                    text: TextSpan(
-                      text: "Permohonan dapat dikirim ke: ",
-                      style: _normalStyle,
-                      children: [
-                        TextSpan(
-                          text: "nimexx45@gmail.com",
-                          style: _highlightStyle,
-                        ),
-                      ],
-                    ),
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(NimexxTokens.spaceLg),
+                  decoration: BoxDecoration(
+                    color: NimexxColors.surface,
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+                    border: Border.all(color: NimexxColors.borderSubtle),
                   ),
-                ],
-              ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: NimexxColors.accentSoft,
+                          borderRadius:
+                              BorderRadius.circular(NimexxTokens.radiusXs),
+                        ),
+                        child: Text(
+                          'DOKUMEN RESMI NIMEXX',
+                          style: NimexxTypography.caption(
+                            color: NimexxColors.accentBright,
+                          ).copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Perlindungan Privasi Pengguna',
+                        style: NimexxTypography.headline(),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Nimexx berkomitmen melindungi privasi Anda. Dokumen ini menjelaskan bagaimana informasi pribadi dikumpulkan, digunakan, dan dijaga keamanannya di aplikasi mobile dan web.',
+                        style: NimexxTypography.body(
+                          color: NimexxColors.textSecondary,
+                        ).copyWith(height: 1.6),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: NimexxTokens.spaceLg),
+                _buildPolicySection(
+                  '1. Ruang Lingkup',
+                  [
+                    'Aplikasi Flutter Nimexx (Android/iOS).',
+                    'Situs web Nimexx dan subdomain terkait.',
+                    'Seluruh fitur termasuk streaming anime, komentar, notifikasi, komunitas, dan panel admin.',
+                  ],
+                ),
+                _buildPolicySection(
+                  '2. Data yang Kami Kumpulkan',
+                  [
+                    'Data Akun: Email, nama pengguna, dan foto profil opsional.',
+                    'Data Aktivitas: Riwayat tonton, daftar favorit anime, komentar, dan pencarian.',
+                    'Data Teknis: Alamat IP, tipe perangkat, dan versi aplikasi.',
+                  ],
+                ),
+                _buildPolicySection(
+                  '3. Keamanan Data',
+                  [
+                    'Enkripsi data saat transit menggunakan SSL/TLS.',
+                    'Aturan akses Firebase Firestore yang terverifikasi.',
+                    'Autentikasi aman berbasis OAuth 2.0 Google.',
+                  ],
+                ),
+                _buildPolicySection(
+                  '4. Panel Admin & Moderasi',
+                  [
+                    'Moderasi komentar dan balasan untuk menjaga kenyamanan komunitas.',
+                    'Manajemen akses akun (pemblokiran atau pemulihan akun).',
+                    'Ringkasan statistik agregat dan laporan konten.',
+                  ],
+                  note: 'Admin tidak pernah memiliki akses untuk melihat kata sandi akun Anda.',
+                ),
+                _buildPolicySection(
+                  '5. Persetujuan Pengguna',
+                  [
+                    'Penyimpanan riwayat tonton hingga 1 tahun untuk sinkronisasi perangkat.',
+                    'Pemrosesan komentar dan notifikasi pembaruan episode.',
+                    'Penyimpanan preferensi pemutar video dan cache lokal.',
+                  ],
+                ),
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: NimexxTokens.spaceBase),
+                  padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+                  decoration: BoxDecoration(
+                    color: NimexxColors.accentSoft,
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+                    border: Border.all(color: NimexxColors.accentBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.verified_user_outlined,
+                            color: NimexxColors.accentBright,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Text('Hak Pengguna', style: NimexxTypography.subtitle()),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _bulletLine('Meminta penghapusan akun beserta data terkait.'),
+                      _bulletLine('Meminta salinan data profil pribadi.'),
+                      _bulletLine('Menonaktifkan atau menghapus riwayat tonton.'),
+                      const SizedBox(height: 10),
+                      RichText(
+                        text: TextSpan(
+                          text: 'Permohonan resmi dapat dikirim ke ',
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textSecondary,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: 'nimexx45@gmail.com',
+                              style: NimexxTypography.label(
+                                color: NimexxColors.accentBright,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _buildPolicySection(
+                  '6. Layanan Teknologi',
+                  [
+                    'Layanan API Katalog: Untuk daftar anime dan metadata episode.',
+                    'Firebase: Untuk autentikasi pengguna dan penyimpanan sinkronisasi.',
+                    'Cloud Functions: Untuk pengiriman notifikasi episode dan interaksi.',
+                  ],
+                ),
+                _buildPolicySection(
+                  '7. Perubahan Kebijakan',
+                  [
+                    'Pemberitahuan langsung melalui notifikasi di dalam aplikasi.',
+                    'Pembaruan tanggal berlaku di halaman ini.',
+                    'Pemberitahuan melalui email untuk perubahan kebijakan besar.',
+                  ],
+                ),
+                const Divider(color: NimexxColors.borderSubtle, height: 24),
+                Text(
+                  'Versi 1.0 - Berlaku efektif sejak 1 Juli 2025',
+                  style: NimexxTypography.caption(color: NimexxColors.textMuted),
+                ),
+                const SizedBox(height: 24),
+              ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
 
-            _sectionTitle("6. Sekilas Teknologi"),
-            _bullet("API Otakudesu: Hanya untuk konten anime"),
-            _bullet("Firebase: Database realtime dan autentikasi"),
-            _bullet("Cloud Functions: Proses notifikasi dan komentar"),
-
-            _sectionTitle("7. Perubahan Kebijakan"),
-            _bullet("Notifikasi in-app"),
-            _bullet("Pembaruan di halaman ini"),
-            _bullet("Email (untuk perubahan signifikan)"),
-
-            const SizedBox(height: 32),
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Color(0xFFEAEDF0), width: 1),
-                ),
-              ),
-              child: Text(
-                "Versi 1.0 - Berlaku efektif sejak 1 Juli 2025",
-                style: _normalStyle.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF7f8c8d),
-                ),
-              ),
+  Widget _buildPolicySection(String title, List<String> bullets, {String? note}) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: NimexxTokens.spaceBase),
+      padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+        border: Border.all(color: NimexxColors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: NimexxTypography.subtitle()),
+          const SizedBox(height: 10),
+          ...bullets.map(_bulletLine),
+          if (note != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              note,
+              style: NimexxTypography.caption(
+                color: NimexxColors.textMuted,
+              ).copyWith(fontStyle: FontStyle.italic),
             ),
           ],
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bulletLine(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 5,
+            height: 5,
+            margin: const EdgeInsets.only(top: 7, right: 10),
+            decoration: const BoxDecoration(
+              color: NimexxColors.accentBright,
+              shape: BoxShape.circle,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: NimexxTypography.body(color: NimexxColors.textSecondary),
+            ),
+          ),
+        ],
       ),
     );
   }

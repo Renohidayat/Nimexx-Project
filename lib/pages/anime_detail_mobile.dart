@@ -1,169 +1,385 @@
 import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../model/anime_detail.dart';
 import '../service/anime_service.dart';
-import 'episode_page.dart';
-import '../service/history_service.dart';
 import '../service/favorite_service.dart';
-import '../service/remote_config_service.dart'; // pastikan ini diimport
-import '../widgets/anime_detail_loading_screens.dart';
+import '../service/history_service.dart';
+import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_state_view.dart';
+import 'episode_page.dart';
 
 class AnimeDetailMobile extends StatefulWidget {
   final String endpoint;
   final String? title;
 
-  const AnimeDetailMobile({super.key, required this.endpoint, this.title});
+  const AnimeDetailMobile({
+    super.key,
+    required this.endpoint,
+    this.title,
+  });
 
   @override
   State<AnimeDetailMobile> createState() => _AnimeDetailMobileState();
 }
 
 class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
-  late Future<AnimeDetail> _animeDetail;
-  final String _baseUrl = RemoteConfigService.baseUrl;
+  late Future<AnimeDetail> _animeFuture;
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
 
-  bool _showFullSinopsis = false;
-  List<String> _watchedEpisodes = [];
-
-  bool _isAscending = true; // Tambahkan ini di atas initState
+  Set<String> _watchedEpisodes = {};
   bool _isSaved = false;
+  bool _isSavingFav = false;
+  bool _isAscending = false;
+  bool _showFullSinopsis = false;
   String _searchQuery = '';
+  double _scrollOffset = 0;
+
+  String get _baseUrl => RemoteConfigService.baseUrl;
 
   @override
   void initState() {
-    _checkIfSaved();
-
     super.initState();
-    _animeDetail = AnimeService().fetchAnimeDetail(widget.endpoint);
+    _animeFuture = AnimeService().fetchAnimeDetail(widget.endpoint);
     _loadWatchedEpisodes();
+    _checkIfSaved();
+    _scrollController.addListener(() {
+      if (!mounted) return;
+      final offset = _scrollController.offset.clamp(0.0, 220.0);
+      if ((offset - _scrollOffset).abs() > 3) {
+        setState(() => _scrollOffset = offset);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadWatchedEpisodes() async {
-    final watched = await HistoryService().getWatchedEpisodeIds();
-    setState(() {
-      _watchedEpisodes = watched;
-    });
+    final list = await HistoryService().getWatchedEpisodeIds();
+    if (mounted) {
+      setState(() => _watchedEpisodes = list.toSet());
+    }
   }
 
   Future<void> _checkIfSaved() async {
     final saved = await FavoriteService.isSaved(widget.endpoint);
     if (mounted) {
-      setState(() {
-        _isSaved = saved;
-      });
+      setState(() => _isSaved = saved);
     }
   }
 
   Future<void> _toggleFavorite(String title, String imageUrl) async {
-    await FavoriteService.toggleFavorite(
-      endpoint: widget.endpoint,
-      title: title,
-      imageUrl: imageUrl,
-    );
-    setState(() {
-      _isSaved = !_isSaved;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          _isSaved
-              ? 'Anime disimpan ke favorit.'
-              : 'Anime dihapus dari favorit.',
+    if (_isSavingFav) return;
+    setState(() => _isSavingFav = true);
+    try {
+      await FavoriteService.toggleFavorite(
+        endpoint: widget.endpoint,
+        title: title,
+        imageUrl: imageUrl,
+      );
+      if (mounted) {
+        setState(() => _isSaved = !_isSaved);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _isSaved
+                  ? 'Disimpan ke daftar favorit'
+                  : 'Dihapus dari daftar favorit',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingFav = false);
+    }
+  }
+
+  String _formatEpisodeTitle(String fullTitle) {
+    final lower = fullTitle.toLowerCase();
+    if (lower.contains('batch')) return 'Batch';
+    if (lower.contains('ova')) return 'OVA';
+    if (lower.contains('movie')) return 'Movie';
+    final match = RegExp(r'Episode\s*([\d\.\-]+)', caseSensitive: false)
+        .firstMatch(fullTitle);
+    if (match != null) {
+      return 'Episode ${match.group(1)}';
+    }
+    return fullTitle;
+  }
+
+  String _extractEpisodeBadge(String fullTitle) {
+    final match = RegExp(r'Episode\s*([\d\.]+)', caseSensitive: false)
+        .firstMatch(fullTitle);
+    if (match != null) return match.group(1)!;
+    if (fullTitle.toLowerCase().contains('ova')) return 'OVA';
+    if (fullTitle.toLowerCase().contains('movie')) return 'MOV';
+    return 'EP';
+  }
+
+  Episode? _resolvePrimaryEpisode(List<Episode> episodes) {
+    if (episodes.isEmpty) return null;
+    // Prefer oldest unwatched episode so user continues chronologically
+    for (final ep in episodes.reversed) {
+      if (!_watchedEpisodes.contains(ep.endpoint) &&
+          !ep.title.toLowerCase().contains('batch')) {
+        return ep;
+      }
+    }
+    return episodes.first;
+  }
+
+  Future<void> _openEpisode(AnimeDetail anime, Episode ep, String thumb) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EpisodePage(
+          endpoint: ep.endpoint,
+          episodeTitle: ep.title,
+          animeTitle: anime.title,
+          thumbUrl: thumb,
+          animeEndpoint: widget.endpoint,
         ),
       ),
     );
+    await _loadWatchedEpisodes();
+  }
+
+  Map<String, String> _parseMetadata(List<String> details) {
+    final result = <String, String>{};
+    for (final raw in details) {
+      final idx = raw.indexOf(':');
+      if (idx == -1) continue;
+      final key = raw.substring(0, idx).trim().toLowerCase();
+      final val = raw.substring(idx + 1).trim();
+      if (val.isNotEmpty) {
+        result[key] = val;
+      }
+    }
+    return result;
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: NimexxColors.canvas,
       body: FutureBuilder<AnimeDetail>(
-        future: _animeDetail,
+        future: _animeFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return ModernLoadingScreens.buildLoadingScreen();
-          } else if (snapshot.hasError) {
-            return ModernLoadingScreens.buildErrorScreen(
-              snapshot.error.toString(),
-              onRetry: () {
-                setState(() {
-                  _animeDetail = AnimeService().fetchAnimeDetail(widget.endpoint);
-                });
-              },
+            return Stack(
+              children: [
+                NimexxStateViews.detailSkeleton(),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: NimexxIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      onTap: () => Navigator.pop(context),
+                      tooltip: 'Kembali',
+                    ),
+                  ),
+                ),
+              ],
             );
-          } else if (!snapshot.hasData) {
-            return ModernLoadingScreens.buildNoDataScreen();
+          }
+
+          if (snapshot.hasError) {
+            return SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        NimexxIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          onTap: () => Navigator.pop(context),
+                          tooltip: 'Kembali',
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: NimexxStateViews.errorView(
+                      title: 'Gagal memuat detail anime',
+                      message:
+                          'Periksa koneksi internet Anda lalu muat ulang halaman.',
+                      onRetry: () {
+                        setState(() {
+                          _animeFuture =
+                              AnimeService().fetchAnimeDetail(widget.endpoint);
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          if (!snapshot.hasData) {
+            return SafeArea(
+              child: NimexxStateViews.emptyView(
+                title: 'Detail tidak ditemukan',
+                subtitle: 'Data anime tidak tersedia saat ini.',
+                actionLabel: 'Kembali',
+                onAction: () => Navigator.pop(context),
+              ),
+            );
           }
 
           final anime = snapshot.data!;
-          final imageUrl =
-              anime.proxyThumb(_baseUrl).isNotEmpty
-                  ? anime.proxyThumb(_baseUrl)
-                  : anime.thumb;
+          final imageUrl = anime.proxyThumb(_baseUrl).isNotEmpty
+              ? anime.proxyThumb(_baseUrl)
+              : anime.thumb;
+          final meta = _parseMetadata(anime.detail);
+          final primaryEp = _resolvePrimaryEpisode(anime.episodes);
+          final synopsisText = anime.sinopsis.join('\n\n').trim();
+          final appBarOpacity = (_scrollOffset / 150).clamp(0.0, 1.0);
 
-          final double headerHeight = MediaQuery.of(context).size.height * 0.5;
+          final genres = (meta['genre'] ?? '')
+              .split(',')
+              .map((g) => g.trim())
+              .where((g) => g.isNotEmpty)
+              .toList();
+
+          final orderedEpisodes = _isAscending
+              ? anime.episodes.reversed.toList()
+              : anime.episodes.toList();
+          final filteredEpisodes = _searchQuery.trim().isEmpty
+              ? orderedEpisodes
+              : orderedEpisodes.where((ep) {
+                  final q = _searchQuery.toLowerCase();
+                  return _formatEpisodeTitle(ep.title).toLowerCase().contains(q) ||
+                      ep.title.toLowerCase().contains(q);
+                }).toList();
 
           return Stack(
             children: [
-              // BACKGROUND BLUR IMAGE
-              SizedBox(
-                height: headerHeight,
-                width: double.infinity,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.network(imageUrl, fit: BoxFit.cover),
-                    BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                      child: Container(color: Colors.black.withOpacity(0.2)),
+              CustomScrollView(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: _buildHeroHeader(
+                      context: context,
+                      anime: anime,
+                      imageUrl: imageUrl,
+                      meta: meta,
+                      primaryEp: primaryEp,
                     ),
-                    Positioned(
-                      bottom: -10,
-                      left: 0,
-                      right: 0,
-                      child: Container(
-                        height: headerHeight * 0.4,
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black87,
-                              Colors.black,
-                            ],
-                          ),
-                        ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        NimexxTokens.spaceBase,
+                        NimexxTokens.spaceBase,
+                        NimexxTokens.spaceBase,
+                        0,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // FOREGROUND CONTENT
-              SafeArea(
-                child: Column(
-                  children: [
-                    _buildHeader(context, anime.title, imageUrl),
-                    Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SizedBox(height: 16),
-                          _buildPoster(imageUrl, anime),
-
-                          const SizedBox(height: 16),
-                          _buildInfo(anime),
-                          _buildSinopsis(anime),
-                          const SizedBox(height: 16),
-                          _buildEpisodes(anime),
+                          if (genres.isNotEmpty) ...[
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: genres
+                                    .map(
+                                      (g) => Padding(
+                                        padding: const EdgeInsets.only(right: 8),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: NimexxColors.surfaceElevated,
+                                            borderRadius: BorderRadius.circular(
+                                              NimexxTokens.radiusPill,
+                                            ),
+                                            border: Border.all(
+                                              color: NimexxColors.borderSubtle,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            g,
+                                            style: NimexxTypography.caption(
+                                              color: NimexxColors.textSecondary,
+                                            ).copyWith(fontWeight: FontWeight.w500),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              ),
+                            ),
+                            const SizedBox(height: NimexxTokens.spaceBase),
+                          ],
+                          _buildSynopsisCard(synopsisText),
+                          const SizedBox(height: NimexxTokens.spaceLg),
+                          _buildEpisodeSectionHeader(anime.episodes.length),
+                          const SizedBox(height: NimexxTokens.spaceMd),
+                          _buildEpisodeSearchBar(),
+                          const SizedBox(height: NimexxTokens.spaceMd),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  if (filteredEpisodes.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NimexxTokens.spaceBase,
+                          vertical: NimexxTokens.spaceXl,
+                        ),
+                        child: NimexxStateViews.emptyView(
+                          icon: Icons.movie_filter_outlined,
+                          title: _searchQuery.isEmpty
+                              ? 'Belum ada episode'
+                              : 'Episode tidak ditemukan',
+                          subtitle: _searchQuery.isEmpty
+                              ? 'Episode untuk seri ini belum tersedia.'
+                              : 'Tidak ada episode yang cocok dengan "$_searchQuery".',
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(
+                        NimexxTokens.spaceBase,
+                        0,
+                        NimexxTokens.spaceBase,
+                        32,
+                      ),
+                      sliver: SliverList.separated(
+                        itemCount: filteredEpisodes.length,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(height: NimexxTokens.spaceSm + 2),
+                        itemBuilder: (context, index) {
+                          final ep = filteredEpisodes[index];
+                          final isWatched =
+                              _watchedEpisodes.contains(ep.endpoint);
+                          return _buildEpisodeRow(anime, ep, imageUrl, isWatched);
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              _buildFloatingTopBar(
+                anime: anime,
+                imageUrl: imageUrl,
+                appBarOpacity: appBarOpacity,
               ),
             ],
           );
@@ -172,321 +388,601 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, String title, String imageUrl) {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-            onPressed: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              widget.title ?? "Detail Anime",
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-              overflow: TextOverflow.ellipsis,
+  Widget _buildFloatingTopBar({
+    required AnimeDetail anime,
+    required String imageUrl,
+    required double appBarOpacity,
+  }) {
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: AnimatedContainer(
+        duration: NimexxTokens.animFast,
+        decoration: BoxDecoration(
+          color: NimexxColors.surface.withValues(alpha: appBarOpacity * 0.94),
+          border: Border(
+            bottom: BorderSide(
+              color: NimexxColors.borderSubtle.withValues(alpha: appBarOpacity),
             ),
-          ),
-          IconButton(
-            icon: Icon(
-              _isSaved ? Icons.bookmark : Icons.bookmark_border,
-              color: _isSaved ? const Color.fromARGB(255, 255, 0, 0) : Colors.white,
-            ),
-            onPressed: () => _toggleFavorite(title, imageUrl),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPoster(String imageUrl, AnimeDetail anime) {
-    return Center(
-      child: Column(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.network(
-              imageUrl,
-              height: 220,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return const Center(
-                  child: Text(
-                    'Gagal memuat gambar',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Tombol branding
-          ElevatedButton(
-            onPressed: () {},
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white10,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-            ),
-            child: Text(
-              "NimeXx",
-              style: GoogleFonts.oswald(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 8),
-
-          // Tombol Simpan ke Favorit
-          ElevatedButton.icon(
-            onPressed: () {
-              final title = anime.title;
-              final image =
-                  anime.proxyThumb(_baseUrl).isNotEmpty
-                      ? anime.proxyThumb(_baseUrl)
-                      : anime.thumb;
-              _toggleFavorite(title, image);
-            },
-            icon: Icon(
-              _isSaved ? Icons.bookmark : Icons.bookmark_border,
-              color: _isSaved ? Colors.red : Colors.white,
-            ),
-            label: Text(
-              _isSaved ? "Favorit" : "Simpan",
-              style: const TextStyle(color: Colors.white),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white10,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfo(AnimeDetail anime) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Center(
-          child: Text(
-            anime.title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-            textAlign: TextAlign.center,
           ),
         ),
-        const SizedBox(height: 12),
-        ...anime.detail.map(
-          (detail) => Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(detail, style: const TextStyle(color: Colors.white70)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSinopsis(AnimeDetail anime) {
-    String sinopsisText = anime.sinopsis.join('\n');
-    bool showButton = sinopsisText.length > 300;
-    String displayedText =
-        _showFullSinopsis || !showButton
-            ? sinopsisText
-            : '${sinopsisText.substring(0, 300)}...';
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white10,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "Sinopsis",
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(displayedText, style: const TextStyle(color: Colors.white70)),
-          if (showButton)
-            TextButton(
-              onPressed:
-                  () => setState(() => _showFullSinopsis = !_showFullSinopsis),
-              child: Text(
-                _showFullSinopsis
-                    ? "Lihat Lebih Sedikit"
-                    : "Lihat Selengkapnya",
-                style: const TextStyle(color: Color.fromARGB(255, 255, 0, 0)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  String _formatEpisodeTitle(String fullTitle) {
-    if (fullTitle.toLowerCase().contains('batch')) return 'Batch';
-    if (fullTitle.toLowerCase().contains('ova')) return 'OVA';
-    if (fullTitle.toLowerCase().contains('movie')) return 'Movie';
-    
-    final match = RegExp(r'Episode\s*([\d\.\-]+)', caseSensitive: false).firstMatch(fullTitle);
-    if (match != null) {
-      return 'Episode ${match.group(1)}';
-    }
-    return fullTitle; // Fallback jika format tidak dikenali
-  }
-
-  Widget _buildEpisodes(AnimeDetail anime) {
-    List<Episode> episodes = List.from(anime.episodes);
-    
-    // Filter pencarian
-    if (_searchQuery.isNotEmpty) {
-      episodes = episodes.where((ep) {
-        final formatted = _formatEpisodeTitle(ep.title).toLowerCase();
-        return formatted.contains(_searchQuery.toLowerCase()) || 
-               ep.title.toLowerCase().contains(_searchQuery.toLowerCase());
-      }).toList();
-    }
-
-    if (!_isAscending) {
-      episodes = episodes.reversed.toList();
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              "Daftar Episode",
-              style: TextStyle(
-                color: Color.fromARGB(255, 255, 1, 1),
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  _isAscending = !_isAscending;
-                });
-              },
-              icon: Icon(
-                _isAscending ? Icons.arrow_downward : Icons.arrow_upward,
-                color: Colors.white,
-                size: 18,
-              ),
-              label: Text(
-                _isAscending ? "Urut: Awal → Akhir" : "Urut: Akhir → Awal",
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-              ),
-              style: TextButton.styleFrom(foregroundColor: Colors.white10),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        
-        // Kotak Pencarian Episode
-        TextField(
-          style: const TextStyle(color: Colors.white),
-          decoration: InputDecoration(
-            hintText: 'Cari episode (cth: 12)...',
-            hintStyle: const TextStyle(color: Colors.white54),
-            prefixIcon: const Icon(Icons.search, color: Colors.white54),
-            filled: true,
-            fillColor: Colors.white10,
-            contentPadding: const EdgeInsets.symmetric(vertical: 0),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide.none,
-            ),
-          ),
-          onChanged: (val) {
-            setState(() {
-              _searchQuery = val;
-            });
-          },
-        ),
-        const SizedBox(height: 16),
-
-        ...episodes.map((ep) {
-          final isBatch = ep.title.toLowerCase().contains('batch');
-          final formattedTitle = _formatEpisodeTitle(ep.title);
-          final isWatched = _watchedEpisodes.contains(ep.endpoint);
-
-          return GestureDetector(
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder:
-                      (_) => EpisodePage(
-                        endpoint: ep.endpoint,
-                        episodeTitle: ep.title, // Tetap kirim title penuh untuk EpisodePage
-                        animeTitle: anime.title,
-                        thumbUrl: anime.proxyThumb(_baseUrl),
-                        animeEndpoint: widget.endpoint,
-                      ),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                NimexxIconButton(
+                  icon: Icons.arrow_back_rounded,
+                  tooltip: 'Kembali',
+                  backgroundColor: NimexxColors.surface.withValues(alpha: 0.78),
+                  onTap: () => Navigator.pop(context),
                 ),
-              );
-              await _loadWatchedEpisodes();
-            },
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isBatch 
-                    ? Colors.orange.withOpacity(0.8) 
-                    : (isWatched ? Colors.green : Colors.white10),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AnimatedOpacity(
+                    opacity: appBarOpacity > 0.35 ? 1 : 0,
+                    duration: NimexxTokens.animFast,
                     child: Text(
-                      formattedTitle,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 16,
-                      ),
+                      anime.title.isNotEmpty ? anime.title : (widget.title ?? ''),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NimexxTypography.subtitle(),
                     ),
                   ),
-                  Icon(
-                    isBatch ? Icons.folder_zip : Icons.play_arrow, 
-                    color: Colors.white
+                ),
+                const SizedBox(width: 8),
+                NimexxIconButton(
+                  icon: _isSaved
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  tooltip: _isSaved ? 'Hapus dari Favorit' : 'Simpan Favorit',
+                  iconColor: _isSaved
+                      ? NimexxColors.accentBright
+                      : NimexxColors.textPrimary,
+                  backgroundColor: NimexxColors.surface.withValues(alpha: 0.78),
+                  onTap: () => _toggleFavorite(anime.title, imageUrl),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroHeader({
+    required BuildContext context,
+    required AnimeDetail anime,
+    required String imageUrl,
+    required Map<String, String> meta,
+    required Episode? primaryEp,
+  }) {
+    final status = (meta['status'] ?? '').trim();
+    final type = (meta['tipe'] ?? meta['type'] ?? '').trim();
+    final year = (meta['tahun rilis'] ?? meta['year'] ?? '').trim();
+    final score = (meta['skor'] ?? meta['score'] ?? '').trim();
+
+    return Stack(
+      children: [
+        // Blurred ambient backdrop with subtle scroll parallax
+        Positioned.fill(
+          child: ClipRect(
+            child: Transform.translate(
+              offset: Offset(0, -_scrollOffset * 0.18),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (imageUrl.isNotEmpty)
+                    CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, __, ___) =>
+                          Container(color: NimexxColors.surface),
+                    )
+                  else
+                    Container(color: NimexxColors.surface),
+                  BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Container(
+                      color: NimexxColors.canvas.withValues(alpha: 0.48),
+                    ),
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          NimexxColors.canvas.withValues(alpha: 0.25),
+                          NimexxColors.canvas.withValues(alpha: 0.75),
+                          NimexxColors.canvas,
+                        ],
+                        stops: const [0.0, 0.58, 1.0],
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-          );
-        }),
+          ),
+        ),
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              NimexxTokens.spaceBase,
+              64,
+              NimexxTokens.spaceBase,
+              NimexxTokens.spaceSm,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // 2:3 Poster Card
+                    Container(
+                      width: 118,
+                      height: 168,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            blurRadius: 20,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: imageUrl.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: imageUrl,
+                              fit: BoxFit.cover,
+                              placeholder: (_, __) => NimexxStateViews.shimmerBox(
+                                width: 118,
+                                height: 168,
+                                radius: 0,
+                              ),
+                              errorWidget: (_, __, ___) => Container(
+                                color: NimexxColors.surfaceElevated,
+                                child: const Icon(
+                                  Icons.movie_outlined,
+                                  color: NimexxColors.textMuted,
+                                ),
+                              ),
+                            )
+                          : Container(color: NimexxColors.surfaceElevated),
+                    ),
+                    const SizedBox(width: NimexxTokens.spaceBase),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              if (status.isNotEmpty)
+                                _metaPill(
+                                  status.toUpperCase(),
+                                  bg: status.toLowerCase().contains('ongoing')
+                                      ? NimexxColors.accentSoft
+                                      : NimexxColors.successSoft,
+                                  fg: status.toLowerCase().contains('ongoing')
+                                      ? NimexxColors.accentBright
+                                      : NimexxColors.success,
+                                ),
+                              if (type.isNotEmpty)
+                                _metaPill(type.toUpperCase()),
+                              if (year.isNotEmpty) _metaPill(year),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            anime.title.isNotEmpty
+                                ? anime.title
+                                : (widget.title ?? 'Anime Detail'),
+                            style: NimexxTypography.headline().copyWith(
+                              fontSize: 21,
+                              height: 1.2,
+                            ),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              if (score.isNotEmpty) ...[
+                                const Icon(
+                                  Icons.star_rounded,
+                                  size: 16,
+                                  color: NimexxColors.warning,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  score,
+                                  style: NimexxTypography.label(
+                                    color: NimexxColors.warning,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              const Icon(
+                                Icons.video_library_outlined,
+                                size: 15,
+                                color: NimexxColors.textSecondary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '${anime.episodes.length} Episode',
+                                style: NimexxTypography.caption(
+                                  color: NimexxColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: NimexxTokens.spaceLg),
+                // Primary Streaming Action Row
+                Row(
+                  children: [
+                    if (primaryEp != null)
+                      Expanded(
+                        flex: 3,
+                        child: NimexxButton(
+                          label: _watchedEpisodes.isNotEmpty
+                              ? 'Lanjutkan ${_formatEpisodeTitle(primaryEp.title)}'
+                              : 'Putar ${_formatEpisodeTitle(primaryEp.title)}',
+                          icon: Icons.play_arrow_rounded,
+                          onPressed: () =>
+                              _openEpisode(anime, primaryEp, imageUrl),
+                        ),
+                      ),
+                    if (primaryEp != null) const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: NimexxButton(
+                        label: _isSaved ? 'Favorit' : 'Simpan',
+                        icon: _isSaved
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_add_outlined,
+                        variant: NimexxButtonVariant.secondary,
+                        isLoading: _isSavingFav,
+                        onPressed: () => _toggleFavorite(anime.title, imageUrl),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _metaPill(
+    String text, {
+    Color? bg,
+    Color? fg,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg ?? NimexxColors.surfaceElevated.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
+        border: Border.all(
+          color: fg != null
+              ? fg.withValues(alpha: 0.32)
+              : NimexxColors.borderSubtle,
+        ),
+      ),
+      child: Text(
+        text,
+        style: NimexxTypography.caption(
+          color: fg ?? NimexxColors.textPrimary,
+        ).copyWith(fontSize: 11, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+
+  Widget _buildSynopsisCard(String synopsisText) {
+    final text = synopsisText.isEmpty
+        ? 'Belum ada sinopsis untuk seri ini.'
+        : synopsisText;
+    final canExpand = text.length > 220;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(NimexxTokens.spaceBase),
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+        border: Border.all(color: NimexxColors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.notes_rounded,
+                size: 18,
+                color: NimexxColors.accentBright,
+              ),
+              const SizedBox(width: 8),
+              Text('Sinopsis', style: NimexxTypography.subtitle()),
+            ],
+          ),
+          const SizedBox(height: 10),
+          AnimatedCrossFade(
+            duration: NimexxTokens.animNormal,
+            crossFadeState: _showFullSinopsis || !canExpand
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+            firstChild: Text(
+              canExpand ? '${text.substring(0, 220)}...' : text,
+              style: NimexxTypography.body(color: NimexxColors.textSecondary),
+            ),
+            secondChild: Text(
+              text,
+              style: NimexxTypography.body(color: NimexxColors.textSecondary),
+            ),
+          ),
+          if (canExpand) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => setState(() => _showFullSinopsis = !_showFullSinopsis),
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _showFullSinopsis ? 'Ringkas' : 'Baca selengkapnya',
+                      style: NimexxTypography.label(
+                        color: NimexxColors.accentBright,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _showFullSinopsis
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: NimexxColors.accentBright,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEpisodeSectionHeader(int count) {
+    return Row(
+      children: [
+        Expanded(
+          child: NimexxSectionHeader(
+            title: 'Daftar Episode',
+            badgeText: '$count Eps',
+          ),
+        ),
+        Material(
+          color: NimexxColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+          child: InkWell(
+            onTap: () => setState(() => _isAscending = !_isAscending),
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+                border: Border.all(color: NimexxColors.borderSubtle),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.swap_vert_rounded,
+                    size: 16,
+                    color: NimexxColors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _isAscending ? 'Episode awal' : 'Terbaru',
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.textPrimary,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEpisodeSearchBar() {
+    return TextField(
+      controller: _searchController,
+      style: NimexxTypography.body(),
+      onChanged: (val) => setState(() => _searchQuery = val),
+      decoration: InputDecoration(
+        hintText: 'Cari nomor atau judul episode...',
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+          color: NimexxColors.textMuted,
+          size: 20,
+        ),
+        suffixIcon: _searchQuery.isNotEmpty
+            ? IconButton(
+                tooltip: 'Hapus pencarian',
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: NimexxColors.textMuted,
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildEpisodeRow(
+    AnimeDetail anime,
+    Episode ep,
+    String imageUrl,
+    bool isWatched,
+  ) {
+    final isBatch = ep.title.toLowerCase().contains('batch');
+    final formattedTitle = _formatEpisodeTitle(ep.title);
+    final epBadge = _extractEpisodeBadge(ep.title);
+
+    return NimexxAnimatedPress(
+      onTap: () => _openEpisode(anime, ep, imageUrl),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: isWatched
+              ? NimexxColors.surface.withValues(alpha: 0.72)
+              : NimexxColors.surface,
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          border: Border.all(
+            color: isBatch
+                ? NimexxColors.warning.withValues(alpha: 0.35)
+                : isWatched
+                    ? NimexxColors.success.withValues(alpha: 0.25)
+                    : NimexxColors.borderSubtle,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: isWatched
+                    ? NimexxColors.successSoft
+                    : isBatch
+                        ? NimexxColors.warningSoft
+                        : NimexxColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                border: Border.all(
+                  color: isWatched
+                      ? NimexxColors.success.withValues(alpha: 0.3)
+                      : NimexxColors.borderSubtle,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: isWatched
+                  ? const Icon(
+                      Icons.check_rounded,
+                      color: NimexxColors.success,
+                      size: 20,
+                    )
+                  : Text(
+                      epBadge,
+                      style: NimexxTypography.numeric(
+                        color: isBatch
+                            ? NimexxColors.warning
+                            : NimexxColors.textPrimary,
+                      ).copyWith(fontSize: 13),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          formattedTitle,
+                          style: NimexxTypography.subtitle(
+                            color: isWatched
+                                ? NimexxColors.textSecondary
+                                : NimexxColors.textPrimary,
+                          ).copyWith(fontSize: 14),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (isWatched) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NimexxColors.successSoft,
+                            borderRadius:
+                                BorderRadius.circular(NimexxTokens.radiusXs),
+                          ),
+                          child: Text(
+                            'Ditonton',
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.success,
+                            ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    ep.date.isNotEmpty ? ep.date : 'Sub Indonesia',
+                    style: NimexxTypography.caption(color: NimexxColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: isWatched
+                    ? NimexxColors.surfaceElevated
+                    : NimexxColors.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: 20,
+                color: isWatched
+                    ? NimexxColors.textSecondary
+                    : NimexxColors.accentBright,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

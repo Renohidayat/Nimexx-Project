@@ -350,11 +350,11 @@ class _UserDataTableState extends State<UserDataTable> {
                 controller: _horizontalScrollController,
                 scrollDirection: Axis.horizontal,
                 child: DataTable(
-                  headingRowColor: MaterialStateProperty.all(
-                    isDarkMode ? const Color(0xFF2A2A2A) : Colors.grey[200],
+                  headingRowColor: WidgetStateProperty.all(
+                    isDarkMode ? const Color(0xFF1B202E) : Colors.grey[200],
                   ),
-                  dataRowColor: MaterialStateProperty.all(
-                    isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
+                  dataRowColor: WidgetStateProperty.all(
+                    isDarkMode ? const Color(0xFF131620) : Colors.white,
                   ),
                   columnSpacing: 20,
                   dividerThickness: 0.4,
@@ -478,7 +478,7 @@ class _UserDataTableState extends State<UserDataTable> {
       margin: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDarkMode ? const Color(0xFF1A1A1A) : Colors.white,
+        color: isDarkMode ? const Color(0xFF131620) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(

@@ -125,18 +125,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
         title: Text(
           'Edit Profil',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600, color: Colors.white),
         ),
-        backgroundColor: const Color(0xFF1A1A1A),
+        backgroundColor: const Color(0xFF131620),
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF6B35)))
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE54B3C)))
           : SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Form(
@@ -152,7 +152,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             height: 120,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFFFF6B35), width: 3),
+                              border: Border.all(color: const Color(0xFFE54B3C), width: 3),
                               image: DecorationImage(
                                 image: _imageFile != null
                                     ? FileImage(_imageFile!) as ImageProvider
@@ -169,7 +169,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             child: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: const BoxDecoration(
-                                color: Color(0xFFFF6B35),
+                                color: Color(0xFFE54B3C),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(Icons.camera_alt, color: Colors.white, size: 20),
@@ -206,7 +206,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       child: ElevatedButton(
                         onPressed: _isSaving ? null : _saveProfile,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFF6B35),
+                          backgroundColor: const Color(0xFFD93829),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         child: _isSaving
@@ -245,7 +245,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         labelStyle: GoogleFonts.poppins(color: Colors.white54),
         prefixIcon: Icon(icon, color: Colors.white54),
         filled: true,
-        fillColor: const Color(0xFF1A1A1A),
+        fillColor: const Color(0xFF1B202E),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
@@ -256,7 +256,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFFF6B35)),
+          borderSide: const BorderSide(color: Color(0xFFE54B3C)),
         ),
       ),
     );

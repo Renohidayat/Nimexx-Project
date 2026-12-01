@@ -215,19 +215,19 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFFFF1100), Color(0xFFFF8800)],
+          colors: [Color(0xFFD93829), Color(0xFF8B1E17)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.18),
+          color: Colors.white.withValues(alpha: 0.16),
           width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF7B00).withValues(alpha: 0.35),
-            blurRadius: 14,
+            color: const Color(0xFFD93829).withValues(alpha: 0.28),
+            blurRadius: 16,
             offset: const Offset(0, 6),
           ),
         ],
@@ -238,7 +238,7 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
           ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: Container(
-              color: Colors.black12,
+              color: Colors.black26,
               child: Image.asset(
                 'assets/images/logo.png',
                 height: 52,
@@ -271,7 +271,7 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
     );
   }
 
-  // ===================== ELEMEN 1: KARTU LEADERBOARD HOME (ORANGE-GOLD-RED) =====================
+  // ===================== ELEMEN 1: KARTU LEADERBOARD HOME =====================
 
   Widget _buildLeaderboardPreviewCard() {
     final top1 = _topUsers.isNotEmpty ? _topUsers[0] : null;
@@ -293,28 +293,22 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              Color(0xFF74150D), // Merah Crimson nyata & jelas
-              Color(0xFF5A1C08), // Merah Oranye Membara
-              Color(0xFF3E2205), // Kuning Emas Amber hangat
-              Color(0xFF221203), // Emas Gelap Obsidian
+              Color(0xFF281316),
+              Color(0xFF1A1520),
+              Color(0xFF131620),
             ],
-            stops: [0.0, 0.35, 0.7, 1.0],
+            stops: [0.0, 0.55, 1.0],
           ),
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: const Color(0xFFFF9800).withValues(alpha: 0.55),
-            width: 1.4,
+            color: const Color(0xFFFBBF24).withValues(alpha: 0.38),
+            width: 1.2,
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF3D00).withValues(alpha: 0.32),
-              blurRadius: 20,
+              color: const Color(0xFFD93829).withValues(alpha: 0.22),
+              blurRadius: 18,
               offset: const Offset(0, 6),
-            ),
-            BoxShadow(
-              color: const Color(0xFFFFB300).withValues(alpha: 0.16),
-              blurRadius: 14,
-              spreadRadius: -2,
             ),
           ],
         ),
@@ -322,19 +316,22 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 🔹 Baris Header: "👑 PAPAN PERINGKAT LEVEL"
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('👑', style: TextStyle(fontSize: 15)),
+                const Icon(
+                  Icons.workspace_premium_rounded,
+                  size: 16,
+                  color: Color(0xFFFBBF24),
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'PAPAN PERINGKAT LEVEL',
-                  style: GoogleFonts.oswald(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFFFFD54F),
-                    letterSpacing: 1.0,
+                  style: GoogleFonts.outfit(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFFBBF24),
+                    letterSpacing: 0.9,
                   ),
                 ),
               ],
@@ -342,13 +339,12 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
 
             const SizedBox(height: 10),
 
-            // 🔹 Tampilan Podium Top 3 di Tengah Card
             if (_isLoadingUsers)
               const SizedBox(
                 height: 90,
                 child: Center(
                   child: CircularProgressIndicator(
-                    color: Color(0xFFFF5722),
+                    color: Color(0xFFE54B3C),
                     strokeWidth: 2,
                   ),
                 ),
@@ -435,7 +431,7 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
                       ),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFFFF3D00), Color(0xFFFF8800)],
+                          colors: [Color(0xFFD93829), Color(0xFFE54B3C)],
                         ),
                         borderRadius: BorderRadius.circular(8),
                       ),
@@ -498,8 +494,12 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
         // Pin Mahkota Kecil untuk Juara 1
         if (isCenter)
           const Positioned(
-            top: -12,
-            child: Text('👑', style: TextStyle(fontSize: 14)),
+            top: -14,
+            child: Icon(
+              Icons.workspace_premium_rounded,
+              size: 16,
+              color: Color(0xFFFBBF24),
+            ),
           ),
 
         // Pin Angka (1, 2, 3)
@@ -536,10 +536,10 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF30140A).withValues(alpha: 0.8),
+        color: const Color(0xFF131620).withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xFFFF7043).withValues(alpha: 0.25),
+          color: Colors.white.withValues(alpha: 0.1),
         ),
       ),
       child: Row(
@@ -603,10 +603,10 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
       margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xFF30140A),
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: const Color(0xFFFF7043).withValues(alpha: 0.2),
+          color: Colors.white.withValues(alpha: 0.1),
         ),
       ),
       child: Row(
@@ -643,7 +643,7 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
             style: GoogleFonts.outfit(
               fontSize: 9.5,
               fontWeight: FontWeight.w800,
-              color: const Color(0xFFFFB74D),
+              color: const Color(0xFFFBBF24),
             ),
           ),
         ],
@@ -667,8 +667,8 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
   Widget _buildSingleDot(int index) {
     final isActive = _currentIndex == index;
     final activeColor = index == 0
-        ? const Color(0xFFFF5722) // Merah-Oranye untuk Banner
-        : const Color(0xFFFFB300); // Kuning Emas untuk Peringkat
+        ? const Color(0xFFE54B3C)
+        : const Color(0xFFFBBF24);
 
     return GestureDetector(
       onTap: () => _triggerSwitch(index),

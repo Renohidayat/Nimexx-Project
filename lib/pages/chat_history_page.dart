@@ -23,9 +23,9 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
     if (_currentUser == null) return const Scaffold(body: Center(child: Text("Harus login")));
 
     return Scaffold(
-      backgroundColor: const Color(0xFF101018),
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF161622),
+        backgroundColor: const Color(0xFF131620),
         elevation: 0,
         title: Text(
           'Obrolan',
@@ -113,7 +113,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                           children: [
                             CircleAvatar(
                               radius: 26,
-                              backgroundColor: const Color(0xFF232332),
+                              backgroundColor: const Color(0xFF1B202E),
                               backgroundImage: peerAvatar.isNotEmpty ? NetworkImage(peerAvatar) : null,
                               child: peerAvatar.isEmpty
                                   ? Text(peerName.isNotEmpty ? peerName[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 20))
@@ -181,7 +181,7 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: const Color(0xFFE25822),
+        backgroundColor: const Color(0xFFD93829),
         child: const Icon(Icons.chat_rounded, color: Colors.white),
         onPressed: () {
           Navigator.push(

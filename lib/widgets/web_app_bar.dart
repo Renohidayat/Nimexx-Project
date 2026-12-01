@@ -110,10 +110,17 @@ class _WebAppBarState extends State<WebAppBar>
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       decoration: BoxDecoration(
-        color: isDarkMode ? Colors.grey[900] : Colors.white,
+        color: isDarkMode ? const Color(0xFF131620) : Colors.white,
+        border: Border(
+          bottom: BorderSide(
+            color: isDarkMode
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black12,
+          ),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.18),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -267,7 +274,7 @@ class _WebAppBarState extends State<WebAppBar>
           icon: Icons.favorite_border_rounded,
           activeIcon: Icons.favorite_rounded,
           tooltip: 'Favorites',
-          color: Colors.pinkAccent,
+          color: const Color(0xFFE54B3C),
           onPressed: () => Navigator.pushNamed(context, '/favorites'),
         ),
         _buildIconButton(

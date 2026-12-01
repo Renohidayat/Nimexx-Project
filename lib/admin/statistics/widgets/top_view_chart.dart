@@ -12,17 +12,17 @@ class TopViewAnimeChart extends StatefulWidget {
 class _TopViewAnimeChartState extends State<TopViewAnimeChart> {
   bool _isLoading = true;
   List<AnimeView> _topViews = [];
-  final List<Color> _barColors = [
-    Colors.deepPurpleAccent,
-    Colors.blueAccent,
-    Colors.purpleAccent,
-    Colors.orangeAccent,
-    Colors.greenAccent,
-    Colors.redAccent,
-    Colors.tealAccent,
-    Colors.pinkAccent,
-    Colors.amberAccent,
-    Colors.cyanAccent,
+  final List<Color> _barColors = const [
+    Color(0xFFE54B3C),
+    Color(0xFF60A5FA),
+    Color(0xFF34D399),
+    Color(0xFFFBBF24),
+    Color(0xFFF87171),
+    Color(0xFF38BDF8),
+    Color(0xFF818CF8),
+    Color(0xFFFB7185),
+    Color(0xFF2DD4BF),
+    Color(0xFFA6ADBB),
   ];
 
   @override

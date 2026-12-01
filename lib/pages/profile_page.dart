@@ -1,22 +1,31 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:timeago/timeago.dart' as timeago;
 import 'package:cached_network_image/cached_network_image.dart';
-import 'edit_profile_page.dart';
-import 'anime_detail_page.dart';
-import 'episode_page.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import '../service/auth_service.dart';
-import '../service/history_service.dart';
-import '../service/favorite_service.dart';
 import '../service/comment_service.dart';
+import '../service/favorite_service.dart';
+import '../service/history_service.dart';
 import '../service/notification_service.dart';
 import '../service/rank_service.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_poster_card.dart';
+import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/rank_badge_widget.dart';
+import 'anime_detail_page.dart';
+import 'chat_history_page.dart';
+import 'edit_profile_page.dart';
+import 'episode_page.dart';
+import 'friend_list_page.dart';
+import 'leaderboard_page.dart';
+import 'privacy_policy_page.dart';
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key});
+  final bool embedded;
+
+  const ProfilePage({super.key, this.embedded = false});
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -30,11 +39,6 @@ class _ProfilePageState extends State<ProfilePage> {
   int _selectedTab = 0; // 0: Tontonan, 1: Favorit, 2: Komentar
   List<Map<String, dynamic>> _userComments = [];
   bool _isLoadingComments = true;
-
-  static const Color primaryOrange = Color(0xFFFF5E1E);
-  static const Color darkBg = Color(0xFF07080B);
-  static const Color surfaceCard = Color(0xFF0F1118);
-  static const Color elevatedCard = Color(0xFF171924);
 
   @override
   void initState() {
@@ -67,69 +71,57 @@ class _ProfilePageState extends State<ProfilePage> {
 
   String _formatAccountAge(DateTime? createdDate) {
     if (createdDate == null) return 'Member Baru';
-    final now = DateTime.now();
-    final difference = now.difference(createdDate);
-    final days = difference.inDays;
-
+    final days = DateTime.now().difference(createdDate).inDays;
     if (days < 30) {
-      if (days <= 0) return 'Baru Bergabung';
-      return '< 1 Bulan';
-    } else {
-      final months = (days / 30).floor();
-      return '$months Bulan';
+      return days <= 0 ? 'Baru Bergabung' : '< 1 Bulan';
     }
+    final months = (days / 30).floor();
+    return '$months Bulan';
   }
 
-  void _openPhotoPreview(BuildContext context, String photoUrl, String displayName) {
+  void _openPhotoPreview(
+    BuildContext context,
+    String photoUrl,
+    String displayName,
+  ) {
     if (photoUrl.isEmpty) return;
     Navigator.of(context).push(
       PageRouteBuilder(
         opaque: false,
         barrierDismissible: true,
-        barrierColor: Colors.black.withOpacity(0.9),
-        pageBuilder: (BuildContext context, _, __) {
+        barrierColor: NimexxColors.canvas.withValues(alpha: 0.94),
+        pageBuilder: (context, _, __) {
           return Scaffold(
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
-              elevation: 0,
               leading: IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                icon: const Icon(Icons.close_rounded, color: Colors.white),
                 onPressed: () => Navigator.pop(context),
               ),
-              title: Text(
-                displayName,
-                style: GoogleFonts.outfit(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
-              ),
+              title: Text(displayName, style: NimexxTypography.title()),
             ),
             body: Center(
               child: Hero(
                 tag: 'profile_photo_${_currentUser?.uid}',
                 child: InteractiveViewer(
-                  panEnabled: true,
                   minScale: 0.8,
                   maxScale: 4.0,
-                  child: Container(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.95,
-                      maxHeight: MediaQuery.of(context).size.height * 0.75,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.6),
-                          blurRadius: 24,
-                          spreadRadius: 4,
-                        ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
                     child: CachedNetworkImage(
                       imageUrl: photoUrl,
                       fit: BoxFit.contain,
-                      placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: primaryOrange)),
-                      errorWidget: (_, __, ___) => const Icon(Icons.broken_image, size: 80, color: Colors.white54),
+                      placeholder: (_, __) => const Center(
+                        child: CircularProgressIndicator(
+                          color: NimexxColors.accentBright,
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => const Icon(
+                        Icons.broken_image_outlined,
+                        size: 72,
+                        color: NimexxColors.textMuted,
+                      ),
                     ),
                   ),
                 ),
@@ -144,91 +136,111 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   Widget build(BuildContext context) {
     if (_currentUser == null) {
-      return const Scaffold(
-        backgroundColor: darkBg,
-        body: Center(child: Text("Silakan login terlebih dahulu", style: TextStyle(color: Colors.white))),
+      final prompt = NimexxStateViews.emptyView(
+        icon: Icons.person_outline_rounded,
+        title: 'Belum Masuk Akun',
+        subtitle:
+            'Masuk untuk menyimpan riwayat tontonan, favorit, dan peringkat XP.',
+        actionLabel: 'Masuk Sekarang',
+        onAction: () => Navigator.pushNamed(context, '/login'),
       );
+      return widget.embedded
+          ? prompt
+          : Scaffold(backgroundColor: NimexxColors.canvas, body: prompt);
     }
 
-    return Scaffold(
-      backgroundColor: darkBg,
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').doc(_currentUser.uid).snapshots(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator(color: primaryOrange));
-          }
+    final bodyContent = StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(_currentUser.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return NimexxStateViews.detailSkeleton();
+        }
 
-          final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
-          final photoUrl = userData['photoUrl'] ?? _currentUser.photoURL ?? '';
-          final displayName = userData['displayName'] ?? _currentUser.displayName ?? 'Pengguna';
-          final username = userData['username'] ?? '';
-          final bio = userData['bio'] ?? '';
-          final friends = userData['friends'] ?? [];
+        final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+        final photoUrl = (userData['photoUrl'] ?? _currentUser.photoURL ?? '')
+            .toString();
+        final displayName = (userData['displayName'] ??
+                _currentUser.displayName ??
+                'Pengguna')
+            .toString();
+        final username = (userData['username'] ?? '').toString();
+        final bio = (userData['bio'] ?? '').toString();
+        final friends = userData['friends'] ?? [];
+        final role = (userData['role'] ?? '').toString();
 
-          // Level & Rank Data
-          final userLevel = userData['level'] as int? ?? 1;
-          final userExp = userData['exp'] as int? ?? 0;
-          final activeBadge = userData['active_badge'] as String? ?? 'E';
-          final unlockedBadges = List<dynamic>.from(userData['unlocked_badges'] ?? ['E']);
-          final rankInfo = RankService.getRankForLevel(userLevel);
-          final expNeeded = RankService.getExpForNextLevel(userLevel);
-          final expProgress = (userExp / expNeeded).clamp(0.0, 1.0);
+        final userLevel = userData['level'] as int? ?? 1;
+        final userExp = userData['exp'] as int? ?? 0;
+        final activeBadge = (userData['active_badge'] ?? 'E').toString();
+        final unlockedBadges =
+            List<dynamic>.from(userData['unlocked_badges'] ?? ['E']);
+        final rankInfo = RankService.getRankForLevel(userLevel);
+        final expNeeded = RankService.getExpForNextLevel(userLevel);
+        final expProgress =
+            expNeeded > 0 ? (userExp / expNeeded).clamp(0.0, 1.0) : 0.0;
 
-          // Hitung Usia Akun
-          final createdAt = (userData['createdAt'] as Timestamp?)?.toDate() ?? _currentUser.metadata.creationTime;
-          final accountAge = _formatAccountAge(createdAt);
+        final createdAt = (userData['createdAt'] as Timestamp?)?.toDate() ??
+            _currentUser.metadata.creationTime;
+        final accountAge = _formatAccountAge(createdAt);
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              await Future.wait([
-                _loadComments(),
-                RankService().syncUserHistoricalExp(_currentUser.uid, force: true),
-              ]);
-            },
-            color: primaryOrange,
-            backgroundColor: surfaceCard,
-            child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              slivers: [
+        return RefreshIndicator(
+          onRefresh: () async {
+            await Future.wait([
+              _loadComments(),
+              RankService()
+                  .syncUserHistoricalExp(_currentUser.uid, force: true),
+            ]);
+          },
+          color: NimexxColors.accentBright,
+          backgroundColor: NimexxColors.surface,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
               SliverAppBar(
-                expandedHeight: 270,
+                expandedHeight: 240,
                 pinned: true,
-                backgroundColor: surfaceCard,
-                leading: Navigator.canPop(context)
+                automaticallyImplyLeading: !widget.embedded,
+                backgroundColor: NimexxColors.canvas,
+                leading: !widget.embedded && Navigator.canPop(context)
                     ? IconButton(
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          size: 20,
+                        ),
                         onPressed: () => Navigator.pop(context),
                       )
                     : null,
                 actions: [
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: NimexxIconButton(
+                      icon: Icons.edit_rounded,
+                      size: 40,
+                      iconSize: 18,
                       tooltip: 'Edit Profil',
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const EditProfilePage()),
-                        );
-                      },
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const EditProfilePage(),
+                        ),
+                      ),
                     ),
                   ),
-                  Container(
-                    margin: const EdgeInsets.only(right: 12, top: 8, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.redAccent.withOpacity(0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.logout_rounded, color: Colors.redAccent, size: 18),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: NimexxIconButton(
+                      icon: Icons.logout_rounded,
+                      size: 40,
+                      iconSize: 18,
+                      iconColor: NimexxColors.danger,
+                      backgroundColor: NimexxColors.dangerSoft,
+                      borderColor: NimexxColors.danger.withValues(alpha: 0.3),
                       tooltip: 'Keluar',
-                      onPressed: () => _showLogoutDialog(context),
+                      onTap: () => _showLogoutDialog(context),
                     ),
                   ),
                 ],
@@ -240,29 +252,26 @@ class _ProfilePageState extends State<ProfilePage> {
                         CachedNetworkImage(
                           imageUrl: photoUrl,
                           fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => Container(color: surfaceCard),
+                          errorWidget: (_, __, ___) =>
+                              const ColoredBox(color: NimexxColors.surface),
                         )
                       else
-                        Container(color: surfaceCard),
-                      Container(
+                        const ColoredBox(color: NimexxColors.surface),
+                      const DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.transparent,
-                              darkBg.withOpacity(0.85),
-                              darkBg,
-                            ],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
+                          gradient: NimexxColors.heroBottomScrim,
                         ),
                       ),
                       Align(
                         alignment: Alignment.bottomCenter,
                         child: Padding(
-                          padding: const EdgeInsets.only(bottom: 16.0),
+                          padding: const EdgeInsets.only(bottom: 14),
                           child: GestureDetector(
-                            onTap: () => _openPhotoPreview(context, photoUrl, displayName),
+                            onTap: () => _openPhotoPreview(
+                              context,
+                              photoUrl,
+                              displayName,
+                            ),
                             child: Hero(
                               tag: 'profile_photo_${_currentUser.uid}',
                               child: Stack(
@@ -271,34 +280,40 @@ class _ProfilePageState extends State<ProfilePage> {
                                   Container(
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: primaryOrange, width: 3),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: primaryOrange.withOpacity(0.4),
-                                          blurRadius: 20,
-                                          spreadRadius: 2,
-                                        ),
-                                      ],
+                                      border: Border.all(
+                                        color: NimexxColors.accentBright,
+                                        width: 3,
+                                      ),
                                     ),
                                     child: CircleAvatar(
-                                      radius: 48,
-                                      backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
-                                      backgroundColor: elevatedCard,
+                                      radius: 46,
+                                      backgroundImage: photoUrl.isNotEmpty
+                                          ? CachedNetworkImageProvider(photoUrl)
+                                          : null,
+                                      backgroundColor:
+                                          NimexxColors.surfaceElevated,
                                       child: photoUrl.isEmpty
                                           ? Text(
-                                              displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
-                                              style: const TextStyle(fontSize: 38, color: Colors.white, fontWeight: FontWeight.bold),
+                                              displayName.isNotEmpty
+                                                  ? displayName[0].toUpperCase()
+                                                  : '?',
+                                              style: NimexxTypography
+                                                  .displayLarge(),
                                             )
                                           : null,
                                     ),
                                   ),
                                   Container(
-                                    padding: const EdgeInsets.all(4),
+                                    padding: const EdgeInsets.all(5),
                                     decoration: const BoxDecoration(
-                                      color: primaryOrange,
+                                      color: NimexxColors.accent,
                                       shape: BoxShape.circle,
                                     ),
-                                    child: const Icon(Icons.verified_rounded, size: 16, color: Colors.white),
+                                    child: const Icon(
+                                      Icons.verified_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -312,47 +327,35 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      // 1. Display Name
                       Text(
                         displayName,
-                        style: GoogleFonts.outfit(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: NimexxTypography.headline(),
                         textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 3),
-
-                      // 2. Username Tepat di Bawah Nama (Hapus usia akun di sampingnya!)
-                      if (username.isNotEmpty)
+                      if (username.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
                           '@$username',
-                          style: TextStyle(
-                            color: Colors.grey[400],
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textSecondary,
                           ),
                         ),
+                      ],
                       const SizedBox(height: 12),
-
-                      // 3. Badge & Level (Mencolok, Ukuran Pas, Bersinar Terang!)
                       GestureDetector(
-                        onTap: () {
-                          RankOverviewBottomSheet.show(
-                            context,
-                            uid: _currentUser.uid,
-                            currentLevel: userLevel,
-                            currentExp: userExp,
-                            currentActiveBadge: activeBadge,
-                            unlockedBadges: unlockedBadges,
-                            onBadgeChanged: () => setState(() {}),
-                          );
-                        },
+                        onTap: () => RankOverviewBottomSheet.show(
+                          context,
+                          uid: _currentUser.uid,
+                          currentLevel: userLevel,
+                          currentExp: userExp,
+                          currentActiveBadge: activeBadge,
+                          unlockedBadges: unlockedBadges,
+                          onBadgeChanged: () => setState(() {}),
+                        ),
                         child: RankBadgeWidget(
                           rankCode: activeBadge,
                           level: userLevel,
@@ -361,98 +364,186 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                       const SizedBox(height: 12),
-
-                      // 4. Info Teman di Bawah Badge dan Level
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.06),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: Colors.white.withOpacity(0.08)),
+                          color: NimexxColors.surface,
+                          borderRadius:
+                              BorderRadius.circular(NimexxTokens.radiusPill),
+                          border: Border.all(color: NimexxColors.borderSubtle),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.people_alt_rounded, size: 14, color: primaryOrange),
-                            const SizedBox(width: 5),
+                            const Icon(
+                              Icons.people_alt_rounded,
+                              size: 14,
+                              color: NimexxColors.accentBright,
+                            ),
+                            const SizedBox(width: 6),
                             Text(
                               '${friends.length} Teman',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                              style: NimexxTypography.caption(
+                                color: NimexxColors.textPrimary,
                               ),
                             ),
                             Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 10),
+                              margin:
+                                  const EdgeInsets.symmetric(horizontal: 10),
                               width: 4,
                               height: 4,
                               decoration: const BoxDecoration(
-                                color: Colors.white38,
+                                color: NimexxColors.textMuted,
                                 shape: BoxShape.circle,
                               ),
                             ),
-                            const Icon(Icons.history_rounded, size: 14, color: Color(0xFF64B5F6)),
+                            const Icon(
+                              Icons.schedule_rounded,
+                              size: 14,
+                              color: NimexxColors.info,
+                            ),
                             const SizedBox(width: 5),
                             Text(
                               'Aktif $accountAge',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                              style: NimexxTypography.caption(
+                                color: NimexxColors.textSecondary,
                               ),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 14),
-
-                      // BIO TAMPIL TEPAT DI BAWAH NAMA
+                      // Quick Menu Shortcuts (Easy Access Flow)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            NimexxFilterChip(
+                              label: 'Obrolan',
+                              icon: Icons.chat_bubble_outline_rounded,
+                              selected: false,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const ChatHistoryPage(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            NimexxFilterChip(
+                              label: 'Teman',
+                              icon: Icons.people_outline_rounded,
+                              selected: false,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const FriendListPage(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            NimexxFilterChip(
+                              label: 'Peringkat',
+                              icon: Icons.emoji_events_outlined,
+                              selected: false,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const LeaderboardPage(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            NimexxFilterChip(
+                              label: 'Notifikasi',
+                              icon: Icons.notifications_outlined,
+                              selected: false,
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                '/notifications',
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            NimexxFilterChip(
+                              label: 'Privasi',
+                              icon: Icons.shield_outlined,
+                              selected: false,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const PrivacyPolicyPage(),
+                                ),
+                              ),
+                            ),
+                            if (role == 'admin') ...[
+                              const SizedBox(width: 8),
+                              NimexxFilterChip(
+                                label: 'Panel Admin',
+                                icon: Icons.admin_panel_settings_outlined,
+                                selected: true,
+                                onTap: () => Navigator.pushNamed(
+                                  context,
+                                  '/admin/dashboard',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // Bio Card
                       Container(
                         width: double.infinity,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: surfaceCard,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.white.withOpacity(0.06)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.2),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
+                          color: NimexxColors.surface,
+                          borderRadius:
+                              BorderRadius.circular(NimexxTokens.radiusLg),
+                          border: Border.all(color: NimexxColors.borderSubtle),
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
-                                color: primaryOrange.withOpacity(0.15),
+                                color: NimexxColors.accentSoft,
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: const Icon(Icons.format_quote_rounded, color: primaryOrange, size: 16),
+                              child: const Icon(
+                                Icons.format_quote_rounded,
+                                color: NimexxColors.accentBright,
+                                size: 16,
+                              ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     'BIO',
-                                    style: TextStyle(color: Colors.grey[500], fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.8),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    bio.isNotEmpty ? bio : 'Belum ada bio. Tulis bio kamu di edit profil!',
-                                    style: TextStyle(
-                                      color: bio.isNotEmpty ? Colors.white70 : Colors.grey[600],
-                                      fontSize: 13,
-                                      fontStyle: bio.isNotEmpty ? FontStyle.normal : FontStyle.italic,
-                                      height: 1.4,
+                                    style: NimexxTypography.caption(
+                                      color: NimexxColors.textMuted,
+                                    ).copyWith(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.8,
                                     ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    bio.isNotEmpty
+                                        ? bio
+                                        : 'Belum ada bio. Ketuk ikon edit untuk menulis bio.',
+                                    style: NimexxTypography.body(
+                                      color: bio.isNotEmpty
+                                          ? NimexxColors.textPrimary
+                                          : NimexxColors.textMuted,
+                                    ).copyWith(fontSize: 13.5),
                                   ),
                                 ],
                               ),
@@ -460,199 +551,188 @@ class _ProfilePageState extends State<ProfilePage> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 14),
-
-                      // Interaktif Rank & EXP Progress Card
-                      GestureDetector(
-                        onTap: () {
-                          RankOverviewBottomSheet.show(
-                            context,
-                            uid: _currentUser.uid,
-                            currentLevel: userLevel,
-                            currentExp: userExp,
-                            currentActiveBadge: activeBadge,
-                            unlockedBadges: unlockedBadges,
-                            onBadgeChanged: () => setState(() {}),
-                          );
-                        },
+                      const SizedBox(height: 12),
+                      // Rank & EXP Progress Card
+                      NimexxAnimatedPress(
+                        onTap: () => RankOverviewBottomSheet.show(
+                          context,
+                          uid: _currentUser.uid,
+                          currentLevel: userLevel,
+                          currentExp: userExp,
+                          currentActiveBadge: activeBadge,
+                          unlockedBadges: unlockedBadges,
+                          onBadgeChanged: () => setState(() {}),
+                        ),
                         child: Container(
                           width: double.infinity,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               colors: [
-                                surfaceCard,
-                                rankInfo.primaryColor.withOpacity(0.12),
+                                NimexxColors.surface,
+                                rankInfo.primaryColor.withValues(alpha: 0.14),
                               ],
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                             ),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: rankInfo.primaryColor.withOpacity(0.35)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: rankInfo.primaryColor.withOpacity(0.12),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
+                            borderRadius:
+                                BorderRadius.circular(NimexxTokens.radiusLg),
+                            border: Border.all(
+                              color: rankInfo.primaryColor.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  Container(
-                                    width: 42,
-                                    height: 42,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(10),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: rankInfo.primaryColor.withOpacity(0.35),
-                                          blurRadius: 10,
-                                          spreadRadius: 1,
-                                        ),
-                                      ],
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: SizedBox(
+                                      width: 42,
+                                      height: 42,
                                       child: Image.asset(
                                         rankInfo.assetImage,
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, __, ___) => Container(
-                                          decoration: BoxDecoration(
-                                            color: rankInfo.primaryColor.withOpacity(0.2),
-                                            shape: BoxShape.circle,
-                                            border: Border.all(color: rankInfo.primaryColor, width: 1.5),
+                                          color: rankInfo.primaryColor
+                                              .withValues(alpha: 0.2),
+                                          child: Icon(
+                                            rankInfo.icon,
+                                            color: rankInfo.primaryColor,
                                           ),
-                                          child: Icon(rankInfo.icon, color: rankInfo.primaryColor, size: 20),
                                         ),
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
+                                  const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Row(
-                                          children: [
-                                            Text(
-                                              rankInfo.badgeName,
-                                              style: GoogleFonts.outfit(
-                                                color: Colors.white,
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              '• Level $userLevel',
-                                              style: TextStyle(
-                                                color: rankInfo.primaryColor,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
+                                        Text(
+                                          '${rankInfo.badgeName} • Level $userLevel',
+                                          style: NimexxTypography.subtitle(),
                                         ),
                                         Text(
                                           rankInfo.title,
-                                          style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                                          style: NimexxTypography.caption(),
                                         ),
                                       ],
                                     ),
                                   ),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: rankInfo.primaryColor.withOpacity(0.18),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: rankInfo.primaryColor.withOpacity(0.4)),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          'Klaim Badge',
-                                          style: TextStyle(
-                                            color: rankInfo.primaryColor,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(Icons.arrow_forward_ios_rounded, size: 10, color: rankInfo.primaryColor),
-                                      ],
+                                    decoration: BoxDecoration(
+                                      color: rankInfo.primaryColor
+                                          .withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: rankInfo.primaryColor
+                                            .withValues(alpha: 0.4),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Badge',
+                                      style: NimexxTypography.caption(
+                                        color: rankInfo.primaryColor,
+                                      ).copyWith(fontWeight: FontWeight.w700),
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     'Progres EXP Level $userLevel',
-                                    style: TextStyle(color: Colors.grey[400], fontSize: 10),
+                                    style: NimexxTypography.caption(),
                                   ),
                                   Text(
                                     '$userExp / $expNeeded EXP (${(expProgress * 100).toInt()}%)',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.bold),
+                                    style: NimexxTypography.numeric(
+                                      fontSize: 11.5,
+                                      color: NimexxColors.textSecondary,
+                                    ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 5),
+                              const SizedBox(height: 6),
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(6),
                                 child: LinearProgressIndicator(
                                   value: expProgress,
                                   minHeight: 6,
-                                  backgroundColor: Colors.white10,
-                                  valueColor: AlwaysStoppedAnimation<Color>(rankInfo.primaryColor),
+                                  backgroundColor: NimexxColors.surfaceElevated,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    rankInfo.primaryColor,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 18),
-
-                      // Modern 4-Capsule Stat Cards
+                      const SizedBox(height: 14),
+                      // 4 Stat Summary Card
                       StreamBuilder<QuerySnapshot>(
-                        stream: _historyService.getUserWatchHistoryStream(_currentUser.uid),
+                        stream:
+                            _historyService.getUserWatchHistoryStream(_currentUser.uid),
                         builder: (context, histSnap) {
                           final histCount = histSnap.data?.docs.length ?? 0;
                           return StreamBuilder<QuerySnapshot>(
-                            stream: FavoriteService.getUserFavoritesStream(_currentUser.uid),
+                            stream: FavoriteService.getUserFavoritesStream(
+                              _currentUser.uid,
+                            ),
                             builder: (context, favSnap) {
                               final favCount = favSnap.data?.docs.length ?? 0;
                               return Container(
-                                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                  horizontal: 8,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: surfaceCard,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: Colors.white.withOpacity(0.05)),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.25),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
+                                  color: NimexxColors.surface,
+                                  borderRadius: BorderRadius.circular(
+                                    NimexxTokens.radiusLg,
+                                  ),
+                                  border: Border.all(
+                                    color: NimexxColors.borderSubtle,
+                                  ),
                                 ),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
                                   children: [
-                                    _buildStatItem('Tontonan', histCount.toString(), Icons.play_circle_fill_rounded),
+                                    _buildStatItem(
+                                      'Tontonan',
+                                      '$histCount',
+                                      Icons.play_circle_fill_rounded,
+                                    ),
                                     _buildStatDivider(),
-                                    _buildStatItem('Favorit', favCount.toString(), Icons.bookmark_rounded),
+                                    _buildStatItem(
+                                      'Favorit',
+                                      '$favCount',
+                                      Icons.bookmark_rounded,
+                                    ),
                                     _buildStatDivider(),
-                                    _buildStatItem('Komentar', _userComments.length.toString(), Icons.chat_bubble_rounded),
+                                    _buildStatItem(
+                                      'Komentar',
+                                      '${_userComments.length}',
+                                      Icons.chat_bubble_rounded,
+                                    ),
                                     _buildStatDivider(),
-                                    _buildStatItem('Usia Akun', accountAge, Icons.schedule_rounded),
+                                    _buildStatItem(
+                                      'Akun',
+                                      accountAge,
+                                      Icons.schedule_rounded,
+                                    ),
                                   ],
                                 ),
                               );
@@ -660,40 +740,59 @@ class _ProfilePageState extends State<ProfilePage> {
                           );
                         },
                       ),
-                      const SizedBox(height: 22),
-
-                      // Segmented Modern Tab Bar with Counters
+                      const SizedBox(height: 18),
+                      // Segmented Activity Tabs
                       Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: surfaceCard,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white.withOpacity(0.05)),
+                          color: NimexxColors.surface,
+                          borderRadius:
+                              BorderRadius.circular(NimexxTokens.radiusMd),
+                          border: Border.all(color: NimexxColors.borderSubtle),
                         ),
                         child: Row(
                           children: [
                             _buildTabButton(0, 'Tontonan', Icons.play_arrow_rounded),
                             _buildTabButton(1, 'Favorit', Icons.favorite_rounded),
-                            _buildTabButton(2, 'Komentar (${_userComments.length})', Icons.chat_bubble_outline_rounded),
+                            _buildTabButton(
+                              2,
+                              'Komentar (${_userComments.length})',
+                              Icons.chat_bubble_outline_rounded,
+                            ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
                     ],
                   ),
                 ),
               ),
-
-              // Tab Content Area
               _buildSelectedTabContent(_currentUser.uid),
-
-              const SliverToBoxAdapter(
-                child: SizedBox(height: 40),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: widget.embedded
+                      ? NimexxTokens.bottomBarClearance
+                      : 36,
+                ),
               ),
             ],
           ),
         );
-        },
+      },
+    );
+
+    if (widget.embedded) {
+      return DecoratedBox(
+        decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+        child: bodyContent,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+        child: bodyContent,
       ),
     );
   }
@@ -705,29 +804,19 @@ class _ProfilePageState extends State<ProfilePage> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: primaryOrange),
+            Icon(icon, size: 14, color: NimexxColors.accentBright),
             const SizedBox(width: 4),
-            Text(
-              value,
-              style: GoogleFonts.outfit(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-            ),
+            Text(value, style: NimexxTypography.numeric(fontSize: 15)),
           ],
         ),
         const SizedBox(height: 3),
-        Text(
-          label,
-          style: TextStyle(color: Colors.grey[500], fontSize: 11),
-        ),
+        Text(label, style: NimexxTypography.caption(color: NimexxColors.textMuted)),
       ],
     );
   }
 
   Widget _buildStatDivider() {
-    return Container(
-      height: 26,
-      width: 1,
-      color: Colors.white.withOpacity(0.08),
-    );
+    return Container(height: 24, width: 1, color: NimexxColors.borderSubtle);
   }
 
   Widget _buildTabButton(int index, String label, IconData icon) {
@@ -736,39 +825,30 @@ class _ProfilePageState extends State<ProfilePage> {
       child: GestureDetector(
         onTap: () {
           setState(() => _selectedTab = index);
-          if (index == 2) {
-            _loadComments();
-          }
+          if (index == 2) _loadComments();
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: NimexxTokens.animFast,
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected ? primaryOrange : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: primaryOrange.withOpacity(0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    )
-                  ]
-                : [],
+            color: isSelected ? NimexxColors.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 15, color: isSelected ? Colors.white : Colors.grey[400]),
+              Icon(
+                icon,
+                size: 15,
+                color: isSelected ? Colors.white : NimexxColors.textSecondary,
+              ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                    color: isSelected ? Colors.white : Colors.grey[400],
-                  ),
+                  style: NimexxTypography.caption(
+                    color: isSelected ? Colors.white : NimexxColors.textSecondary,
+                  ).copyWith(fontWeight: FontWeight.w600),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -793,24 +873,24 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  // 1. Tontonan Tab
   Widget _buildWatchHistorySliver(String uid) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _historyService.getUserWatchHistoryStream(uid),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: Center(child: CircularProgressIndicator(color: primaryOrange)),
-            ),
+          return SliverToBoxAdapter(
+            child: NimexxStateViews.listSkeleton(count: 4),
           );
         }
 
         final docs = List.of(snapshot.data?.docs ?? []);
         docs.sort((a, b) {
-          final aTime = _parseDateTime(a.data()['watchedAt'] ?? a.data()['timestamp'] ?? a.data()['createdAt']);
-          final bTime = _parseDateTime(b.data()['watchedAt'] ?? b.data()['timestamp'] ?? b.data()['createdAt']);
+          final aTime = _parseDateTime(
+            a.data()['watchedAt'] ?? a.data()['timestamp'] ?? a.data()['createdAt'],
+          );
+          final bTime = _parseDateTime(
+            b.data()['watchedAt'] ?? b.data()['timestamp'] ?? b.data()['createdAt'],
+          );
           if (aTime == null && bTime == null) return 0;
           if (aTime == null) return 1;
           if (bTime == null) return -1;
@@ -818,71 +898,62 @@ class _ProfilePageState extends State<ProfilePage> {
         });
 
         if (docs.isEmpty) {
-          return _buildEmptyState(Icons.play_circle_outline_rounded, "Belum ada riwayat tontonan");
+          return _buildEmptySliver(
+            Icons.play_circle_outline_rounded,
+            'Belum ada riwayat tontonan.',
+          );
         }
 
         return SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final item = docs[index].data();
-                final episodeTitle = item['title'] ?? 'Episode';
-                final animeTitle = item['animeTitle'] ?? 'Anime';
-                final thumb = item['thumb'] ?? '';
-                final episodeId = item['episodeId'] ?? '';
-                final animeEndpoint = item['animeEndpoint'] ?? '';
-                final watchedAt = _parseDateTime(item['watchedAt'] ?? item['timestamp'] ?? item['createdAt']);
-                final timeStr = watchedAt != null ? timeago.format(watchedAt, locale: 'id') : '';
+                final episodeTitle = (item['title'] ?? 'Episode').toString();
+                final animeTitle = (item['animeTitle'] ?? 'Anime').toString();
+                final thumb = (item['thumb'] ?? '').toString();
+                final episodeId = (item['episodeId'] ?? '').toString();
+                final animeEndpoint = (item['animeEndpoint'] ?? '').toString();
+                final watchedAt = _parseDateTime(
+                  item['watchedAt'] ?? item['timestamp'] ?? item['createdAt'],
+                );
+                final timeStr = watchedAt != null
+                    ? timeago.format(watchedAt, locale: 'id')
+                    : '';
 
                 return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
+                  margin: const EdgeInsets.only(bottom: 10),
                   decoration: BoxDecoration(
-                    color: surfaceCard,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.white.withOpacity(0.05)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+                    color: NimexxColors.surface,
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                    border: Border.all(color: NimexxColors.borderSubtle),
                   ),
                   child: ListTile(
                     contentPadding: const EdgeInsets.all(10),
                     leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Container(
-                            width: 78,
-                            height: 54,
-                            color: elevatedCard,
-                            child: thumb.isNotEmpty
-                                ? CachedNetworkImage(
-                                    imageUrl: thumb,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) => const Icon(Icons.movie_creation_outlined, color: Colors.grey),
-                                  )
-                                : const Icon(Icons.movie_creation_outlined, color: Colors.grey),
-                          ),
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.6),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(Icons.play_arrow_rounded, color: primaryOrange, size: 16),
-                          ),
-                        ],
+                      borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                      child: SizedBox(
+                        width: 76,
+                        height: 54,
+                        child: thumb.isNotEmpty
+                            ? CachedNetworkImage(
+                                imageUrl: thumb,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) => const ColoredBox(
+                                  color: NimexxColors.surfaceElevated,
+                                  child: Icon(Icons.movie_outlined),
+                                ),
+                              )
+                            : const ColoredBox(
+                                color: NimexxColors.surfaceElevated,
+                                child: Icon(Icons.movie_outlined),
+                              ),
                       ),
                     ),
                     title: Text(
                       animeTitle,
-                      style: GoogleFonts.outfit(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+                      style: NimexxTypography.subtitle().copyWith(fontSize: 14),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -892,20 +963,27 @@ class _ProfilePageState extends State<ProfilePage> {
                         const SizedBox(height: 2),
                         Text(
                           episodeTitle,
-                          style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                          style: NimexxTypography.caption(
+                            color: NimexxColors.textSecondary,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         if (timeStr.isNotEmpty) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Text(
                             timeStr,
-                            style: TextStyle(color: primaryOrange.withOpacity(0.85), fontSize: 11),
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.accentBright,
+                            ).copyWith(fontSize: 11),
                           ),
                         ],
                       ],
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey, size: 20),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: NimexxColors.textMuted,
+                    ),
                     onTap: () {
                       if (episodeId.isNotEmpty) {
                         Navigator.push(
@@ -916,7 +994,9 @@ class _ProfilePageState extends State<ProfilePage> {
                               episodeTitle: episodeTitle,
                               animeTitle: animeTitle,
                               thumbUrl: thumb,
-                              animeEndpoint: animeEndpoint.isNotEmpty ? animeEndpoint : null,
+                              animeEndpoint: animeEndpoint.isNotEmpty
+                                  ? animeEndpoint
+                                  : null,
                             ),
                           ),
                         );
@@ -933,24 +1013,26 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // 2. Favorit Tab
   Widget _buildFavoritesSliver(String uid) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FavoriteService.getUserFavoritesStream(uid),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.all(32.0),
-              child: Center(child: CircularProgressIndicator(color: primaryOrange)),
+          return SliverToBoxAdapter(
+            child: NimexxStateViews.posterGridSkeleton(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
           );
         }
 
         final docs = List.of(snapshot.data?.docs ?? []);
         docs.sort((a, b) {
-          final aTime = _parseDateTime(a.data()['savedAt'] ?? a.data()['timestamp'] ?? a.data()['createdAt']);
-          final bTime = _parseDateTime(b.data()['savedAt'] ?? b.data()['timestamp'] ?? b.data()['createdAt']);
+          final aTime = _parseDateTime(
+            a.data()['savedAt'] ?? a.data()['timestamp'] ?? a.data()['createdAt'],
+          );
+          final bTime = _parseDateTime(
+            b.data()['savedAt'] ?? b.data()['timestamp'] ?? b.data()['createdAt'],
+          );
           if (aTime == null && bTime == null) return 0;
           if (aTime == null) return 1;
           if (bTime == null) return -1;
@@ -958,87 +1040,44 @@ class _ProfilePageState extends State<ProfilePage> {
         });
 
         if (docs.isEmpty) {
-          return _buildEmptyState(Icons.bookmark_border_rounded, "Belum ada anime favorit yang disimpan");
+          return _buildEmptySliver(
+            Icons.bookmark_border_rounded,
+            'Belum ada anime favorit yang disimpan.',
+          );
         }
 
         return SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20.0),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverGrid(
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              childAspectRatio: 0.7,
-              crossAxisSpacing: 14,
+              childAspectRatio: 0.58,
+              crossAxisSpacing: 12,
               mainAxisSpacing: 14,
             ),
             delegate: SliverChildBuilderDelegate(
               (context, index) {
                 final fav = docs[index].data();
-                final title = fav['title'] ?? 'Anime';
-                final endpoint = fav['endpoint'] ?? '';
-                final thumb = fav['thumb'] ?? '';
+                final title = (fav['title'] ?? 'Anime').toString();
+                final endpoint = (fav['endpoint'] ?? '').toString();
+                final thumb = (fav['thumb'] ?? '').toString();
 
-                return GestureDetector(
+                return NimexxPosterCard(
+                  title: title,
+                  imageUrl: thumb,
                   onTap: () {
                     if (endpoint.isNotEmpty) {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => AnimeDetailPage(endpoint: endpoint, title: title),
+                          builder: (_) => AnimeDetailPage(
+                            endpoint: endpoint,
+                            title: title,
+                          ),
                         ),
                       );
                     }
                   },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: surfaceCard,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white.withOpacity(0.06)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.2),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        thumb.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: thumb,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => Container(color: elevatedCard),
-                              )
-                            : Container(color: elevatedCard),
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 10,
-                          left: 10,
-                          right: 10,
-                          child: Text(
-                            title,
-                            style: GoogleFonts.outfit(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 );
               },
               childCount: docs.length,
@@ -1049,142 +1088,119 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // 3. Komentar Tab (DILENGKAPI GAMBAR ANIME & EPISODE DETAIL)
   Widget _buildCommentsSliver() {
     if (_isLoadingComments) {
-      return const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.all(32.0),
-          child: Center(child: CircularProgressIndicator(color: primaryOrange)),
-        ),
+      return SliverToBoxAdapter(
+        child: NimexxStateViews.listSkeleton(count: 4),
       );
     }
 
     if (_userComments.isEmpty) {
-      return _buildEmptyState(Icons.chat_bubble_outline_rounded, "Belum ada riwayat komentar di anime");
+      return _buildEmptySliver(
+        Icons.chat_bubble_outline_rounded,
+        'Belum ada riwayat komentar.',
+      );
     }
 
     return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 20.0),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final comment = _userComments[index];
-            final content = comment['content'] ?? '';
-            final animeTitle = comment['animeTitle'] ?? 'Anime';
-            final episodeTitle = comment['episodeTitle'] ?? 'Episode';
-            final episodeId = comment['episodeId'] ?? '';
-            final thumbUrl = comment['thumbUrl'] ?? '';
-            final rawTimestamp = comment['timestamp'];
-            DateTime? commentDate;
-            if (rawTimestamp is Timestamp) {
-              commentDate = rawTimestamp.toDate();
-            } else if (rawTimestamp is int) {
-              commentDate = DateTime.fromMillisecondsSinceEpoch(rawTimestamp);
-            } else if (rawTimestamp is DateTime) {
-              commentDate = rawTimestamp;
-            } else if (rawTimestamp is String) {
-              commentDate = DateTime.tryParse(rawTimestamp);
-            }
-            final timeStr = commentDate != null ? timeago.format(commentDate, locale: 'id') : '';
+            final content = (comment['content'] ?? '').toString();
+            final animeTitle = (comment['animeTitle'] ?? 'Anime').toString();
+            final episodeTitle =
+                (comment['episodeTitle'] ?? 'Episode').toString();
+            final episodeId = (comment['episodeId'] ?? '').toString();
+            final thumbUrl = (comment['thumbUrl'] ?? '').toString();
+            final commentDate = _parseDateTime(comment['timestamp']);
+            final timeStr = commentDate != null
+                ? timeago.format(commentDate, locale: 'id')
+                : '';
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 14),
+              margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: surfaceCard,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withOpacity(0.06)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.2),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                color: NimexxColors.surface,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: Border.all(color: NimexxColors.borderSubtle),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // GAMBAR POSTER / THUMBNAIL ANIME
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      width: 66,
-                      height: 88,
-                      color: elevatedCard,
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                    child: SizedBox(
+                      width: 62,
+                      height: 84,
                       child: thumbUrl.isNotEmpty
                           ? CachedNetworkImage(
                               imageUrl: thumbUrl,
                               fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                color: elevatedCard,
-                                child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
+                              errorWidget: (_, __, ___) => const ColoredBox(
+                                color: NimexxColors.surfaceElevated,
+                                child: Icon(
+                                  Icons.movie_outlined,
+                                  color: NimexxColors.accentBright,
+                                ),
                               ),
                             )
-                          : Container(
-                              color: elevatedCard,
-                              child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
+                          : const ColoredBox(
+                              color: NimexxColors.surfaceElevated,
+                              child: Icon(
+                                Icons.movie_outlined,
+                                color: NimexxColors.accentBright,
+                              ),
                             ),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  // KONTEN KOMENTAR & METADATA
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Expanded(
                               child: Text(
                                 animeTitle,
-                                style: GoogleFonts.outfit(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                                style: NimexxTypography.subtitle()
+                                    .copyWith(fontSize: 14),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (timeStr.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              Text(
-                                timeStr,
-                                style: TextStyle(color: Colors.grey[500], fontSize: 11),
-                              ),
-                            ],
+                            if (timeStr.isNotEmpty)
+                              Text(timeStr, style: NimexxTypography.caption()),
                           ],
                         ),
                         const SizedBox(height: 4),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: primaryOrange.withOpacity(0.12),
+                            color: NimexxColors.accentSoft,
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: primaryOrange.withOpacity(0.25)),
                           ),
                           child: Text(
                             episodeTitle,
-                            style: const TextStyle(
-                              color: primaryOrange,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.accentBright,
+                            ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w700),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         Text(
                           content,
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.9),
-                            fontSize: 13,
-                            height: 1.35,
-                          ),
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textPrimary,
+                          ).copyWith(fontSize: 13),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1192,29 +1208,29 @@ class _ProfilePageState extends State<ProfilePage> {
                           const SizedBox(height: 8),
                           Align(
                             alignment: Alignment.centerRight,
-                            child: GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => EpisodePage(
-                                      endpoint: episodeId,
-                                      episodeTitle: episodeTitle,
-                                      animeTitle: animeTitle,
-                                      thumbUrl: thumbUrl,
-                                    ),
+                            child: TextButton(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => EpisodePage(
+                                    endpoint: episodeId,
+                                    episodeTitle: episodeTitle,
+                                    animeTitle: animeTitle,
+                                    thumbUrl: thumbUrl,
                                   ),
-                                );
-                              },
+                                ),
+                              ),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 34),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 8),
+                              ),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    'Buka Episode',
-                                    style: TextStyle(color: primaryOrange, fontSize: 11, fontWeight: FontWeight.bold),
-                                  ),
+                                  Text('Buka Episode'),
                                   SizedBox(width: 4),
-                                  Icon(Icons.arrow_forward_rounded, color: primaryOrange, size: 13),
+                                  Icon(Icons.arrow_forward_rounded, size: 14),
                                 ],
                               ),
                             ),
@@ -1233,23 +1249,14 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildEmptyState(IconData icon, String message) {
+  Widget _buildEmptySliver(IconData icon, String message) {
     return SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40.0, horizontal: 20.0),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 48, color: Colors.grey[700]),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                style: TextStyle(color: Colors.grey[500], fontSize: 13),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+        child: NimexxStateViews.emptyView(
+          icon: icon,
+          title: 'Belum Ada Aktivitas',
+          subtitle: message,
         ),
       ),
     );
@@ -1258,36 +1265,36 @@ class _ProfilePageState extends State<ProfilePage> {
   void _showLogoutDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: elevatedCard,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text('Logout', style: GoogleFonts.outfit(color: Colors.white, fontWeight: FontWeight.bold)),
-          content: const Text('Apakah Anda yakin ingin keluar dari akun?', style: TextStyle(color: Colors.grey)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Batal', style: TextStyle(color: Colors.grey)),
+      builder: (_) => AlertDialog(
+        backgroundColor: NimexxColors.surface,
+        title: Text('Keluar Akun', style: NimexxTypography.title()),
+        content: Text(
+          'Apakah Anda yakin ingin keluar dari akun Nimexx?',
+          style: NimexxTypography.body(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final nav = Navigator.of(context, rootNavigator: true);
+              nav.pop();
+              try {
+                await AuthService().signOut();
+              } finally {
+                nav.pushNamedAndRemoveUntil('/', (route) => false);
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NimexxColors.accent,
+              minimumSize: const Size(88, 42),
             ),
-            ElevatedButton(
-              onPressed: () async {
-                final nav = Navigator.of(context, rootNavigator: true);
-                nav.pop();
-                try {
-                  await AuthService().signOut();
-                } finally {
-                  nav.pushNamedAndRemoveUntil('/', (route) => false);
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: const Text('Keluar', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        );
-      },
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1300,4 +1307,3 @@ class _ProfilePageState extends State<ProfilePage> {
     return null;
   }
 }
-
