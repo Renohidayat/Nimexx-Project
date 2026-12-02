@@ -3,7 +3,7 @@
 ## 1. Visual Theme & Atmosphere
 - **Vibe:** Obsidian Cinema. A modern dark-first anime streaming interface inspired by Netflix and contemporary streaming platforms. Deep slate-obsidian surfaces replace stark pure black (`#000000`) to reduce eye strain, create clear elevation layers, and keep anime key visuals and posters as the focal point.
 - **Dials:** Variance 5 (balanced media rails + crisp detail hero), Motion 5 (purposeful 180-340ms transitions), Density 5 (comfortable mobile browse & touch spacing).
-- **Signature Element:** Layered obsidian surfaces (`#0B0D13` -> `#131620` -> `#1B202E`) paired with hairline frosted borders and a single **Cinema Crimson** (`#D93829` / `#E54B3C`) interactive accent matching the `nimexx_splash.mp4` monogram identity.
+- **Signature Element:** Layered obsidian surfaces (`#0B0D13` -> `#131620` -> `#1B202E`) paired with hairline frosted borders, **Cinema Crimson** (`#D93829` / `#E54B3C`) vertical `4dp` section-title left bars with uppercase condensed `Oswald` headings (`| ON-GOING ANIME`, `| ANIME LIST`, `| DAFTAR EPISODE`), and interactive accents matching the `nimexx_splash.mp4` monogram identity.
 
 ## 2. Color Palette & Roles (WCAG AA Verified)
 - **Obsidian Canvas** (`#0B0D13`) — Primary scaffold background across all pages (no `#000000` canvas).

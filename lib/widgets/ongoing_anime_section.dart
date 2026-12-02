@@ -37,7 +37,7 @@ class _OngoingAnimeSectionState extends State<OngoingAnimeSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           NimexxSectionHeader(
-            title: 'Anime Ongoing',
+            title: 'On-Going Anime',
             actionLabel: 'Lihat Semua',
             onActionTap: () {
               Navigator.push(

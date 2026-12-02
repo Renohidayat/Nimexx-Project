@@ -7,6 +7,7 @@ import '../service/anime_service.dart';
 import '../service/history_service.dart';
 import '../service/favorite_service.dart';
 import '../widgets/web_app_bar.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../service/remote_config_service.dart';
 import 'episode_page.dart';
 import '../widgets/anime_detail_loading_screens.dart';
@@ -463,12 +464,10 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Text(
-                                      "Daftar Episode",
-                                      style: TextStyle(
-                                        color: NimexxColors.textPrimary,
+                                    const Expanded(
+                                      child: NimexxSectionHeader(
+                                        title: 'Daftar Episode',
                                         fontSize: 20,
-                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                     TextButton.icon(
@@ -621,13 +620,9 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Mirip Anime Ini',
-              style: TextStyle(
-                color: NimexxColors.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
+            const NimexxSectionHeader(
+              title: 'Mirip Anime Ini',
+              fontSize: 20,
             ),
             const SizedBox(height: 12),
             SizedBox(

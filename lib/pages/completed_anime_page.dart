@@ -245,7 +245,10 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Anime Tamat', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(
+                title: 'Anime Tamat',
+                fontSize: 18,
+              ),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.search_rounded),

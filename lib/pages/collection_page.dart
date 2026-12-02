@@ -54,7 +54,11 @@ class _CollectionPageState extends State<CollectionPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Koleksi Saya', style: NimexxTypography.headline()),
+                      const NimexxSectionHeader(
+                        title: 'Koleksi Saya',
+                        fontSize: 21,
+                      ),
+                      const SizedBox(height: 2),
                       Text(
                         'Anime tersimpan dan episode terakhir',
                         style: NimexxTypography.caption(),

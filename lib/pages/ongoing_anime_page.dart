@@ -164,7 +164,7 @@ class _OngoingAnimePageState extends State<OngoingAnimePage> {
                 ),
                 sliver: SliverToBoxAdapter(
                   child: NimexxSectionHeader(
-                    title: 'Anime Ongoing',
+                    title: 'On-Going Anime',
                     badgeText: '${list.length} Judul',
                   ),
                 ),
@@ -238,7 +238,10 @@ class _OngoingAnimePageState extends State<OngoingAnimePage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Anime Ongoing', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(
+                title: 'On-Going Anime',
+                fontSize: 18,
+              ),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.search_rounded),

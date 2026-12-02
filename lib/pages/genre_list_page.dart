@@ -234,7 +234,7 @@ class _GenreListPageState extends State<GenreListPage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Genre Anime', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(title: 'Genre Anime', fontSize: 18),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.search_rounded),

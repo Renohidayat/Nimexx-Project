@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../service/chat_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/user_avatar_widget.dart';
 import 'friend_list_page.dart';
@@ -73,7 +74,10 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
                 onChanged: (val) =>
                     setState(() => _searchQuery = val.trim().toLowerCase()),
               )
-            : Text('Obrolan Teman', style: NimexxTypography.title()),
+            : const NimexxSectionHeader(
+                title: 'Obrolan Teman',
+                fontSize: 18,
+              ),
         actions: [
           IconButton(
             tooltip: _isSearching ? 'Tutup pencarian' : 'Cari obrolan',

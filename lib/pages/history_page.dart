@@ -502,7 +502,10 @@ class _HistoryPageState extends State<HistoryPage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Riwayat Tontonan', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(
+                title: 'Riwayat Tontonan',
+                fontSize: 18,
+              ),
             )
           : null,
       body: DecoratedBox(

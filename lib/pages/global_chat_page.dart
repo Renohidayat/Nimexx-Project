@@ -6,6 +6,7 @@ import '../service/chat_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/chat/chat_message_bubble.dart';
 import '../widgets/chat/chat_tag_sheet.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import 'public_profile_page.dart';
 import 'user_search_page.dart';
@@ -252,24 +253,11 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
         backgroundColor: NimexxColors.surface,
         elevation: 0,
         iconTheme: const IconThemeData(color: NimexxColors.textPrimary),
-        title: Row(
-          children: [
-            Text('Global Chat', style: NimexxTypography.title()),
-            const SizedBox(width: 8),
-            Container(
-              width: 7,
-              height: 7,
-              decoration: const BoxDecoration(
-                color: NimexxColors.success,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'Aktif',
-              style: NimexxTypography.caption(color: NimexxColors.textMuted),
-            ),
-          ],
+        title: const NimexxSectionHeader(
+          title: 'Global Chat',
+          badgeText: 'Aktif',
+          badgeColor: NimexxColors.success,
+          fontSize: 18,
         ),
         actions: [
           IconButton(

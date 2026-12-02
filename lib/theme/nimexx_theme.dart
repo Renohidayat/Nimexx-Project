@@ -134,6 +134,18 @@ abstract final class NimexxTypography {
         color: color,
       );
 
+  static TextStyle sectionTitle({
+    double fontSize = 19,
+    Color color = NimexxColors.textPrimary,
+  }) =>
+      GoogleFonts.oswald(
+        fontSize: fontSize,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.2,
+        height: 1.15,
+        color: color,
+      );
+
   static TextStyle subtitle({Color color = NimexxColors.textPrimary}) =>
       GoogleFonts.plusJakartaSans(
         fontSize: 15,

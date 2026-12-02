@@ -395,7 +395,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Jelajah Anime'), findsOneWidget);
+      expect(find.text('JELAJAH ANIME'), findsOneWidget);
       expect(find.byIcon(Icons.search_rounded), findsNothing);
     });
 
@@ -1227,7 +1227,20 @@ void main() {
       ),
     );
 
-    expect(find.text('Obrolan Global'), findsOneWidget);
+    expect(find.text('OBROLAN GLOBAL'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(NimexxSectionHeader),
+        matching: find.byWidgetPredicate((w) {
+          if (w is! Container) return false;
+          final dec = w.decoration;
+          return dec is BoxDecoration &&
+              dec.color == NimexxColors.accentBright &&
+              w.constraints?.minWidth == 4.0;
+        }),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('12 Online'), findsOneWidget);
     expect(find.text('Nobar · Kode NIME7K'), findsOneWidget);
     expect(find.text('Dandadan'), findsOneWidget);

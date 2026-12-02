@@ -781,17 +781,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.notes_rounded,
-                size: 18,
-                color: NimexxColors.accentBright,
-              ),
-              const SizedBox(width: 8),
-              Text('Sinopsis', style: NimexxTypography.subtitle()),
-            ],
-          ),
+          const NimexxSectionHeader(title: 'Sinopsis', fontSize: 16),
           const SizedBox(height: 10),
           AnimatedCrossFade(
             duration: NimexxTokens.animNormal,

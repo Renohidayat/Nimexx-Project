@@ -205,7 +205,8 @@ class NimexxIconButton extends StatelessWidget {
   }
 }
 
-/// Clean section header with optional muted count caption and trailing action.
+/// Brand-signature section header featuring Nimexx's vertical Cinema Crimson
+/// left bar paired with condensed uppercase Oswald typography.
 class NimexxSectionHeader extends StatelessWidget {
   final String title;
   final String? badgeText;
@@ -213,6 +214,7 @@ class NimexxSectionHeader extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onActionTap;
   final EdgeInsetsGeometry padding;
+  final double? fontSize;
 
   const NimexxSectionHeader({
     super.key,
@@ -222,33 +224,46 @@ class NimexxSectionHeader extends StatelessWidget {
     this.actionLabel,
     this.onActionTap,
     this.padding = EdgeInsets.zero,
+    this.fontSize,
   });
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final resolvedSize = fontSize ?? (screenWidth < 600 ? 19.0 : 23.0);
+
     return Padding(
       padding: padding,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          Container(
+            width: 4,
+            height: resolvedSize + 4,
+            decoration: BoxDecoration(
+              color: NimexxColors.accentBright,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Row(
               children: [
                 Flexible(
                   child: Text(
-                    title,
+                    title.toUpperCase(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: NimexxTypography.title(),
+                    style: NimexxTypography.sectionTitle(fontSize: resolvedSize),
                   ),
                 ),
                 if (badgeText != null && badgeText!.isNotEmpty) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Text(
                     badgeText!,
                     style: NimexxTypography.caption(
                       color: badgeColor ?? NimexxColors.textMuted,
-                    ).copyWith(fontSize: 12, fontWeight: FontWeight.w500),
+                    ).copyWith(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ],
               ],

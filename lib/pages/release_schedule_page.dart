@@ -295,7 +295,7 @@ class _ReleaseSchedulePageState extends State<ReleaseSchedulePage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Jadwal Rilis', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(title: 'Jadwal Rilis', fontSize: 18),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.search_rounded),

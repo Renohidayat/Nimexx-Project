@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../model/anime_detail.dart';
 import '../../pages/episode_page.dart';
 import '../../service/active_player_service.dart';
+import '../common/nimexx_components.dart';
 
 class ModernEpisodeList extends StatefulWidget {
   final Future<AnimeDetail>? animeDetail;
@@ -202,14 +203,13 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text(
-          'Daftar Episode',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
+        const Expanded(
+          child: NimexxSectionHeader(
+            title: 'Daftar Episode',
+            fontSize: 18,
           ),
         ),
+        const SizedBox(width: 8),
         GestureDetector(
           onTap: () {
             setState(() {

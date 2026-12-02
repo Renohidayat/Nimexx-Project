@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../service/watch_party_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import 'episode_page.dart';
 
@@ -97,7 +98,7 @@ class _WatchPartyPageState extends State<WatchPartyPage> {
         backgroundColor: NimexxColors.surface,
         elevation: 0,
         iconTheme: const IconThemeData(color: NimexxColors.textPrimary),
-        title: Text('Nonton Bareng', style: NimexxTypography.title()),
+        title: const NimexxSectionHeader(title: 'Nonton Bareng', fontSize: 18),
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: NimexxColors.borderSubtle),
@@ -261,11 +262,12 @@ class _WatchPartyPageState extends State<WatchPartyPage> {
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: Row(
               children: [
-                Text(
-                  'Room Aktif Saat Ini',
-                  style: NimexxTypography.subtitle().copyWith(fontSize: 14.5),
+                const Expanded(
+                  child: NimexxSectionHeader(
+                    title: 'Room Aktif Saat Ini',
+                    fontSize: 17,
+                  ),
                 ),
-                const Spacer(),
                 TextButton.icon(
                   onPressed: () => Navigator.pushNamed(context, '/ongoing'),
                   icon: const Icon(Icons.add_rounded, size: 17),

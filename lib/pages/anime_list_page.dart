@@ -245,7 +245,7 @@ class _AnimeListPageState extends State<AnimeListPage> {
                   10,
                 ),
                 child: NimexxSectionHeader(
-                  title: 'Daftar Anime A-Z',
+                  title: 'Anime List',
                   badgeText: _selectedLetter != null
                       ? 'Huruf $_selectedLetter'
                       : '${_filteredAnimeList.length} Judul',
@@ -374,7 +374,10 @@ class _AnimeListPageState extends State<AnimeListPage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Daftar Anime', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(
+                title: 'Anime List',
+                fontSize: 18,
+              ),
               actions: [
                 IconButton(
                   icon: const Icon(Icons.search_rounded),

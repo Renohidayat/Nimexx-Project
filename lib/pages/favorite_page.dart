@@ -524,7 +524,10 @@ class _FavoritePageState extends State<FavoritePage> {
       appBar: !kIsWeb
           ? AppBar(
               backgroundColor: NimexxColors.canvas,
-              title: Text('Anime Favorit', style: NimexxTypography.title()),
+              title: const NimexxSectionHeader(
+                title: 'Anime Favorit',
+                fontSize: 18,
+              ),
             )
           : null,
       body: DecoratedBox(

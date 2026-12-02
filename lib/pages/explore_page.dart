@@ -62,7 +62,11 @@ class _ExplorePageState extends State<ExplorePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Jelajah Anime', style: NimexxTypography.headline()),
+                      const NimexxSectionHeader(
+                        title: 'Jelajah Anime',
+                        fontSize: 21,
+                      ),
+                      const SizedBox(height: 2),
                       Text(
                         'Ongoing, Tamat, Jadwal, Genre & A-Z',
                         style: NimexxTypography.caption(),

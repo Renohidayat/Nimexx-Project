@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/messaging_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/user_avatar_widget.dart';
 import '../widgets/web_app_bar.dart';
@@ -113,7 +114,7 @@ class _NotificationPageState extends State<NotificationPage> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         iconTheme: const IconThemeData(color: NimexxColors.textPrimary),
-        title: Text('Notifikasi', style: NimexxTypography.title()),
+        title: const NimexxSectionHeader(title: 'Notifikasi', fontSize: 18),
         actions: [
           IconButton(
             tooltip: 'Tandai semua dibaca',
@@ -156,7 +157,7 @@ class _NotificationPageState extends State<NotificationPage> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Notifikasi', style: NimexxTypography.headline()),
+            const NimexxSectionHeader(title: 'Notifikasi', fontSize: 22),
             const SizedBox(height: 4),
             Text(
               'Pembaruan episode favorit, balasan komentar, dan pesan teman',

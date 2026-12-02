@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/leaderboard_user.dart';
 import '../service/leaderboard_service.dart';
 import '../service/rank_service.dart';
+import '../widgets/common/nimexx_components.dart';
 import '../widgets/rank_badge_widget.dart';
 import '../widgets/user_avatar_widget.dart';
 import 'public_profile_page.dart';
@@ -133,51 +134,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
                             ],
 
                             // 📌 Header Daftar Peringkat
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 4,
-                                      height: 18,
-                                      margin: const EdgeInsets.only(right: 8),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFD93829),
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                    Text(
-                                      'PERINGKAT PENGGUNA TERATAS',
-                                      style: GoogleFonts.oswald(
-                                        fontSize: 16.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                        letterSpacing: 1.0,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFD93829),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '${users.length} Member',
-                                        style: GoogleFonts.outfit(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                            NimexxSectionHeader(
+                              title: 'Peringkat Pengguna Teratas',
+                              badgeText: '${users.length} Member',
+                              fontSize: 17,
                             ),
 
                             const SizedBox(height: 14),
