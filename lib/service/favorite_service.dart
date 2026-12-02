@@ -170,6 +170,51 @@ class FavoriteService {
         .snapshots();
   }
 
+  static const List<String> watchlistStatuses = [
+    'watching',
+    'plan_to_watch',
+    'completed',
+    'on_hold',
+  ];
+
+  static String watchlistLabel(String status) {
+    switch (status) {
+      case 'watching':
+        return 'Sedang Ditonton';
+      case 'plan_to_watch':
+        return 'Rencana Tonton';
+      case 'completed':
+        return 'Tamat';
+      case 'on_hold':
+        return 'Ditunda';
+      default:
+        return 'Semua';
+    }
+  }
+
+  /// Updates structured watchlist folder status & episode progress on a favorite entry.
+  static Future<void> setWatchlistStatus({
+    required String endpoint,
+    required String status,
+    int? currentEp,
+    int? totalEp,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final payload = <String, dynamic>{
+      'watchStatus': status,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (currentEp != null) payload['currentEp'] = currentEp;
+    if (totalEp != null) payload['totalEp'] = totalEp;
+    await _firestore
+        .collection('users')
+        .doc(user.uid)
+        .collection('favorites')
+        .doc(safeDocId(endpoint))
+        .set(payload, SetOptions(merge: true));
+  }
+
   static DateTime? _parseDateTime(dynamic val) {
     if (val == null) return null;
     if (val is Timestamp) return val.toDate();

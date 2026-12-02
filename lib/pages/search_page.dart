@@ -11,13 +11,17 @@ import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import 'anime_detail_page.dart';
 import 'explore_page.dart';
-import 'genre_anime_page.dart';
 import 'user_search_page.dart';
 
 class SearchPage extends StatefulWidget {
   final bool embedded;
+  final String? initialQuery;
 
-  const SearchPage({super.key, this.embedded = false});
+  const SearchPage({
+    super.key,
+    this.embedded = false,
+    this.initialQuery,
+  });
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -32,6 +36,8 @@ class _SearchPageState extends State<SearchPage> {
   Future<List<SearchAnimeItem>>? _future;
   Future<List<GenreModel>>? _genresFuture;
   bool _isSearching = false;
+  final Set<String> _selectedGenreEndpoints = {};
+  String _statusFilter = 'all';
 
   bool get _isWeb => MediaQuery.of(context).size.width > 900;
   bool get _isTablet =>
@@ -53,6 +59,14 @@ class _SearchPageState extends State<SearchPage> {
     _inputCtrl.addListener(() {
       if (mounted) setState(() {});
     });
+
+    final seed = (widget.initialQuery ?? '').trim();
+    if (seed.isNotEmpty) {
+      _inputCtrl.text = seed;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _search(seed);
+      });
+    }
   }
 
   static String _normalize(String q) =>
@@ -273,6 +287,51 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
+  Future<void> _applyMultiTagFilter() async {
+    if (_selectedGenreEndpoints.isEmpty) {
+      _clearSearch();
+      return;
+    }
+    setState(() {
+      _isSearching = true;
+      _future = _runMultiTagQuery();
+    });
+  }
+
+  Future<List<SearchAnimeItem>> _runMultiTagQuery() async {
+    final endpoints = _selectedGenreEndpoints.take(3).toList();
+    final lists = await Future.wait(
+      endpoints.map((ep) => AnimeService().fetchAnimeByGenre(ep, page: 1)),
+    );
+    if (lists.isEmpty) return const [];
+
+    final firstItems = lists.first;
+    final intersection = <SearchAnimeItem>[];
+    for (final a in firstItems) {
+      final normLink = a.link.trim().toLowerCase();
+      final matchesAll = lists.every(
+        (list) => list.any((b) => b.link.trim().toLowerCase() == normLink),
+      );
+      if (matchesAll) {
+        intersection.add(
+          SearchAnimeItem(
+            title: a.title,
+            thumb: a.thumb,
+            endpoint: a.link,
+            status: const [],
+            genres: endpoints,
+            rating: '',
+          ),
+        );
+      }
+    }
+    if (_statusFilter == 'all') return intersection;
+    return intersection.where((item) {
+      final st = item.status.join(' ').toLowerCase();
+      return st.contains(_statusFilter);
+    }).toList();
+  }
+
   Widget _buildDiscoveryState() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -329,7 +388,47 @@ class _SearchPageState extends State<SearchPage> {
           ],
         ),
         const SizedBox(height: 28),
-        const NimexxSectionHeader(title: 'Telusuri Genre'),
+        Row(
+          children: [
+            const Expanded(
+              child: NimexxSectionHeader(title: 'Telusuri & Filter Multi-Tag'),
+            ),
+            if (_selectedGenreEndpoints.isNotEmpty)
+              ElevatedButton(
+                onPressed: _applyMultiTagFilter,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: NimexxColors.accentBright,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+                child: Text(
+                  'Cari (${_selectedGenreEndpoints.length})',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final st in const [
+                ('all', 'Semua Status'),
+                ('ongoing', 'Ongoing'),
+                ('tamat', 'Tamat'),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: NimexxFilterChip(
+                    label: st.$2,
+                    selected: _statusFilter == st.$1,
+                    onTap: () => setState(() => _statusFilter = st.$1),
+                  ),
+                ),
+            ],
+          ),
+        ),
         const SizedBox(height: 14),
         FutureBuilder<List<GenreModel>>(
           future: _genresFuture,
@@ -362,18 +461,20 @@ class _SearchPageState extends State<SearchPage> {
               spacing: 8,
               runSpacing: 8,
               children: snapshot.data!.map((genre) {
+                final isSelected =
+                    _selectedGenreEndpoints.contains(genre.endpoint);
                 return NimexxFilterChip(
                   label: genre.genre,
-                  selected: false,
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => GenreAnimePage(
-                        endpoint: genre.endpoint,
-                        title: genre.genre,
-                      ),
-                    ),
-                  ),
+                  selected: isSelected,
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedGenreEndpoints.remove(genre.endpoint);
+                      } else if (_selectedGenreEndpoints.length < 3) {
+                        _selectedGenreEndpoints.add(genre.endpoint);
+                      }
+                    });
+                  },
                 );
               }).toList(),
             );

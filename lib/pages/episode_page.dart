@@ -1,5 +1,6 @@
 // pages/episode_page.dart (Refactored Version)
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +9,9 @@ import '../model/anime_detail.dart';
 import '../service/active_player_service.dart';
 import '../service/anime_service.dart';
 import '../service/cast_relay_service.dart';
+import '../service/download_service.dart';
+import '../service/scene_bookmark_service.dart';
+import '../service/watch_party_service.dart';
 import '../widgets/web_app_bar.dart';
 import '../widgets/footer_widget.dart';
 import '../service/history_service.dart';
@@ -18,6 +22,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 // Import modular widgets
 import '../widgets/episode/cast_control_sheet.dart';
+import '../widgets/episode/danmaku_overlay.dart';
 import '../widgets/episode/modern_episode_header.dart';
 import '../widgets/episode/modern_video_player.dart';
 import '../widgets/episode/modern_quality_section.dart';
@@ -25,6 +30,7 @@ import '../widgets/episode/modern_episode_list.dart';
 import '../widgets/episode/modern_loading_screens.dart';
 import '../widgets/episode/modern_snackbar_helper.dart';
 import '../widgets/episode/modern_comment_section_wrapper.dart';
+import '../widgets/episode/watch_party_sheet.dart';
 
 class EpisodePage extends StatefulWidget {
   final String endpoint;
@@ -58,6 +64,7 @@ class _EpisodePageState extends State<EpisodePage>
   String? _resolvedAnimeEndpoint;
   String? _highlightCommentId;
   late final CommentService _commentService;
+  late final EpisodeDanmakuController _danmakuController;
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   final ScrollController _scrollController = ScrollController();
@@ -78,6 +85,7 @@ class _EpisodePageState extends State<EpisodePage>
 
   @override
   void dispose() {
+    _danmakuController.dispose();
     _scrollController.dispose();
     _animationController.dispose();
     super.dispose();
@@ -92,6 +100,12 @@ class _EpisodePageState extends State<EpisodePage>
             : null;
     _episodeDetail = _loadEpisodeFuture();
     _commentService = CommentService(NotificationService());
+    _danmakuController = EpisodeDanmakuController(widget.endpoint);
+    if (!kIsWeb) {
+      _danmakuController.startListening(() {
+        if (mounted) setState(() {});
+      });
+    }
     _highlightCommentId = widget.highlightCommentId;
 
     _animationController = AnimationController(
@@ -144,23 +158,62 @@ class _EpisodePageState extends State<EpisodePage>
   Future<EpisodeDetail> _fetchEpisodeDetailAsync({
     bool forceRefresh = false,
   }) async {
-    // Request without pinning ?reso= so all genuine resolutions (360p/480p/720p/1080p)
-    // and direct native streams load together in one round-trip.
-    final ep = await AnimeService().fetchEpisodeDetail(
-      widget.endpoint,
-      animeEndpoint: widget.animeEndpoint,
-      animeTitle: widget.animeTitle,
-      forceRefresh: forceRefresh,
-    );
-    if ((_resolvedAnimeEndpoint == null || _resolvedAnimeEndpoint!.isEmpty) &&
-        ep.seriesSlug.isNotEmpty) {
-      _resolvedAnimeEndpoint = ep.seriesSlug;
-      _animeDetail ??= _watchSafeAnimeDetail(
-        ep.seriesSlug,
+    final offlineUri = DownloadService.instance.getCompletedFileUri(widget.endpoint);
+    try {
+      // Request without pinning ?reso= so all genuine resolutions (360p/480p/720p/1080p)
+      // and direct native streams load together in one round-trip.
+      final ep = await AnimeService().fetchEpisodeDetail(
+        widget.endpoint,
+        animeEndpoint: widget.animeEndpoint,
+        animeTitle: widget.animeTitle,
         forceRefresh: forceRefresh,
       );
+      if ((_resolvedAnimeEndpoint == null || _resolvedAnimeEndpoint!.isEmpty) &&
+          ep.seriesSlug.isNotEmpty) {
+        _resolvedAnimeEndpoint = ep.seriesSlug;
+        _animeDetail ??= _watchSafeAnimeDetail(
+          ep.seriesSlug,
+          forceRefresh: forceRefresh,
+        );
+      }
+      if (offlineUri != null && _selectedStream == null) {
+        final localItem = DownloadService.instance.getItem(widget.endpoint);
+        _selectedStream = StreamLink(
+          driver: 'Offline • Tersimpan',
+          link: offlineUri,
+          index: 0,
+          quality: localItem?.quality ?? '480p',
+          type: 'mp4',
+          isDirect: true,
+        );
+      }
+      return ep;
+    } catch (e) {
+      if (offlineUri != null) {
+        final localItem = DownloadService.instance.getItem(widget.endpoint);
+        final q = localItem?.quality ?? '480p';
+        final localStream = StreamLink(
+          driver: 'Offline • Tersimpan',
+          link: offlineUri,
+          index: 0,
+          quality: q,
+          type: 'mp4',
+          isDirect: true,
+        );
+        _selectedStream = localStream;
+        return EpisodeDetail(
+          title: widget.episodeTitle,
+          baseUrl: 'offline',
+          id: widget.endpoint,
+          seriesSlug: widget.animeEndpoint ?? '',
+          seriesTitle: widget.animeTitle,
+          mirror360p: q == '360p' ? [localStream] : const [],
+          mirror480p: q == '480p' ? [localStream] : const [],
+          mirror720p: (q != '360p' && q != '480p') ? [localStream] : const [],
+        );
+      }
+      rethrow;
     }
-    return ep;
   }
 
   String _formatEpisodeError(Object? error) {
@@ -385,7 +438,35 @@ class _EpisodePageState extends State<EpisodePage>
             selectedStream: _selectedStream,
             selectionNonce: _selectionNonce,
             onMinimizeRequested: _minimizeAndPop,
+            hasNextEpisode: episode.nextEpisodeId != null,
+            onNextEpisodeRequested: episode.nextEpisodeId != null
+                ? () => _navigateToEpisode(episode, episode.nextEpisodeId!)
+                : null,
+            onPreloadNextEpisode: episode.nextEpisodeId != null
+                ? () {
+                    unawaited(
+                      AnimeService()
+                          .fetchEpisodeDetail(
+                            episode.nextEpisodeId!,
+                            animeEndpoint:
+                                _resolvedAnimeEndpoint ?? widget.animeEndpoint,
+                          )
+                          .then<void>((_) {}, onError: (_) {}),
+                    );
+                  }
+                : null,
+            onBookmarkAdded: () {
+              if (mounted) setState(() {});
+            },
+            danmakuLayerBuilder: (_, position) => DanmakuOverlayLayer(
+              items: _danmakuController.items,
+              currentPosition: position,
+            ),
             onActiveStreamChanged: (stream) {
+              ActivePlayerService.instance.onNextEpisodeCallback =
+                  episode.nextEpisodeId != null
+                      ? () => _navigateToEpisode(episode, episode.nextEpisodeId!)
+                      : null;
               if (mounted && _activeStream?.link != stream.link) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted) {
@@ -398,6 +479,9 @@ class _EpisodePageState extends State<EpisodePage>
 
         if (episode.prevEpisodeId != null || episode.nextEpisodeId != null)
           _buildPrevNextBar(episode),
+
+        if (!kIsWeb) _buildEpisodeQuickActionsBar(episode),
+        if (!kIsWeb) _buildBookmarksAndDanmakuRow(),
 
         // Content padding
         Padding(
@@ -629,28 +713,363 @@ class _EpisodePageState extends State<EpisodePage>
     );
   }
 
-  Widget _buildPrevNextBar(EpisodeDetail episode) {
+  void _navigateToEpisode(EpisodeDetail episode, String targetEpisodeId) {
     final activeSlug = _resolvedAnimeEndpoint ??
         (episode.seriesSlug.isNotEmpty ? episode.seriesSlug : null);
+    _isSwitchingEpisode = true;
+    ActivePlayerService.instance.cancelMinimizeOnDispose();
+    unawaited(ActivePlayerService.instance.stopAndDispose());
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EpisodePage(
+          endpoint: targetEpisodeId,
+          episodeTitle: targetEpisodeId,
+          animeTitle:
+              episode.seriesTitle.isNotEmpty ? episode.seriesTitle : widget.animeTitle,
+          thumbUrl: widget.thumbUrl,
+          animeEndpoint: activeSlug,
+        ),
+      ),
+    );
+  }
 
-    void goToEpisode(String targetEpisodeId) {
-      _isSwitchingEpisode = true;
-      ActivePlayerService.instance.cancelMinimizeOnDispose();
-      unawaited(ActivePlayerService.instance.stopAndDispose());
-      Navigator.pushReplacement(
+  Future<void> _openOfflineDownloadSheet(EpisodeDetail episode) async {
+    final candidates = episode.orderedPlayableStreams(
+      qualityOrder: const ['480p', '720p', '360p', '1080p'],
+    );
+    if (candidates.isEmpty) {
+      ModernSnackBarHelper.showSnackBar(
         context,
-        MaterialPageRoute(
-          builder: (_) => EpisodePage(
-            endpoint: targetEpisodeId,
-            episodeTitle: targetEpisodeId,
-            animeTitle:
-                episode.seriesTitle.isNotEmpty ? episode.seriesTitle : widget.animeTitle,
-            thumbUrl: widget.thumbUrl,
-            animeEndpoint: activeSlug,
+        'Belum ada link MP4 langsung yang bisa diunduh untuk episode ini.',
+        isError: true,
+      );
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Text(
+                  'Unduh Episode Offline',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              for (final s in candidates.take(5))
+                ListTile(
+                  leading: const Icon(Icons.download_rounded, color: primaryOrange),
+                  title: Text(
+                    '${s.quality.toUpperCase()} • ${s.driver}',
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    DownloadService.instance.startDownload(
+                      episodeId: widget.endpoint,
+                      episodeTitle: widget.episodeTitle,
+                      animeTitle: widget.animeTitle,
+                      animeEndpoint:
+                          _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+                      thumbUrl: widget.thumbUrl,
+                      quality: s.quality,
+                      sourceUrl: s.playableUrl,
+                    );
+                    ModernSnackBarHelper.showSnackBar(
+                      context,
+                      'Mengunduh ${s.quality.toUpperCase()} di latar belakang (cek Koleksi → Unduhan).',
+                    );
+                  },
+                ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _reportBrokenStream(EpisodeDetail episode) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      ModernSnackBarHelper.showSnackBar(
+        context,
+        'Login untuk melaporkan link bermasalah.',
+        isError: true,
       );
+      return;
     }
+    final noteCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: surfaceColor,
+        title: const Text('Lapor Stream / Link Rusak',
+            style: TextStyle(color: Colors.white, fontSize: 15)),
+        content: TextField(
+          controller: noteCtrl,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: 'Misal: Server 720p tidak berputar / error',
+            hintStyle: TextStyle(color: Colors.grey[500], fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal', style: TextStyle(color: Colors.white70)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: ctaCrimson),
+            child: const Text('Kirim Laporan'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      try {
+        await FirebaseFirestore.instance.collection('stream_reports').add({
+          'uid': user.uid,
+          'episodeId': widget.endpoint,
+          'animeEndpoint': _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+          'animeTitle': widget.animeTitle,
+          'activeDriver': _activeStream?.driver ?? '',
+          'quality': _activeStream?.quality ?? '',
+          'note': noteCtrl.text.trim(),
+          'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+        });
+        if (mounted) {
+          ModernSnackBarHelper.showSnackBar(
+            context,
+            'Laporan terkirim! Terima kasih bantuannya.',
+          );
+        }
+      } catch (_) {}
+    }
+  }
+
+  Widget _buildEpisodeQuickActionsBar(EpisodeDetail episode) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            ListenableBuilder(
+              listenable: DownloadService.instance,
+              builder: (_, __) {
+                final dl = DownloadService.instance.getItem(widget.endpoint);
+                final label = dl == null
+                    ? 'Unduh Offline'
+                    : (dl.isCompleted
+                        ? 'Tersimpan (${dl.quality.toUpperCase()})'
+                        : '${(dl.progress * 100).round()}%');
+                return OutlinedButton.icon(
+                  onPressed: () => _openOfflineDownloadSheet(episode),
+                  icon: Icon(
+                    dl?.isCompleted == true
+                        ? Icons.download_done_rounded
+                        : Icons.download_rounded,
+                    size: 16,
+                  ),
+                  label: Text(label, style: const TextStyle(fontSize: 11.5)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+            ListenableBuilder(
+              listenable: WatchPartyService.instance,
+              builder: (_, __) {
+                final inParty = WatchPartyService.instance.isInRoom;
+                return OutlinedButton.icon(
+                  onPressed: () => showWatchPartySheet(
+                    context,
+                    animeTitle: widget.animeTitle,
+                    animeEndpoint:
+                        _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+                    episodeId: widget.endpoint,
+                    episodeTitle: widget.episodeTitle,
+                  ),
+                  icon: Icon(
+                    Icons.groups_rounded,
+                    size: 16,
+                    color: inParty ? primaryOrange : Colors.white,
+                  ),
+                  label: Text(
+                    inParty
+                        ? 'Room ${WatchPartyService.instance.room!.roomId}'
+                        : 'Nonton Bareng',
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: inParty
+                          ? primaryOrange.withValues(alpha: 0.7)
+                          : Colors.white.withValues(alpha: 0.14),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: () => _reportBrokenStream(episode),
+              icon: const Icon(Icons.flag_outlined, size: 16, color: Colors.amber),
+              label: const Text('Lapor Rusak', style: TextStyle(fontSize: 11.5)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookmarksAndDanmakuRow() {
+    final bookmarks =
+        SceneBookmarkService.instance.getBookmarksForEpisode(widget.endpoint);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () async {
+                    final ctrl = TextEditingController();
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: surfaceColor,
+                        title: const Text('Kirim Danmaku Live',
+                            style: TextStyle(color: Colors.white, fontSize: 15)),
+                        content: TextField(
+                          controller: ctrl,
+                          maxLength: 80,
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                          decoration: const InputDecoration(
+                            hintText: 'Tulis reaksi singkat di detik ini...',
+                            hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Batal'),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: primaryOrange),
+                            child: const Text('Kirim'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      final sec = ActivePlayerService.instance.lastKnownPosition
+                          .inSeconds;
+                      final sent = await _danmakuController.postDanmaku(
+                        text: ctrl.text,
+                        timestampSec: sec,
+                      );
+                      if (!sent && mounted) {
+                        ModernSnackBarHelper.showSnackBar(
+                          context,
+                          'Login dulu untuk mengirim Danmaku.',
+                          isError: true,
+                        );
+                      }
+                    }
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: surfaceColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border:
+                          Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.bolt_rounded,
+                            color: Color(0xFFFFD166), size: 16),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Tulis Danmaku (${_danmakuController.items.length} aktif)',
+                          style: TextStyle(color: Colors.grey[300], fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (bookmarks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 30,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: bookmarks.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 6),
+                itemBuilder: (_, idx) {
+                  final b = bookmarks[idx];
+                  return ActionChip(
+                    avatar: const Icon(Icons.bookmark_rounded,
+                        size: 14, color: primaryOrange),
+                    label: Text(
+                      '${b.formattedTimestamp} • ${b.label}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                    backgroundColor: surfaceColor,
+                    side: BorderSide(color: primaryOrange.withValues(alpha: 0.4)),
+                    onPressed: () {
+                      ActivePlayerService.instance.controller
+                          ?.seekTo(Duration(milliseconds: b.positionMs));
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrevNextBar(EpisodeDetail episode) {
+    void goToEpisode(String targetEpisodeId) =>
+        _navigateToEpisode(episode, targetEpisodeId);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),

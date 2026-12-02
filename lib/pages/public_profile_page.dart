@@ -9,6 +9,7 @@ import '../service/history_service.dart';
 import '../service/favorite_service.dart';
 import '../service/comment_service.dart';
 import '../service/notification_service.dart';
+import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
@@ -709,6 +710,90 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                     compact: false,
                     hero: true,
                   ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: AchievementService.instance
+                        .evaluateBadges(
+                          totalEpisodes: epCount,
+                          totalFavorites: favCount,
+                          totalComments: commentCount,
+                          streakDays: 1,
+                        )
+                        .where((b) => b.unlocked)
+                        .map((b) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: b.color.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: b.color.withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(b.icon, size: 13, color: b.color),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    b.title,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                  if (_fallbackFavorites.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 82,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _fallbackFavorites.take(5).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final fav = _fallbackFavorites[idx];
+                          final thumb = (fav['thumb'] ?? '').toString();
+                          final ep = (fav['endpoint'] ?? '').toString();
+                          return GestureDetector(
+                            onTap: ep.isEmpty
+                                ? null
+                                : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => AnimeDetailPage(
+                                          endpoint: ep,
+                                          title: (fav['title'] ?? '').toString(),
+                                        ),
+                                      ),
+                                    ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 58,
+                                child: thumb.startsWith('http')
+                                    ? CachedNetworkImage(
+                                        imageUrl: thumb,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : const ColoredBox(color: Color(0xFF1B202E)),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
 
                   // 4. Info Teman di Bawah Badge dan Level

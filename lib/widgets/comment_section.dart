@@ -560,8 +560,8 @@ class _CommentSectionState extends State<CommentSection>
           if (isEditing)
             _buildEditField(commentId, data['content'], screenWidth)
           else
-            Text(
-              data['content'] ?? '',
+            _SpoilerAwareCommentText(
+              content: (data['content'] ?? '').toString(),
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.grey[200],
@@ -992,5 +992,82 @@ class _CommentSectionState extends State<CommentSection>
       );
       setState(() {});
     }
+  }
+}
+
+class _SpoilerAwareCommentText extends StatefulWidget {
+  final String content;
+  final TextStyle style;
+
+  const _SpoilerAwareCommentText({
+    required this.content,
+    required this.style,
+  });
+
+  @override
+  State<_SpoilerAwareCommentText> createState() =>
+      _SpoilerAwareCommentTextState();
+}
+
+class _SpoilerAwareCommentTextState extends State<_SpoilerAwareCommentText> {
+  static final RegExp _spoilerRe = RegExp(
+    r'\[spoiler\](.*?)\[/spoiler\]',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  bool _revealed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _spoilerRe.allMatches(widget.content).toList();
+    if (matches.isEmpty) {
+      return Text(widget.content, style: widget.style);
+    }
+
+    final spans = <InlineSpan>[];
+    int lastEnd = 0;
+    for (final m in matches) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(
+          text: widget.content.substring(lastEnd, m.start),
+          style: widget.style,
+        ));
+      }
+      final spoilerText = (m.group(1) ?? '').trim();
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: GestureDetector(
+            onTap: () => setState(() => _revealed = !_revealed),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: _revealed
+                    ? Colors.amber.withValues(alpha: 0.14)
+                    : Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(
+                _revealed ? spoilerText : 'Spoiler (ketuk untuk lihat)',
+                style: widget.style.copyWith(
+                  color: _revealed ? Colors.amber[200] : Colors.white70,
+                  fontStyle: _revealed ? FontStyle.normal : FontStyle.italic,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      lastEnd = m.end;
+    }
+    if (lastEnd < widget.content.length) {
+      spans.add(TextSpan(
+        text: widget.content.substring(lastEnd),
+        style: widget.style,
+      ));
+    }
+
+    return Text.rich(TextSpan(children: spans));
   }
 }

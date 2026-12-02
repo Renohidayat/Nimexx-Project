@@ -195,6 +195,40 @@ service cloud.firestore {
     }
 
     ////////////////////////////////////////////
+    // 🎬 9C. WATCH PARTY, DANMAKU & STREAM REPORTS
+    ////////////////////////////////////////////
+    match /watch_parties/{roomId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.hostUid == request.auth.uid;
+      allow update: if isSignedIn() && (
+        resource.data.hostUid == request.auth.uid ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants']) &&
+         onlyTogglesSelf(resource.data.get('participants', []), request.resource.data.get('participants', [])))
+      );
+      allow delete: if isSignedIn() && resource.data.hostUid == request.auth.uid;
+    }
+
+    match /watch_parties/{roomId}/messages/{messageId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    match /episodes/{episodeId}/danmaku/{danmakuId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid;
+      allow delete: if isOwner(resource.data.uid) || isAdmin();
+    }
+
+    match /stream_reports/{reportId} {
+      allow create: if isSignedIn() &&
+        request.resource.data.uid == request.auth.uid;
+      allow read, update, delete: if isAdmin();
+    }
+
+    ////////////////////////////////////////////
     // 🔒 10. FALLBACK BLOCK SEMUA YANG TIDAK DIIZINKAN
     ////////////////////////////////////////////
     match /{document=**} {

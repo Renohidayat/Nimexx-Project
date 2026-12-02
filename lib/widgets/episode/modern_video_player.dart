@@ -5,12 +5,15 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import '../../helper/offline_video_factory.dart';
 import '../../model/episode_detail.dart';
 import '../../service/active_player_service.dart';
 import '../../service/anime_service.dart';
 import '../../service/cast_relay_service.dart';
+import '../../service/device_platform_service.dart';
 import '../../service/history_service.dart';
 import '../../service/local_video_proxy.dart';
+import '../../service/scene_bookmark_service.dart';
 import '../../service/telemetry_service.dart';
 import 'cast_control_sheet.dart';
 
@@ -25,6 +28,11 @@ class ModernVideoPlayer extends StatefulWidget {
   final int selectionNonce;
   final ValueChanged<StreamLink>? onActiveStreamChanged;
   final VoidCallback? onMinimizeRequested;
+  final bool hasNextEpisode;
+  final VoidCallback? onNextEpisodeRequested;
+  final VoidCallback? onPreloadNextEpisode;
+  final VoidCallback? onBookmarkAdded;
+  final Widget Function(BuildContext context, Duration position)? danmakuLayerBuilder;
 
   const ModernVideoPlayer({
     super.key,
@@ -38,6 +46,11 @@ class ModernVideoPlayer extends StatefulWidget {
     this.selectionNonce = 0,
     this.onActiveStreamChanged,
     this.onMinimizeRequested,
+    this.hasNextEpisode = false,
+    this.onNextEpisodeRequested,
+    this.onPreloadNextEpisode,
+    this.onBookmarkAdded,
+    this.danmakuLayerBuilder,
   });
 
   @override
@@ -79,7 +92,25 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
 
   Timer? _stallCheckTimer;
   Timer? _noticeTimer;
+  Timer? _hudTimer;
+  Timer? _autoNextTimer;
   bool _isDisposed = false;
+
+  // Player UX & Auto-Next (#11 / #14 / #15)
+  bool _preloadedNext = false;
+  bool _showSkipIntroPill = false;
+  bool _skipIntroDismissed = false;
+  bool _autoNextCancelled = false;
+  int? _autoNextCountdownSec;
+  bool _isBoosted2x = false;
+  double _speedBeforeBoost = 1.0;
+  double _dragBrightness = 0.5;
+  double _dragVolume = 0.5;
+  bool _draggingLeftSide = false;
+  IconData? _hudIcon;
+  String? _hudLabel;
+  double? _hudProgress;
+  bool _danmakuEnabled = SceneBookmarkService.instance.isDanmakuEnabled;
 
   @override
   void initState() {
@@ -267,12 +298,14 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
               .timeout(const Duration(milliseconds: 500));
           if (conn == ConnectivityResult.mobile ||
               conn == ConnectivityResult.bluetooth) {
-            return const ['360p', '480p', '720p', '1080p'];
+            return SceneBookmarkService.instance.isDataSaverEnabled
+                ? const ['360p', '480p', '720p', '1080p']
+                : const ['480p', '360p', '720p', '1080p'];
           }
           if (conn == ConnectivityResult.wifi ||
               conn == ConnectivityResult.ethernet ||
               conn == ConnectivityResult.vpn) {
-            return const ['480p', '360p', '720p', '1080p'];
+            return const ['720p', '1080p', '480p', '360p'];
           }
         } catch (_) {}
         return const ['480p', '360p', '720p', '1080p'];
@@ -370,7 +403,9 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     final String mediaUrl = stream.playableUrl;
     final rawUri = Uri.tryParse(mediaUrl);
     if (rawUri == null ||
-        !(rawUri.scheme == 'http' || rawUri.scheme == 'https')) {
+        !(rawUri.scheme == 'http' ||
+            rawUri.scheme == 'https' ||
+            rawUri.scheme == 'file')) {
       _failedUrls.add(mediaUrl);
       await _failoverFrom(
         stream,
@@ -381,26 +416,34 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       return;
     }
 
-    Uri playUri = rawUri;
+    late final VideoPlayerController controller;
     bool viaProxy = false;
-    if (stream.type != 'hls') {
-      final proxied = await LocalVideoProxy.instance.prepareStreamUrl(
-        mediaUrl,
-        headers: const {'User-Agent': _userAgent},
+    if (rawUri.scheme == 'file') {
+      controller = createFileVideoController(
+        rawUri,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
       );
-      if (_isDisposed || !mounted || runToken != _initToken) return;
-      if (proxied != null) {
-        playUri = proxied;
-        viaProxy = true;
+    } else {
+      Uri playUri = rawUri;
+      if (stream.type != 'hls') {
+        final proxied = await LocalVideoProxy.instance.prepareStreamUrl(
+          mediaUrl,
+          headers: const {'User-Agent': _userAgent},
+        );
+        if (_isDisposed || !mounted || runToken != _initToken) return;
+        if (proxied != null) {
+          playUri = proxied;
+          viaProxy = true;
+        }
       }
-    }
 
-    final controller = VideoPlayerController.networkUrl(
-      playUri,
-      formatHint: stream.type == 'hls' ? VideoFormat.hls : null,
-      httpHeaders: viaProxy ? const {} : const {'User-Agent': _userAgent},
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
-    );
+      controller = VideoPlayerController.networkUrl(
+        playUri,
+        formatHint: stream.type == 'hls' ? VideoFormat.hls : null,
+        httpHeaders: viaProxy ? const {} : const {'User-Agent': _userAgent},
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+      );
+    }
     _pendingController = controller;
 
     try {
@@ -656,6 +699,35 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     }
     if (v.duration > Duration.zero) {
       _lastKnownDuration = v.duration;
+
+      // Preload next episode at 75% progress (#11)
+      if (!_preloadedNext &&
+          widget.onPreloadNextEpisode != null &&
+          v.duration.inSeconds > 20 &&
+          v.position.inMilliseconds >= (v.duration.inMilliseconds * 0.75)) {
+        _preloadedNext = true;
+        widget.onPreloadNextEpisode!.call();
+      }
+
+      // Floating Skip Intro pill within first 3 minutes (#11)
+      final shouldShowIntro = !_skipIntroDismissed &&
+          v.position <= const Duration(minutes: 3) &&
+          v.duration > const Duration(seconds: 95);
+      if (shouldShowIntro != _showSkipIntroPill && mounted) {
+        setState(() => _showSkipIntroPill = shouldShowIntro);
+      }
+
+      // Auto-Next Episode Countdown inside final 6 seconds (#11)
+      final remaining = v.duration - v.position;
+      if (widget.hasNextEpisode &&
+          widget.onNextEpisodeRequested != null &&
+          SceneBookmarkService.instance.isAutoNextEnabled &&
+          !_autoNextCancelled &&
+          v.duration.inSeconds > 15 &&
+          remaining <= const Duration(seconds: 6) &&
+          _autoNextTimer == null) {
+        _startAutoNextCountdown();
+      }
     }
 
     if (v.isPlaying && v.isBuffering) {
@@ -978,7 +1050,228 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     final Duration clamped =
         (total > Duration.zero && target > total) ? total : target;
     await vc.seekTo(clamped);
+    if (mounted) {
+      setState(() {
+        _skipIntroDismissed = true;
+        _showSkipIntroPill = false;
+      });
+    }
     _showTransientNotice('Lewati intro +85 dtk', seconds: 2);
+  }
+
+  void _startAutoNextCountdown() {
+    _autoNextTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _autoNextCountdownSec = 5);
+    _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_isDisposed || !mounted || _autoNextCancelled) {
+        timer.cancel();
+        return;
+      }
+      final current = _autoNextCountdownSec ?? 0;
+      if (current <= 1) {
+        timer.cancel();
+        _autoNextTimer = null;
+        setState(() => _autoNextCountdownSec = null);
+        widget.onNextEpisodeRequested?.call();
+      } else {
+        setState(() => _autoNextCountdownSec = current - 1);
+      }
+    });
+  }
+
+  void _cancelAutoNext() {
+    _autoNextTimer?.cancel();
+    _autoNextTimer = null;
+    if (mounted) {
+      setState(() {
+        _autoNextCancelled = true;
+        _autoNextCountdownSec = null;
+      });
+    }
+  }
+
+  void _showGestureHud(IconData icon, String label, {double? progress}) {
+    _hudTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _hudIcon = icon;
+      _hudLabel = label;
+      _hudProgress = progress;
+    });
+    _hudTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) {
+        setState(() {
+          _hudIcon = null;
+          _hudLabel = null;
+          _hudProgress = null;
+        });
+      }
+    });
+  }
+
+  Future<void> _handleDoubleTapSeek(TapDownDetails details, double boxWidth) async {
+    final vc = _videoController;
+    if (vc == null || !vc.value.isInitialized) return;
+    final bool isRight = details.localPosition.dx >= boxWidth / 2;
+    final delta = Duration(seconds: isRight ? 10 : -10);
+    var target = vc.value.position + delta;
+    if (target < Duration.zero) target = Duration.zero;
+    final dur = vc.value.duration;
+    if (dur > Duration.zero && target > dur) target = dur;
+    await vc.seekTo(target);
+    _showGestureHud(
+      isRight ? Icons.forward_10_rounded : Icons.replay_10_rounded,
+      isRight ? '+10 detik' : '-10 detik',
+    );
+  }
+
+  Future<void> _startHold2xSpeed() async {
+    final vc = _videoController;
+    if (vc == null || !vc.value.isInitialized || _isBoosted2x) return;
+    _speedBeforeBoost = vc.value.playbackSpeed;
+    await vc.setPlaybackSpeed(2.0);
+    if (mounted) setState(() => _isBoosted2x = true);
+  }
+
+  Future<void> _endHold2xSpeed() async {
+    if (!_isBoosted2x) return;
+    final vc = _videoController;
+    if (vc != null && vc.value.isInitialized) {
+      await vc.setPlaybackSpeed(_speedBeforeBoost);
+    }
+    if (mounted) setState(() => _isBoosted2x = false);
+  }
+
+  void _openSleepTimerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        final activeSvc = ActivePlayerService.instance;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text(
+                    'Sleep Timer Pemutar',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                for (final mins in const [15, 30, 60])
+                  ListTile(
+                    leading: const Icon(Icons.timer_outlined, color: primaryOrange),
+                    title: Text(
+                      '$mins Menit',
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      activeSvc.setSleepTimerMinutes(mins);
+                      _showTransientNotice('Sleep timer $mins menit aktif');
+                    },
+                  ),
+                ListTile(
+                  leading: Icon(
+                    Icons.bedtime_rounded,
+                    color: activeSvc.sleepAfterEpisode ? primaryOrange : Colors.white70,
+                  ),
+                  title: const Text(
+                    'Hentikan setelah episode ini selesai',
+                    style: TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                  trailing: activeSvc.sleepAfterEpisode
+                      ? const Icon(Icons.check, color: primaryOrange)
+                      : null,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    activeSvc.setSleepAfterEpisode(true);
+                    _showTransientNotice('Berhenti otomatis setelah episode selesai');
+                  },
+                ),
+                if (activeSvc.hasSleepTimer)
+                  ListTile(
+                    leading: const Icon(Icons.cancel_outlined, color: Colors.redAccent),
+                    title: const Text(
+                      'Matikan Sleep Timer',
+                      style: TextStyle(color: Colors.redAccent, fontSize: 14),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      activeSvc.setSleepTimerMinutes(null);
+                      activeSvc.setSleepAfterEpisode(false);
+                      _showTransientNotice('Sleep timer dimatikan');
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _promptSaveSceneBookmark() async {
+    final vc = _videoController;
+    if (vc == null || !vc.value.isInitialized) return;
+    final pos = vc.value.position;
+    final ctrl = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: surfaceColor,
+        title: const Text(
+          'Simpan Momen Episode',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: TextField(
+          controller: ctrl,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: 'Catatan opsional (misal: Adegan pertarungan epik)',
+            hintStyle: TextStyle(color: Colors.grey[500], fontSize: 12),
+            filled: true,
+            fillColor: Colors.black26,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal', style: TextStyle(color: Colors.white70)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: primaryOrange),
+            child: Text('Simpan (${_formatDuration(pos)})'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await SceneBookmarkService.instance.addBookmark(
+        animeEndpoint: widget.animeEndpoint,
+        animeTitle: widget.animeTitle,
+        episodeId: widget.episodeId,
+        episodeTitle: widget.episodeTitle,
+        position: pos,
+        label: ctrl.text,
+      );
+      widget.onBookmarkAdded?.call();
+      _showTransientNotice('Momen ${_formatDuration(pos)} tersimpan!');
+    }
   }
 
   List<String> _availableQualities() {
@@ -1028,7 +1321,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                     style: TextStyle(color: Colors.white, fontSize: 14),
                   ),
                   subtitle: Text(
-                    'Otomatis pilih 480p (Wi-Fi) / 360p (seluler) & turun otomatis jika sinyal lemah',
+                    'Otomatis pilih 720p (Wi-Fi) / 360p (seluler) & turun otomatis jika sinyal lemah',
                     style: TextStyle(color: Colors.grey[400], fontSize: 11),
                   ),
                   trailing: _qualityMode == 'auto'
@@ -1052,6 +1345,44 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                             : null,
                       );
                     }
+                  },
+                ),
+                StatefulBuilder(
+                  builder: (_, setModalState) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SwitchListTile(
+                          dense: true,
+                          activeColor: primaryOrange,
+                          title: const Text(
+                            'Mode Hemat Kuota (Data Seluler 360p)',
+                            style: TextStyle(color: Colors.white, fontSize: 13),
+                          ),
+                          value: SceneBookmarkService.instance.isDataSaverEnabled,
+                          onChanged: (val) async {
+                            await SceneBookmarkService.instance
+                                .setDataSaverEnabled(val);
+                            setModalState(() {});
+                          },
+                        ),
+                        if (widget.hasNextEpisode)
+                          SwitchListTile(
+                            dense: true,
+                            activeColor: primaryOrange,
+                            title: const Text(
+                              'Auto-Next Episode (5 detik)',
+                              style: TextStyle(color: Colors.white, fontSize: 13),
+                            ),
+                            value: SceneBookmarkService.instance.isAutoNextEnabled,
+                            onChanged: (val) async {
+                              await SceneBookmarkService.instance
+                                  .setAutoNextEnabled(val);
+                              setModalState(() {});
+                            },
+                          ),
+                      ],
+                    );
                   },
                 ),
                 for (final q in qualities)
@@ -1115,6 +1446,9 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _isDisposed = true;
     _stallCheckTimer?.cancel();
     _noticeTimer?.cancel();
+    _hudTimer?.cancel();
+    _autoNextTimer?.cancel();
+    unawaited(DevicePlatformService.instance.resetScreenBrightness());
     try {
       _persistProgress(syncCloud: true);
     } catch (_) {}
@@ -1253,37 +1587,261 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       );
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Chewie(
-          key: ValueKey<int>(_playerViewId),
-          controller: _chewieController!,
-        ),
-        ValueListenableBuilder<VideoPlayerValue>(
-          valueListenable: _videoController!,
-          builder: (_, value, __) {
-            if (!value.isBuffering || !value.isPlaying) {
-              return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final boxWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 360.0;
+        TapDownDetails? lastTapDown;
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTapDown: (details) => lastTapDown = details,
+          onDoubleTap: () {
+            if (lastTapDown != null) {
+              unawaited(_handleDoubleTapSeek(lastTapDown!, boxWidth));
             }
-            return IgnorePointer(
-              child: Container(
-                color: Colors.black26,
-                child: const Center(
-                  child: SizedBox(
-                    width: 30,
-                    height: 30,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      color: primaryOrange,
+          },
+          onLongPressStart: (_) => unawaited(_startHold2xSpeed()),
+          onLongPressEnd: (_) => unawaited(_endHold2xSpeed()),
+          onVerticalDragStart: (details) async {
+            _draggingLeftSide = details.localPosition.dx < boxWidth / 2;
+            if (_draggingLeftSide) {
+              _dragBrightness =
+                  await DevicePlatformService.instance.getScreenBrightness();
+            } else {
+              _dragVolume = await DevicePlatformService.instance.getMediaVolume();
+            }
+          },
+          onVerticalDragUpdate: (details) {
+            final delta = -(details.delta.dy / 160.0);
+            if (_draggingLeftSide) {
+              _dragBrightness = (_dragBrightness + delta).clamp(0.03, 1.0);
+              unawaited(
+                DevicePlatformService.instance
+                    .setScreenBrightness(_dragBrightness),
+              );
+              _showGestureHud(
+                Icons.brightness_6_rounded,
+                'Cerah ${(_dragBrightness * 100).round()}%',
+                progress: _dragBrightness,
+              );
+            } else {
+              _dragVolume = (_dragVolume + delta).clamp(0.0, 1.0);
+              unawaited(
+                DevicePlatformService.instance.setMediaVolume(_dragVolume),
+              );
+              _showGestureHud(
+                _dragVolume <= 0.02
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_up_rounded,
+                'Volume ${(_dragVolume * 100).round()}%',
+                progress: _dragVolume,
+              );
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Chewie(
+                key: ValueKey<int>(_playerViewId),
+                controller: _chewieController!,
+              ),
+              if (_danmakuEnabled && widget.danmakuLayerBuilder != null)
+                ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: _videoController!,
+                  builder: (ctx, value, _) {
+                    return IgnorePointer(
+                      child: widget.danmakuLayerBuilder!(ctx, value.position),
+                    );
+                  },
+                ),
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: _videoController!,
+                builder: (_, value, __) {
+                  if (!value.isBuffering || !value.isPlaying) {
+                    return const SizedBox.shrink();
+                  }
+                  return IgnorePointer(
+                    child: Container(
+                      color: Colors.black26,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: primaryOrange,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              if (_isBoosted2x)
+                Positioned(
+                  top: 12,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: primaryOrange.withValues(alpha: 0.7)),
+                        ),
+                        child: const Text(
+                          '⚡ Kecepatan 2.0x',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      ],
+              if (_hudLabel != null && _hudIcon != null)
+                Center(
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14)),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_hudIcon, color: primaryOrange, size: 22),
+                          const SizedBox(height: 6),
+                          Text(
+                            _hudLabel!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          if (_hudProgress != null) ...[
+                            const SizedBox(height: 6),
+                            SizedBox(
+                              width: 84,
+                              child: LinearProgressIndicator(
+                                value: _hudProgress,
+                                minHeight: 4,
+                                backgroundColor: Colors.white24,
+                                color: primaryOrange,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (_showSkipIntroPill && _autoNextCountdownSec == null)
+                Positioned(
+                  right: 12,
+                  bottom: 46,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _skipIntro,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: primaryOrange.withValues(alpha: 0.75)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.fast_forward_rounded,
+                                color: primaryOrange, size: 15),
+                            SizedBox(width: 5),
+                            Text(
+                              'Lewati Intro (+85d)',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_autoNextCountdownSec != null)
+                Positioned(
+                  right: 12,
+                  bottom: 46,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xEE131620),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: primaryOrange.withValues(alpha: 0.8)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Episode Berikutnya (${_autoNextCountdownSec}d)',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: _cancelAutoNext,
+                          child: const Text(
+                            'Batal',
+                            style: TextStyle(
+                              color: Colors.white60,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          onTap: () {
+                            _autoNextTimer?.cancel();
+                            widget.onNextEpisodeRequested?.call();
+                          },
+                          child: const Text(
+                            'Putar',
+                            style: TextStyle(
+                              color: primaryOrange,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1414,6 +1972,93 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                             : Icons.cast_rounded,
                         size: 15,
                         color: castActive ? primaryOrange : Colors.white70,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            if (widget.danmakuLayerBuilder != null) ...[
+              const SizedBox(width: 6),
+              Tooltip(
+                message: _danmakuEnabled ? 'Sembunyikan Danmaku' : 'Tampilkan Danmaku',
+                child: InkWell(
+                  onTap: () async {
+                    final next = !_danmakuEnabled;
+                    await SceneBookmarkService.instance.setDanmakuEnabled(next);
+                    if (mounted) setState(() => _danmakuEnabled = next);
+                  },
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: _danmakuEnabled
+                          ? primaryOrange.withValues(alpha: 0.22)
+                          : Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: _danmakuEnabled
+                            ? primaryOrange.withValues(alpha: 0.6)
+                            : Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.subtitles_rounded,
+                      size: 15,
+                      color: _danmakuEnabled ? primaryOrange : Colors.white70,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Simpan Momen Adegan',
+              child: InkWell(
+                onTap: _promptSaveSceneBookmark,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                  ),
+                  child: const Icon(
+                    Icons.bookmark_add_outlined,
+                    size: 15,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            ListenableBuilder(
+              listenable: ActivePlayerService.instance,
+              builder: (_, __) {
+                final sleepOn = ActivePlayerService.instance.hasSleepTimer;
+                return Tooltip(
+                  message: 'Sleep Timer',
+                  child: InkWell(
+                    onTap: _openSleepTimerSheet,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: sleepOn
+                            ? primaryOrange.withValues(alpha: 0.22)
+                            : Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: sleepOn
+                              ? primaryOrange.withValues(alpha: 0.6)
+                              : Colors.white.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.bedtime_rounded,
+                        size: 15,
+                        color: sleepOn ? primaryOrange : Colors.white70,
                       ),
                     ),
                   ),

@@ -33,6 +33,8 @@ import 'pages/notifications_page.dart';
 import 'pages/ongoing_anime_page.dart';
 import 'pages/privacy_policy_page.dart';
 import 'pages/profile_page.dart';
+import 'service/app_lock_service.dart';
+import 'service/schedule_reminder_service.dart';
 import 'pages/public_profile_page.dart';
 import 'pages/release_schedule_page.dart';
 import 'pages/search_page.dart';
@@ -87,6 +89,7 @@ Future<void> main() async {
 
 Future<void> _initPostLaunchServices() async {
   await _setFirebasePersistence();
+  unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
   try {
     await MessagingService.init();
   } catch (e, st) {
@@ -174,11 +177,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                     body: SizedBox.shrink(),
                   );
                 }
-                return Stack(
-                  children: [
-                    child ?? const SizedBox.shrink(),
-                    const FloatingMiniPlayerOverlay(),
-                  ],
+                return AppLockGate(
+                  child: Stack(
+                    children: [
+                      child ?? const SizedBox.shrink(),
+                      const FloatingMiniPlayerOverlay(),
+                    ],
+                  ),
                 );
               },
             );

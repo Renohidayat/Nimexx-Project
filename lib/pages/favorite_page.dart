@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../service/favorite_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
@@ -21,6 +22,7 @@ class FavoritePage extends StatefulWidget {
 
 class _FavoritePageState extends State<FavoritePage> {
   bool _isDeleting = false;
+  String _selectedStatusFilter = 'all';
 
   Future<void> _deleteFavorite(String endpoint) async {
     final user = FirebaseAuth.instance.currentUser;
@@ -193,7 +195,7 @@ class _FavoritePageState extends State<FavoritePage> {
             child: Row(
               children: [
                 const Expanded(
-                  child: NimexxSectionHeader(title: 'Anime Favorit'),
+                  child: NimexxSectionHeader(title: 'Anime Favorit & Watchlist'),
                 ),
                 TextButton.icon(
                   onPressed: _isDeleting
@@ -231,6 +233,41 @@ class _FavoritePageState extends State<FavoritePage> {
           ),
         ),
         SliverPadding(
+          padding: EdgeInsets.fromLTRB(horizontalPad, 0, horizontalPad, 12),
+          sliver: SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final s in const [
+                    ('all', 'Semua'),
+                    ('watching', 'Sedang Ditonton'),
+                    ('plan_to_watch', 'Rencana Tonton'),
+                    ('completed', 'Tamat'),
+                    ('on_hold', 'Ditunda'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(s.$2, style: const TextStyle(fontSize: 11.5)),
+                        selected: _selectedStatusFilter == s.$1,
+                        selectedColor: NimexxColors.accentBright,
+                        backgroundColor: NimexxColors.surfaceElevated,
+                        labelStyle: TextStyle(
+                          color: _selectedStatusFilter == s.$1
+                              ? Colors.white
+                              : NimexxColors.textSecondary,
+                        ),
+                        onSelected: (_) =>
+                            setState(() => _selectedStatusFilter = s.$1),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: horizontalPad),
           sliver: SliverToBoxAdapter(
             child: StreamBuilder<QuerySnapshot>(
@@ -249,7 +286,14 @@ class _FavoritePageState extends State<FavoritePage> {
                   );
                 }
 
-                final favorites = snapshot.data?.docs ?? [];
+                final allFavorites = snapshot.data?.docs ?? [];
+                final favorites = _selectedStatusFilter == 'all'
+                    ? allFavorites
+                    : allFavorites.where((doc) {
+                        final data = doc.data() as Map<String, dynamic>;
+                        return (data['watchStatus'] ?? 'watching') ==
+                            _selectedStatusFilter;
+                      }).toList();
                 if (favorites.isEmpty) {
                   return NimexxStateViews.emptyView(
                     icon: Icons.favorite_border_rounded,
@@ -391,9 +435,26 @@ class _FavoritePageState extends State<FavoritePage> {
                             if (confirm == true) {
                               await _deleteFavorite(endpoint);
                             }
+                          } else if (FavoriteService.watchlistStatuses
+                              .contains(value)) {
+                            await FavoriteService.setWatchlistStatus(
+                              endpoint: endpoint,
+                              status: value,
+                            );
                           }
                         },
                         itemBuilder: (_) => [
+                          for (final st in FavoriteService.watchlistStatuses)
+                            PopupMenuItem(
+                              value: st,
+                              child: Text(
+                                FavoriteService.watchlistLabel(st),
+                                style: NimexxTypography.body(
+                                  color: NimexxColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          const PopupMenuDivider(),
                           PopupMenuItem(
                             value: 'delete',
                             child: Row(
@@ -432,22 +493,32 @@ class _FavoritePageState extends State<FavoritePage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NimexxColors.accentSoft,
-                      borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
-                    ),
-                    child: Text(
-                      'Favorit',
-                      style: NimexxTypography.caption(
-                        color: NimexxColors.accentBright,
-                      ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
-                    ),
-                  ),
+                  Builder(builder: (_) {
+                    final st = (data['watchStatus'] ?? 'watching').toString();
+                    final curEp = data['currentEp'];
+                    final totEp = data['totalEp'];
+                    final epText = (curEp != null && totEp != null)
+                        ? ' • Ep $curEp/$totEp'
+                        : '';
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: NimexxColors.accentSoft,
+                        borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
+                      ),
+                      child: Text(
+                        '${FavoriteService.watchlistLabel(st)}$epText',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NimexxTypography.caption(
+                          color: NimexxColors.accentBright,
+                        ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),

@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../model/anime_detail.dart';
+import '../model/anime_model.dart';
 import '../service/anime_service.dart';
 import '../service/favorite_service.dart';
 import '../service/history_service.dart';
@@ -374,6 +375,9 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                         },
                       ),
                     ),
+                  SliverToBoxAdapter(
+                    child: _buildSimilarAnimeCarousel(meta),
+                  ),
                 ],
               ),
               _buildFloatingTopBar(
@@ -771,6 +775,103 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildSimilarAnimeCarousel(Map<String, String> meta) {
+    final rawGenres = (meta['genre'] ?? meta['genres'] ?? '').trim();
+    if (rawGenres.isEmpty) return const SizedBox(height: 16);
+    final firstGenre = rawGenres
+        .split(RegExp(r'[,/|]'))
+        .first
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+    if (firstGenre.isEmpty) return const SizedBox(height: 16);
+
+    return FutureBuilder<List<AnimeModel>>(
+      future: AnimeService().fetchAnimeByGenre(firstGenre, page: 1),
+      builder: (context, snapshot) {
+        final items = (snapshot.data ?? const <AnimeModel>[])
+            .where((a) => a.link.trim() != widget.endpoint.trim())
+            .take(10)
+            .toList();
+        if (items.isEmpty) return const SizedBox(height: 16);
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                NimexxTokens.spaceBase,
+                4,
+                NimexxTokens.spaceBase,
+                10,
+              ),
+              child: NimexxSectionHeader(title: 'Mirip Anime Ini'),
+            ),
+            SizedBox(
+              height: 186,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                    horizontal: NimexxTokens.spaceBase),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, idx) {
+                  final item = items[idx];
+                  final encoded = Uri.encodeComponent(item.thumb);
+                  final proxied =
+                      item.thumb.startsWith('http') ? '$_baseUrl/proxy-image?url=$encoded' : '';
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AnimeDetailMobile(
+                          endpoint: item.link,
+                          title: item.title,
+                        ),
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: 112,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius:
+                                  BorderRadius.circular(NimexxTokens.radiusMd),
+                              child: proxied.isNotEmpty
+                                  ? CachedNetworkImage(
+                                      imageUrl: proxied,
+                                      fit: BoxFit.cover,
+                                      width: double.infinity,
+                                    )
+                                  : const ColoredBox(
+                                      color: NimexxColors.surfaceElevated),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.textPrimary,
+                            ).copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 28),
+          ],
+        );
+      },
     );
   }
 

@@ -1,0 +1,141 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Unified native Android bridge for brightness, volume, media notification
+/// controls, biometric prompt, app file directory, and home widget updates.
+class DevicePlatformService {
+  DevicePlatformService._() {
+    _channel.setMethodCallHandler(_handleNativeMethod);
+  }
+
+  static final DevicePlatformService instance = DevicePlatformService._();
+  static const MethodChannel _channel = MethodChannel('com.rennv.nimexxv2/platform_utils');
+
+  VoidCallback? onMediaPlayPauseAction;
+  VoidCallback? onMediaNextAction;
+
+  Future<void> _handleNativeMethod(MethodCall call) async {
+    if (call.method == 'onMediaAction') {
+      final action = call.arguments?.toString() ?? '';
+      if (action == 'play_pause') {
+        onMediaPlayPauseAction?.call();
+      } else if (action == 'next') {
+        onMediaNextAction?.call();
+      }
+    }
+  }
+
+  Future<String?> getAppStorageDir() async {
+    if (kIsWeb) return null;
+    try {
+      return await _channel.invokeMethod<String>('getAppStorageDir');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<double> getScreenBrightness() async {
+    if (kIsWeb) return 0.5;
+    try {
+      final val = await _channel.invokeMethod<double>('getScreenBrightness');
+      return (val ?? 0.5).clamp(0.03, 1.0);
+    } catch (_) {
+      return 0.5;
+    }
+  }
+
+  Future<void> setScreenBrightness(double value) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('setScreenBrightness', {'value': value});
+    } catch (_) {}
+  }
+
+  Future<void> resetScreenBrightness() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('setScreenBrightness', {'value': -1.0});
+    } catch (_) {}
+  }
+
+  Future<double> getMediaVolume() async {
+    if (kIsWeb) return 0.5;
+    try {
+      final val = await _channel.invokeMethod<double>('getMediaVolume');
+      return (val ?? 0.5).clamp(0.0, 1.0);
+    } catch (_) {
+      return 0.5;
+    }
+  }
+
+  Future<void> setMediaVolume(double value) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('setMediaVolume', {
+        'value': value.clamp(0.0, 1.0),
+      });
+    } catch (_) {}
+  }
+
+  Future<void> updateMediaNotification({
+    required String title,
+    required String subtitle,
+    required bool isPlaying,
+    bool hasNext = false,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('updateMediaNotification', {
+        'title': title,
+        'subtitle': subtitle,
+        'isPlaying': isPlaying,
+        'hasNext': hasNext,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> clearMediaNotification() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('clearMediaNotification');
+    } catch (_) {}
+  }
+
+  Future<bool> canUseBiometrics() async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('canUseBiometrics') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> authenticateBiometric({
+    String title = 'Buka Kunci Nimexx',
+    String subtitle = 'Gunakan sidik jari atau kunci perangkat',
+  }) async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('authenticateBiometric', {
+            'title': title,
+            'subtitle': subtitle,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> updateScheduleWidget({
+    required String title,
+    required String body,
+  }) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<bool>('updateScheduleWidget', {
+        'title': title,
+        'body': body,
+      });
+    } catch (_) {}
+  }
+}

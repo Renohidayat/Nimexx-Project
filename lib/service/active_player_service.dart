@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:video_player/video_player.dart';
 import '../model/episode_detail.dart';
 import 'device_cast_bridge.dart';
+import 'device_platform_service.dart';
 import 'history_service.dart';
 import 'local_video_proxy.dart';
 
@@ -53,6 +54,17 @@ class ActivePlayerService extends ChangeNotifier {
   DateTime _lastCloudSyncWall = DateTime.fromMillisecondsSinceEpoch(0);
   Duration _lastKnownPosition = Duration.zero;
   Duration _lastKnownDuration = Duration.zero;
+  bool _lastNotifiedPlaying = false;
+  String _lastNotifiedEpId = '';
+
+  Timer? _sleepTimer;
+  Duration? _sleepRemaining;
+  bool _sleepAfterEpisode = false;
+  VoidCallback? onNextEpisodeCallback;
+
+  Duration? get sleepRemaining => _sleepRemaining;
+  bool get sleepAfterEpisode => _sleepAfterEpisode;
+  bool get hasSleepTimer => _sleepRemaining != null || _sleepAfterEpisode;
 
   VideoPlayerController? get controller => _controller;
   EpisodeDetail? get episode => _episode;
@@ -119,7 +131,14 @@ class ActivePlayerService extends ChangeNotifier {
 
     controller.removeListener(_onControllerTick);
     controller.addListener(_onControllerTick);
+    DevicePlatformService.instance.onMediaPlayPauseAction = () {
+      unawaited(togglePlayPause());
+    };
+    DevicePlatformService.instance.onMediaNextAction = () {
+      onNextEpisodeCallback?.call();
+    };
     unawaited(_syncAutoPipState());
+    unawaited(_syncMediaNotification(force: true));
     _safeNotify();
   }
 
@@ -251,9 +270,83 @@ class ActivePlayerService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Configures or cancels the player sleep timer.
+  void setSleepTimerMinutes(int? minutes) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (minutes == null || minutes <= 0) {
+      _sleepRemaining = null;
+      _safeNotify();
+      return;
+    }
+    _sleepAfterEpisode = false;
+    _sleepRemaining = Duration(minutes: minutes);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final rem = _sleepRemaining;
+      if (rem == null || rem <= const Duration(seconds: 1)) {
+        timer.cancel();
+        _sleepTimer = null;
+        _sleepRemaining = null;
+        unawaited(_pauseForSleep());
+      } else {
+        _sleepRemaining = rem - const Duration(seconds: 1);
+        _safeNotify();
+      }
+    });
+    _safeNotify();
+  }
+
+  /// Toggles pausing automatically once the current episode completes.
+  void setSleepAfterEpisode(bool enabled) {
+    if (enabled) {
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
+      _sleepRemaining = null;
+    }
+    _sleepAfterEpisode = enabled;
+    _safeNotify();
+  }
+
+  Future<void> _pauseForSleep() async {
+    final vc = _controller;
+    if (vc != null && vc.value.isInitialized && vc.value.isPlaying) {
+      await vc.pause();
+      persistNow(syncCloud: true);
+    }
+    _sleepAfterEpisode = false;
+    _safeNotify();
+  }
+
+  Future<void> _syncMediaNotification({bool force = false}) async {
+    final vc = _controller;
+    if (vc == null || !vc.value.isInitialized) return;
+    final playing = vc.value.isPlaying;
+    if (!force &&
+        playing == _lastNotifiedPlaying &&
+        _episodeId == _lastNotifiedEpId) {
+      return;
+    }
+    _lastNotifiedPlaying = playing;
+    _lastNotifiedEpId = _episodeId;
+    await DevicePlatformService.instance.updateMediaNotification(
+      title: _animeTitle.isNotEmpty ? _animeTitle : 'Nimexx',
+      subtitle: _episodeTitle.isNotEmpty ? _episodeTitle : 'Memutar video',
+      isPlaying: playing,
+      hasNext: onNextEpisodeCallback != null,
+    );
+  }
+
   /// Fully closes the mini-player or stops playback across the whole app.
   Future<void> stopAndDispose({bool releaseProxy = true}) async {
     persistNow(syncCloud: true);
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepRemaining = null;
+    _sleepAfterEpisode = false;
+    onNextEpisodeCallback = null;
+    _lastNotifiedPlaying = false;
+    _lastNotifiedEpId = '';
+    unawaited(DevicePlatformService.instance.clearMediaNotification());
     final vc = _controller;
     _controller = null;
     _episode = null;
@@ -294,7 +387,14 @@ class ActivePlayerService extends ChangeNotifier {
     }
     if (v.duration > Duration.zero) {
       _lastKnownDuration = v.duration;
+      if (_sleepAfterEpisode &&
+          v.position >= v.duration - const Duration(milliseconds: 500) &&
+          v.isPlaying) {
+        unawaited(_pauseForSleep());
+      }
     }
+
+    unawaited(_syncMediaNotification());
 
     final now = DateTime.now();
     if (v.isPlaying &&

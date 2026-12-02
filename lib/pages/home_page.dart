@@ -14,6 +14,7 @@ import '../widgets/footer_widget.dart';
 import '../widgets/frosted_glass_bottom_bar.dart';
 import '../widgets/global_chat_preview.dart';
 import '../widgets/hero_banner.dart';
+import '../widgets/home_discovery_section.dart';
 import '../widgets/home_rank_banner_switcher.dart';
 import '../widgets/ongoing_anime_section.dart';
 import '../widgets/user_avatar_widget.dart';
@@ -241,6 +242,8 @@ class _BerandaTabMobile extends StatelessWidget {
               _MobileHeader(onSwitchTab: onSwitchTab),
               const SizedBox(height: 12),
               const HeroBanner(),
+              const SizedBox(height: 18),
+              const HomeDiscoverySection(),
               const SizedBox(height: 20),
               const HomeRankBannerSwitcher(),
               const SizedBox(height: 24),

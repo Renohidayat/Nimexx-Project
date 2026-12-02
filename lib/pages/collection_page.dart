@@ -3,6 +3,7 @@ import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_components.dart';
 import 'favorite_page.dart';
 import 'history_page.dart';
+import 'offline_downloads_page.dart';
 
 /// Unified Koleksi hub uniting Favorit and Riwayat Tontonan.
 class CollectionPage extends StatefulWidget {
@@ -20,7 +21,7 @@ class CollectionPage extends StatefulWidget {
 }
 
 class _CollectionPageState extends State<CollectionPage> {
-  static const List<String> _tabLabels = ['Favorit', 'Riwayat Tontonan'];
+  static const List<String> _tabLabels = ['Favorit', 'Riwayat', 'Unduhan'];
 
   late int _currentTab;
 
@@ -82,6 +83,7 @@ class _CollectionPageState extends State<CollectionPage> {
               children: const [
                 FavoritePage(embedded: true),
                 HistoryPage(embedded: true),
+                OfflineDownloadsView(embedded: true),
               ],
             ),
           ),

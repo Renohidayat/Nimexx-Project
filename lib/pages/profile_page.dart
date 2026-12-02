@@ -3,17 +3,20 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../service/app_lock_service.dart';
 import '../service/auth_service.dart';
 import '../service/comment_service.dart';
 import '../service/favorite_service.dart';
 import '../service/history_service.dart';
 import '../service/notification_service.dart';
 import '../service/rank_service.dart';
+import '../service/schedule_reminder_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/rank_badge_widget.dart';
+import '../widgets/wrapped_summary_sheet.dart';
 import 'anime_detail_page.dart';
 import 'chat_history_page.dart';
 import 'edit_profile_page.dart';
@@ -740,7 +743,12 @@ class _ProfilePageState extends State<ProfilePage> {
                           );
                         },
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 14),
+                      _buildFeatureAndSecurityStrip(
+                        _currentUser.uid,
+                        _currentUser.displayName ?? 'Pengguna',
+                      ),
+                      const SizedBox(height: 14),
                       // Segmented Activity Tabs
                       Container(
                         padding: const EdgeInsets.all(4),
@@ -1260,6 +1268,149 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
+  }
+
+  Widget _buildFeatureAndSecurityStrip(String uid, String displayName) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          ActionChip(
+            avatar: const Icon(Icons.auto_awesome_rounded,
+                size: 16, color: NimexxColors.accentBright),
+            label: const Text('Nimexx Wrapped',
+                style: TextStyle(color: Colors.white, fontSize: 12)),
+            backgroundColor: NimexxColors.surface,
+            side: BorderSide(
+                color: NimexxColors.accentBright.withValues(alpha: 0.45)),
+            onPressed: () async {
+              final favs = await FavoriteService.getUserFavorites(uid);
+              final histSnap = await FirebaseFirestore.instance
+                  .collection('watch_history')
+                  .doc(uid)
+                  .collection('history')
+                  .get();
+              if (!mounted) return;
+              await showNimexxWrappedDialog(
+                context,
+                displayName: displayName,
+                totalEpisodes: histSnap.docs.length,
+                totalFavorites: favs.length,
+                totalComments: _userComments.length,
+                topFavorites: favs,
+              );
+            },
+          ),
+          const SizedBox(width: 8),
+          ListenableBuilder(
+            listenable: AppLockService.instance,
+            builder: (_, __) {
+              final lockedOn = AppLockService.instance.isLockEnabled;
+              return ActionChip(
+                avatar: Icon(
+                  lockedOn ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  size: 16,
+                  color: lockedOn ? NimexxColors.success : Colors.white70,
+                ),
+                label: Text(
+                  lockedOn ? 'Kunci App: Aktif' : 'Kunci App',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+                backgroundColor: NimexxColors.surface,
+                side: const BorderSide(color: NimexxColors.borderSubtle),
+                onPressed: _openAppLockSettingsDialog,
+              );
+            },
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.notifications_active_outlined,
+                size: 16, color: NimexxColors.warning),
+            label: const Text('Widget & Pengingat',
+                style: TextStyle(color: Colors.white, fontSize: 12)),
+            backgroundColor: NimexxColors.surface,
+            side: const BorderSide(color: NimexxColors.borderSubtle),
+            onPressed: () async {
+              final today = await ScheduleReminderService.instance
+                  .syncTodayWidgetAndReminders();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    today.isEmpty
+                        ? 'Widget Home diperbarui (belum ada rilis favorit hari ini).'
+                        : 'Widget Home disinkronkan (${today.length} anime hari ini).',
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openAppLockSettingsDialog() async {
+    final svc = AppLockService.instance;
+    if (svc.isLockEnabled) {
+      final disable = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: NimexxColors.surface,
+          title: Text('Kunci Aplikasi', style: NimexxTypography.title()),
+          content: Text(
+            'Nonaktifkan Kunci Aplikasi (PIN / Biometrik)?',
+            style: NimexxTypography.body(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: NimexxColors.accent),
+              child: const Text('Nonaktifkan'),
+            ),
+          ],
+        ),
+      );
+      if (disable == true) await svc.disableLock();
+      return;
+    }
+
+    final pinCtrl = TextEditingController();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: NimexxColors.surface,
+        title: Text('Aktifkan Kunci App', style: NimexxTypography.title()),
+        content: TextField(
+          controller: pinCtrl,
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 6,
+          decoration: const InputDecoration(
+            hintText: 'Masukkan PIN minimal 4 angka',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: NimexxColors.accentBright),
+            child: const Text('Aktifkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true && pinCtrl.text.trim().length >= 4) {
+      await svc.enableWithPin(pinCtrl.text.trim(), useBiometric: true);
+    }
   }
 
   void _showLogoutDialog(BuildContext context) {

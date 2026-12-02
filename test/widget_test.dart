@@ -14,11 +14,19 @@ import 'package:nimexx/pages/genre_list_page.dart';
 import 'package:nimexx/pages/ongoing_anime_page.dart';
 import 'package:nimexx/pages/privacy_policy_page.dart';
 import 'package:nimexx/pages/release_schedule_page.dart';
+import 'package:nimexx/service/achievement_service.dart';
 import 'package:nimexx/service/active_player_service.dart';
+import 'package:nimexx/service/anilist_discovery_service.dart';
 import 'package:nimexx/service/anime_service.dart';
+import 'package:nimexx/service/app_lock_service.dart';
 import 'package:nimexx/service/banner_artwork_service.dart';
 import 'package:nimexx/service/cast_relay_service.dart';
+import 'package:nimexx/service/download_service.dart';
+import 'package:nimexx/service/favorite_service.dart';
 import 'package:nimexx/service/messaging_service.dart';
+import 'package:nimexx/service/scene_bookmark_service.dart';
+import 'package:nimexx/service/schedule_reminder_service.dart';
+import 'package:nimexx/service/watch_party_service.dart';
 import 'package:nimexx/service/remote_config_service.dart';
 import 'package:nimexx/theme/nimexx_theme.dart';
 import 'package:nimexx/widgets/common/nimexx_components.dart';
@@ -910,6 +918,60 @@ void main() {
       StreamUrlGuard.safeInlineScriptJson('</script><script>alert(1)'),
       '"\\u003c/script>\\u003cscript>alert(1)"',
     );
+  });
+
+  test('New Issue #11-#17 models & services behave safely offline', () {
+    // OfflineEpisodeItem progress & serialization
+    final dl = OfflineEpisodeItem.fromMap(const {
+      'episodeId': 'ep-1',
+      'episodeTitle': 'Episode 1',
+      'animeTitle': 'Bleach',
+      'quality': '720p',
+      'bytesDownloaded': 50,
+      'totalBytes': 100,
+      'status': 'completed',
+    });
+    expect(dl.isCompleted, isTrue);
+    expect(dl.progress, 0.5);
+
+    // WatchParty code generation
+    final roomCode = WatchPartyService.generateRoomCode();
+    expect(roomCode.length, 6);
+    expect(RegExp(r'^[A-Z0-9]{6}$').hasMatch(roomCode), isTrue);
+
+    // AniListDiscoveryService mood & season mapping
+    expect(AniListDiscoveryService.genresForMood('hype'), contains('Action'));
+    expect(AniListDiscoveryService.currentSeason(DateTime(2026, 4, 15)), ('SPRING', 2026));
+
+    // FavoriteService watchlist statuses
+    expect(FavoriteService.watchlistLabel('watching'), 'Sedang Ditonton');
+    expect(FavoriteService.watchlistLabel('plan_to_watch'), 'Rencana Tonton');
+
+    // Achievement badges & streak evaluation
+    final badges = AchievementService.instance.evaluateBadges(
+      totalEpisodes: 12,
+      totalFavorites: 10,
+      totalComments: 6,
+      streakDays: 3,
+    );
+    expect(badges.where((b) => b.unlocked).length, 4);
+
+    // SceneBookmark formatting
+    const bm = SceneBookmark(
+      id: 'b1',
+      animeEndpoint: 'one-piece',
+      animeTitle: 'One Piece',
+      episodeId: 'ep-1000',
+      episodeTitle: 'Episode 1000',
+      positionMs: 125000,
+      label: 'Gear 5',
+      createdAtMs: 1,
+    );
+    expect(bm.formattedTimestamp, '02:05');
+
+    // Weekday mapping for schedule widget & reminders
+    expect(ScheduleReminderService.indonesianWeekday(DateTime(2026, 12, 2)), 'Rabu');
+    expect(AppLockService.instance.isLocked, isFalse);
   });
 }
 
