@@ -318,6 +318,54 @@ class RemoteConfigService {
     }
   }
 
+  /// Determines whether the special Year-End Award Event banner is active.
+  ///
+  /// Supported Remote Config `award_event_mode` values:
+  /// - `'auto'` (default): active every year from Dec 1 through Jan 10.
+  /// - `'on'`: forced active at any time via Remote Config.
+  /// - `'off'`: hidden on Home (Profile Live Recap stays accessible daily).
+  static bool isAwardEventSeason({DateTime? now, String? modeOverride}) {
+    String mode = (modeOverride ?? '').trim().toLowerCase();
+    if (mode.isEmpty) {
+      if (!kIsWeb && _isInitialized) {
+        try {
+          mode = FirebaseRemoteConfig.instance
+              .getString('award_event_mode')
+              .trim()
+              .toLowerCase();
+        } catch (_) {}
+      }
+      if (mode.isEmpty) mode = 'auto';
+    }
+
+    if (mode == 'on' || mode == 'true' || mode == '1') return true;
+    if (mode == 'off' || mode == 'false' || mode == '0') return false;
+
+    final current = now ?? DateTime.now();
+    return current.month == 12 || (current.month == 1 && current.day <= 10);
+  }
+
+  /// Resolves the target recap year (Jan 1-10 still celebrates previous year).
+  static int resolveAwardEventYear({DateTime? now, int? overrideYear}) {
+    int configuredYear = overrideYear ?? 0;
+    if (configuredYear <= 0 && !kIsWeb && _isInitialized) {
+      try {
+        configuredYear =
+            FirebaseRemoteConfig.instance.getInt('award_event_year');
+      } catch (_) {}
+    }
+    if (configuredYear >= 2024) return configuredYear;
+
+    final current = now ?? DateTime.now();
+    if (current.month == 1 && current.day <= 10) {
+      return current.year - 1;
+    }
+    return current.year;
+  }
+
+  static bool get isAwardEventActive => isAwardEventSeason();
+  static int get awardEventYear => resolveAwardEventYear();
+
   static String? get maintenanceStartDate {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString(
@@ -483,6 +531,8 @@ class RemoteConfigService {
         'maintenance': false,
         'update_link': defaultUpdateLink,
         'share_award_url': defaultShareAwardUrl,
+        'award_event_mode': 'auto',
+        'award_event_year': 0,
         'maintenance_start_date': '',
         'maintenance_end_date': '',
         'maintenance_reason':

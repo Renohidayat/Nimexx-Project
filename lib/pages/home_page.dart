@@ -24,6 +24,7 @@ import '../widgets/web_app_bar.dart';
 import 'chat_history_page.dart';
 import 'collection_page.dart';
 import 'explore_page.dart';
+import 'nimexx_award_page.dart';
 import 'profile_page.dart';
 import 'search_page.dart';
 
@@ -187,6 +188,9 @@ class _BerandaTabWeb extends StatelessWidget {
               onSelected: (index) => _handleMenuSelected(context, index),
             ),
             const HeroBanner(),
+            const NimexxAwardHomeBanner(
+              padding: EdgeInsets.fromLTRB(60, 20, 60, 0),
+            ),
             const SizedBox(height: 24),
             const OngoingAnimeSection(),
             const SizedBox(height: 32),
@@ -244,6 +248,9 @@ class _BerandaTabMobile extends StatelessWidget {
               _MobileHeader(onSwitchTab: onSwitchTab),
               const SizedBox(height: 12),
               const HeroBanner(),
+              const NimexxAwardHomeBanner(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              ),
               const SizedBox(height: 18),
               const HomeDiscoverySection(),
               const SizedBox(height: 20),

@@ -11,6 +11,7 @@ import '../service/comment_service.dart';
 import '../service/notification_service.dart';
 import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
 import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/rank_badge_widget.dart';
@@ -835,7 +836,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                           totalFavorites: currentFav,
                           totalComments: commentCount,
                           streakDays: (_userData?['watchStreakDays'] as num?)?.toInt() ?? 1,
-                          year: DateTime.now().year,
+                          year: RemoteConfigService.awardEventYear,
                           topFavorites: _fallbackFavorites,
                           recentHistory: histList,
                         ),

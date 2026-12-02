@@ -1323,21 +1323,120 @@ void main() {
   testWidgets('NimexxAwardBannerCard & NimexxAwardPage render 7 interactive slides, persona & share bar', (
     tester,
   ) async {
-    bool openedAward = false;
+    // Schedule rules: Year-End Event active Dec 1 - Jan 10, regular days hidden on Home
+    expect(
+      RemoteConfigService.isAwardEventSeason(
+        now: DateTime(2026, 12, 2),
+        modeOverride: 'auto',
+      ),
+      isTrue,
+    );
+    expect(
+      RemoteConfigService.isAwardEventSeason(
+        now: DateTime(2027, 1, 5),
+        modeOverride: 'auto',
+      ),
+      isTrue,
+    );
+    expect(
+      RemoteConfigService.resolveAwardEventYear(now: DateTime(2027, 1, 5)),
+      2026,
+    );
+    expect(
+      RemoteConfigService.isAwardEventSeason(
+        now: DateTime(2026, 6, 15),
+        modeOverride: 'auto',
+      ),
+      isFalse,
+    );
+    expect(
+      RemoteConfigService.isAwardEventSeason(
+        now: DateTime(2026, 6, 15),
+        modeOverride: 'on',
+      ),
+      isTrue,
+    );
+    expect(
+      RemoteConfigService.isAwardEventSeason(
+        now: DateTime(2026, 12, 20),
+        modeOverride: 'off',
+      ),
+      isFalse,
+    );
+
+    // Home Event Banner hidden off-season, visible & dismissible when active
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('home_banner_off'),
+        theme: buildNimexxDarkTheme(),
+        home: const Scaffold(
+          body: NimexxAwardHomeBanner(forceShowEvent: false, yearOverride: 2026),
+        ),
+      ),
+    );
+    expect(find.text('NIMEXX AWARD 2026'), findsNothing);
+
+    bool homeBannerOpened = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('home_banner_on'),
         theme: buildNimexxDarkTheme(),
         home: Scaffold(
-          body: NimexxAwardBannerCard(
-            year: 2026,
-            onOpenAward: () => openedAward = true,
+          body: NimexxAwardHomeBanner(
+            forceShowEvent: true,
+            yearOverride: 2026,
+            onOpenOverride: () => homeBannerOpened = true,
           ),
         ),
       ),
     );
-    expect(find.text('Nimexx Award & Recap'), findsOneWidget);
-    expect(find.text('Buka Nimexx Award'), findsOneWidget);
-    await tester.tap(find.text('Buka Nimexx Award'));
+    expect(find.text('NIMEXX AWARD 2026'), findsOneWidget);
+    await tester.tap(find.text('Buka'));
+    await tester.pump();
+    expect(homeBannerOpened, isTrue);
+    await tester.tap(find.byTooltip('Tutup pengingat Award'));
+    await tester.pump();
+    expect(find.text('NIMEXX AWARD 2026'), findsNothing);
+
+    // Profile card renders daily Live Recap mode off-season
+    bool openedAward = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('profile_banner_live'),
+        theme: buildNimexxDarkTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NimexxAwardBannerCard(
+              year: 2026,
+              isEventActive: false,
+              onOpenAward: () => openedAward = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('REKAP LIVE 2026'), findsOneWidget);
+    expect(find.text('Lihat Rekap Live'), findsOneWidget);
+
+    // Profile card upgrades to Festive Year-End edition during December event
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('profile_banner_event'),
+        theme: buildNimexxDarkTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: NimexxAwardBannerCard(
+              year: 2026,
+              isEventActive: true,
+              onOpenAward: () => openedAward = true,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('EDISI AKHIR TAHUN 2026'), findsOneWidget);
+    expect(find.text('Nimexx Award 2026 Sudah Hadir'), findsOneWidget);
+    await tester.tap(find.text('Buka Nimexx Award 2026'));
     await tester.pumpAndSettle();
     expect(openedAward, isTrue);
 

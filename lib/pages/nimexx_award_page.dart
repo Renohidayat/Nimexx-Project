@@ -3,14 +3,18 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:hive/hive.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 import '../service/achievement_service.dart';
 import '../service/device_platform_service.dart';
+import '../service/favorite_service.dart';
+import '../service/history_service.dart';
 import '../service/rank_service.dart';
 import '../service/remote_config_service.dart';
 import '../theme/nimexx_theme.dart';
@@ -495,13 +499,17 @@ class NimexxAwardData {
 }
 
 /// Interactive Recap & Award Hero Banner Card inside ProfilePage.
+/// Always accessible daily as "Rekap Live", and highlights Year-End Event mode
+/// automatically during December-Jan 10 or via Remote Config `award_event_mode`.
 class NimexxAwardBannerCard extends StatelessWidget {
   final int year;
+  final bool isEventActive;
   final VoidCallback onOpenAward;
 
   const NimexxAwardBannerCard({
     super.key,
     required this.year,
+    this.isEventActive = false,
     required this.onOpenAward,
   });
 
@@ -517,18 +525,42 @@ class NimexxAwardBannerCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFF262F), Color(0xFFD92638), Color(0xFF991321)],
+        gradient: LinearGradient(
+          colors: isEventActive
+              ? const [Color(0xFFFF262F), Color(0xFFD92638), Color(0xFF991321)]
+              : const [Color(0xFF23283A), Color(0xFF1A1E2B), Color(0xFF131620)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.black, width: 1.4),
+        border: Border.all(
+          color: isEventActive ? Colors.black : NimexxColors.borderMedium,
+          width: 1.4,
+        ),
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: isEventActive ? const Color(0xFFFEF08A) : NimexxColors.accent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.black, width: 1.2),
+            ),
+            child: Text(
+              isEventActive ? 'EDISI AKHIR TAHUN $year' : 'REKAP LIVE $year',
+              style: GoogleFonts.oswald(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: isEventActive ? const Color(0xFF111827) : Colors.white,
+                letterSpacing: 0.9,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -537,8 +569,8 @@ class NimexxAwardBannerCard extends StatelessWidget {
                   angle: i.isEven ? -0.07 : 0.07,
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: 44,
-                    height: 48,
+                    width: 42,
+                    height: 46,
                     decoration: BoxDecoration(
                       color: digitColors[i % digitColors.length],
                       borderRadius: BorderRadius.circular(12),
@@ -555,7 +587,7 @@ class NimexxAwardBannerCard extends StatelessWidget {
                     child: Text(
                       digits[i],
                       style: GoogleFonts.oswald(
-                        fontSize: 28,
+                        fontSize: 26,
                         fontWeight: FontWeight.w800,
                         color: (i == 0 || i == 3)
                             ? const Color(0xFF111827)
@@ -568,7 +600,10 @@ class NimexxAwardBannerCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'Nimexx Award & Recap',
+            isEventActive
+                ? 'Nimexx Award $year Sudah Hadir'
+                : 'Nimexx Award & Recap',
+            textAlign: TextAlign.center,
             style: GoogleFonts.outfit(
               fontSize: 18,
               fontWeight: FontWeight.w800,
@@ -577,7 +612,9 @@ class NimexxAwardBannerCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            'Kenang perjalanan anime, persona, & lencana terbaikmu',
+            isEventActive
+                ? 'Rayakan perjalanan anime, persona, & lencana terbaikmu tahun ini'
+                : 'Pantau statistik tonton, minat utama, & kartu rekapanmu kapan saja',
             textAlign: TextAlign.center,
             style: NimexxTypography.caption(
               color: Colors.white.withValues(alpha: 0.9),
@@ -599,7 +636,7 @@ class NimexxAwardBannerCard extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'Buka Nimexx Award',
+                isEventActive ? 'Buka Nimexx Award $year' : 'Lihat Rekap Live',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
@@ -608,6 +645,226 @@ class NimexxAwardBannerCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Year-End spotlight strip displayed on Home tab ONLY during December event window
+/// (or when Remote Config `award_event_mode` is set to `'on'`).
+class NimexxAwardHomeBanner extends StatefulWidget {
+  final bool? forceShowEvent;
+  final int? yearOverride;
+  final VoidCallback? onOpenOverride;
+  final EdgeInsetsGeometry padding;
+
+  const NimexxAwardHomeBanner({
+    super.key,
+    this.forceShowEvent,
+    this.yearOverride,
+    this.onOpenOverride,
+    this.padding = const EdgeInsets.symmetric(horizontal: 16),
+  });
+
+  @override
+  State<NimexxAwardHomeBanner> createState() => _NimexxAwardHomeBannerState();
+}
+
+class _NimexxAwardHomeBannerState extends State<NimexxAwardHomeBanner> {
+  bool _dismissed = false;
+  bool _opening = false;
+
+  int get _eventYear =>
+      widget.yearOverride ?? RemoteConfigService.awardEventYear;
+
+  bool get _isEventActive =>
+      widget.forceShowEvent ?? RemoteConfigService.isAwardEventActive;
+
+  String get _dismissKey => 'award_home_dismissed_$_eventYear';
+
+  @override
+  void initState() {
+    super.initState();
+    if (Hive.isBoxOpen('api_cache')) {
+      _dismissed =
+          Hive.box('api_cache').get(_dismissKey, defaultValue: false) == true;
+    }
+  }
+
+  void _dismissForYear() {
+    if (Hive.isBoxOpen('api_cache')) {
+      Hive.box('api_cache').put(_dismissKey, true);
+    }
+    setState(() => _dismissed = true);
+  }
+
+  Future<void> _handleOpen() async {
+    if (widget.onOpenOverride != null) {
+      widget.onOpenOverride!();
+      return;
+    }
+    if (_opening) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      Navigator.pushNamed(context, '/login');
+      return;
+    }
+    setState(() => _opening = true);
+    try {
+      await NimexxAwardPage.openForUser(
+        context,
+        uid: user.uid,
+        year: _eventYear,
+      );
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isEventActive || _dismissed) {
+      return const SizedBox.shrink();
+    }
+
+    final digits = _eventYear.toString().split('');
+    const blockColors = [
+      Color(0xFFF4F5F7),
+      Color(0xFFE54B3C),
+      Color(0xFF2563EB),
+      Color(0xFFFEF08A),
+    ];
+
+    return Padding(
+      padding: widget.padding,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFF262F), Color(0xFFD92638), Color(0xFF991321)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: Colors.black, width: 1.5),
+          boxShadow: const [
+            BoxShadow(color: Colors.black, blurRadius: 0, offset: Offset(0, 4)),
+          ],
+        ),
+        child: Row(
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int i = 0; i < digits.length && i < 2; i++)
+                      _miniBlock(digits[i], blockColors[i]),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int i = 2; i < digits.length && i < 4; i++)
+                      _miniBlock(digits[i], blockColors[i]),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'NIMEXX AWARD $_eventYear',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.oswald(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
+                  ),
+                  Text(
+                    'Edisi akhir tahun hadir! Cek persona & top animemu.',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.plusJakartaSans(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            ElevatedButton(
+              onPressed: _opening ? null : _handleOpen,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF111827),
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                side: const BorderSide(color: Colors.black, width: 1.2),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              child: Text(
+                _opening ? '...' : 'Buka',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Tutup pengingat Award',
+              visualDensity: VisualDensity.compact,
+              onPressed: _dismissForYear,
+              icon: const Icon(
+                Icons.close_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _miniBlock(String digit, Color bg) {
+    final isDarkText = bg == const Color(0xFFF4F5F7) ||
+        bg == const Color(0xFFFEF08A);
+    return Container(
+      width: 21,
+      height: 21,
+      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: Colors.black, width: 1.1),
+      ),
+      child: Text(
+        digit,
+        style: GoogleFonts.oswald(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          color: isDarkText ? const Color(0xFF111827) : Colors.white,
+          height: 1.0,
+        ),
       ),
     );
   }
@@ -637,6 +894,73 @@ class NimexxAwardPage extends StatefulWidget {
           child: NimexxAwardPage(data: data),
         ),
         transitionDuration: const Duration(milliseconds: 280),
+      ),
+    );
+  }
+
+  /// Shared Firestore loader used by ProfilePage and Home year-end spotlight
+  /// so Award metrics are never duplicated or capped at 40 episodes.
+  static Future<void> openForUser(
+    BuildContext context, {
+    required String uid,
+    String? displayName,
+    String? photoUrl,
+    int? userLevel,
+    String? rankCode,
+    int? commentCount,
+    int? year,
+  }) async {
+    final results = await Future.wait([
+      FavoriteService.getUserFavorites(uid),
+      HistoryService().getUserWatchHistory(uid),
+      FirebaseFirestore.instance.collection('users').doc(uid).get(),
+    ]);
+    if (!context.mounted) return;
+
+    final favs = results[0] as List<Map<String, dynamic>>;
+    final historyItems = results[1] as List<Map<String, dynamic>>;
+    final userDoc = results[2] as DocumentSnapshot<Map<String, dynamic>>;
+    final userData = userDoc.data() ?? const <String, dynamic>{};
+
+    final resolvedName = (displayName != null && displayName.trim().isNotEmpty)
+        ? displayName.trim()
+        : (userData['displayName'] ?? userData['name'] ?? 'Pengguna Nimexx')
+            .toString();
+    final resolvedPhoto = (photoUrl != null && photoUrl.trim().isNotEmpty)
+        ? photoUrl.trim()
+        : (userData['photoUrl'] ?? '').toString();
+    final resolvedLevel =
+        userLevel ?? (userData['level'] as num?)?.toInt() ?? 1;
+    final resolvedRank = (rankCode != null && rankCode.trim().isNotEmpty)
+        ? rankCode.trim()
+        : (userData['active_badge'] ?? 'E').toString();
+
+    final syncedEp = (userData['synced_episodes'] as num?)?.toInt() ?? 0;
+    final totalEp = historyItems.length > syncedEp ? historyItems.length : syncedEp;
+    final syncedComments = (userData['synced_comments'] as num?)?.toInt() ?? 0;
+    final resolvedComments = commentCount ??
+        ((userData['my_comments'] is List)
+            ? (userData['my_comments'] as List).length
+            : syncedComments);
+
+    final remoteStreak = (userData['watchStreakDays'] as num?)?.toInt() ?? 0;
+    final localStreak = AchievementService.instance.watchStreakDays;
+    final streak = localStreak > remoteStreak ? localStreak : remoteStreak;
+
+    await open(
+      context,
+      data: NimexxAwardData(
+        displayName: resolvedName,
+        photoUrl: resolvedPhoto,
+        userLevel: resolvedLevel,
+        rankCode: resolvedRank,
+        totalEpisodes: totalEp,
+        totalFavorites: favs.length,
+        totalComments: resolvedComments,
+        streakDays: streak > 0 ? streak : 1,
+        year: year ?? RemoteConfigService.awardEventYear,
+        topFavorites: favs,
+        recentHistory: historyItems,
       ),
     );
   }

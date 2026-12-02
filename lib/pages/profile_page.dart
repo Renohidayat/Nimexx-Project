@@ -3,7 +3,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
-import '../service/achievement_service.dart';
 import '../service/app_lock_service.dart';
 import '../service/auth_service.dart';
 import '../service/comment_service.dart';
@@ -11,6 +10,7 @@ import '../service/favorite_service.dart';
 import '../service/history_service.dart';
 import '../service/notification_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
 import '../service/schedule_reminder_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_anime_image.dart';
@@ -1273,38 +1273,16 @@ class _ProfilePageState extends State<ProfilePage> {
     required String photoUrl,
     required int userLevel,
     required String rankCode,
-  }) async {
-    final results = await Future.wait([
-      FavoriteService.getUserFavorites(uid),
-      HistoryService().getUserWatchHistory(uid),
-      FirebaseFirestore.instance.collection('users').doc(uid).get(),
-    ]);
-    final favs = results[0] as List<Map<String, dynamic>>;
-    final historyItems = results[1] as List<Map<String, dynamic>>;
-    final userDoc = results[2] as DocumentSnapshot<Map<String, dynamic>>;
-    final userData = userDoc.data() ?? const <String, dynamic>{};
-    final syncedEp = (userData['synced_episodes'] as num?)?.toInt() ?? 0;
-    final totalEp = historyItems.length > syncedEp ? historyItems.length : syncedEp;
-    final remoteStreak = (userData['watchStreakDays'] as num?)?.toInt() ?? 0;
-    final localStreak = AchievementService.instance.watchStreakDays;
-    final streak = localStreak > remoteStreak ? localStreak : remoteStreak;
-
-    if (!mounted) return;
-    await NimexxAwardPage.open(
+  }) {
+    return NimexxAwardPage.openForUser(
       context,
-      data: NimexxAwardData(
-        displayName: displayName,
-        photoUrl: photoUrl,
-        userLevel: userLevel,
-        rankCode: rankCode,
-        totalEpisodes: totalEp,
-        totalFavorites: favs.length,
-        totalComments: _userComments.length,
-        streakDays: streak > 0 ? streak : 1,
-        year: DateTime.now().year,
-        topFavorites: favs,
-        recentHistory: historyItems,
-      ),
+      uid: uid,
+      displayName: displayName,
+      photoUrl: photoUrl,
+      userLevel: userLevel,
+      rankCode: rankCode,
+      commentCount: _userComments.length,
+      year: RemoteConfigService.awardEventYear,
     );
   }
 
@@ -1315,11 +1293,15 @@ class _ProfilePageState extends State<ProfilePage> {
     required int userLevel,
     required String rankCode,
   }) {
+    final isEventActive = RemoteConfigService.isAwardEventActive;
+    final awardYear = RemoteConfigService.awardEventYear;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         NimexxAwardBannerCard(
-          year: DateTime.now().year,
+          year: awardYear,
+          isEventActive: isEventActive,
           onOpenAward: () => _openAwardShowcase(
             uid: uid,
             displayName: displayName,
