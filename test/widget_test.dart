@@ -11,6 +11,7 @@ import 'package:nimexx/model/ongoing_anime.dart';
 import 'package:nimexx/pages/completed_anime_page.dart';
 import 'package:nimexx/pages/explore_page.dart';
 import 'package:nimexx/pages/genre_list_page.dart';
+import 'package:nimexx/pages/nimexx_award_page.dart';
 import 'package:nimexx/pages/ongoing_anime_page.dart';
 import 'package:nimexx/pages/privacy_policy_page.dart';
 import 'package:nimexx/pages/release_schedule_page.dart';
@@ -1317,6 +1318,114 @@ void main() {
       AniListDiscoveryService.seasonalCacheKeyFor('FALL', 2026),
       isNot(AniListDiscoveryService.seasonalCacheKeyFor('WINTER', 2027)),
     );
+  });
+
+  testWidgets('NimexxAwardBannerCard & NimexxAwardPage render 6 interactive slides and share bar', (
+    tester,
+  ) async {
+    bool openedAward = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNimexxDarkTheme(),
+        home: Scaffold(
+          body: NimexxAwardBannerCard(
+            year: 2026,
+            onOpenAward: () => openedAward = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Nimexx Award & Recap'), findsOneWidget);
+    expect(find.text('Buka Nimexx Award'), findsOneWidget);
+    await tester.tap(find.text('Buka Nimexx Award'));
+    await tester.pumpAndSettle();
+    expect(openedAward, isTrue);
+
+    const data = NimexxAwardData(
+      displayName: 'Reno',
+      userLevel: 35,
+      rankCode: 'C',
+      totalEpisodes: 24,
+      totalFavorites: 12,
+      totalComments: 8,
+      streakDays: 5,
+      year: 2026,
+      topFavorites: [
+        {
+          'title': 'Dandadan',
+          'endpoint': 'dandadan',
+          'thumb': 'https://s4.anilist.co/cover/dandadan.jpg',
+        },
+        {
+          'title': 'Frieren',
+          'endpoint': 'frieren',
+          'thumb': 'https://s4.anilist.co/cover/frieren.jpg',
+        },
+      ],
+      recentHistory: [
+        {
+          'animeTitle': 'Solo Leveling',
+          'title': 'Episode 12',
+          'animeEndpoint': 'solo',
+          'thumb': 'https://s4.anilist.co/cover/solo-leveling.jpg',
+        },
+      ],
+    );
+    expect(data.hoursWatched, '9.6');
+    expect(data.showcaseFavorites.length, 3);
+    expect(data.buildShareSummaryText(), contains('Nimexx Award 2026'));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNimexxDarkTheme(),
+        home: const NimexxAwardPage(data: data, autoAdvance: false),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Slide 1: Opener
+    expect(find.text('Tahun luar biasa di Nimexx pun berlalu'), findsOneWidget);
+    expect(find.text('Bagikan'), findsOneWidget);
+
+    // Advance via tapping right edge to Slide 2: Favorites
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('ANIME FAVORIT'), findsOneWidget);
+    expect(find.text('DANDADAN'), findsOneWidget);
+
+    // Slide 3: Interactive 3D Metallic Plaque + drag gesture
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Geser kartu untuk efek 3D'), findsOneWidget);
+    await tester.drag(find.text('Dandadan'), const Offset(40, -25));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Slide 4: Crimson LED watch stats
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.text('STATISTIK TONTON'), findsOneWidget);
+    expect(find.text('24 EPISODE'), findsOneWidget);
+
+    // Slide 5: Spiral Calendar + interactive tab tap
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('KALENDER TONTONANMU'), findsOneWidget);
+    expect(find.text('REKAMAN TERBARU'), findsOneWidget);
+    await tester.tap(find.text('REKAMAN TERBARU'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Slide 6: Final Collectible Award Trophy & Badges card (via header next control)
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('PENGHARGAAN NIMEXX'), findsOneWidget);
+    expect(find.text('Maraton 10 Ep'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 6));
   });
 }
 

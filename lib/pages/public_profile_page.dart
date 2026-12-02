@@ -16,6 +16,7 @@ import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
 import 'anime_detail_page.dart';
 import 'episode_page.dart';
+import 'nimexx_award_page.dart';
 
 class PublicProfilePage extends StatefulWidget {
   final String userId;
@@ -798,6 +799,50 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  ActionChip(
+                    avatar: const Icon(
+                      Icons.emoji_events_rounded,
+                      size: 16,
+                      color: Color(0xFFFFD700),
+                    ),
+                    label: const Text(
+                      'Lihat Kartu Award & Recap',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    backgroundColor: const Color(0xFF1B202E),
+                    side: BorderSide(
+                      color: primaryOrange.withValues(alpha: 0.55),
+                    ),
+                    onPressed: () {
+                      final histList = pubHistCheck is List
+                          ? pubHistCheck
+                              .whereType<Map>()
+                              .map((e) => Map<String, dynamic>.from(e))
+                              .toList()
+                          : const <Map<String, dynamic>>[];
+                      NimexxAwardPage.open(
+                        context,
+                        data: NimexxAwardData(
+                          displayName: displayName,
+                          photoUrl: photoUrl,
+                          userLevel: activeLevel,
+                          rankCode: activeBadgeCode,
+                          totalEpisodes: epCount,
+                          totalFavorites: favCount,
+                          totalComments: commentCount,
+                          streakDays: 1,
+                          year: DateTime.now().year,
+                          topFavorites: _fallbackFavorites,
+                          recentHistory: histList,
+                        ),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 12),
 
                   // 4. Info Teman di Bawah Badge dan Level

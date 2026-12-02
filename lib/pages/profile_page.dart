@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../service/achievement_service.dart';
 import '../service/app_lock_service.dart';
 import '../service/auth_service.dart';
 import '../service/comment_service.dart';
@@ -17,13 +18,13 @@ import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/rank_badge_widget.dart';
-import '../widgets/wrapped_summary_sheet.dart';
 import 'anime_detail_page.dart';
 import 'chat_history_page.dart';
 import 'edit_profile_page.dart';
 import 'episode_page.dart';
 import 'friend_list_page.dart';
 import 'leaderboard_page.dart';
+import 'nimexx_award_page.dart';
 import 'privacy_policy_page.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -746,8 +747,11 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                       const SizedBox(height: 14),
                       _buildFeatureAndSecurityStrip(
-                        _currentUser.uid,
-                        _currentUser.displayName ?? 'Pengguna',
+                        uid: _currentUser.uid,
+                        displayName: displayName,
+                        photoUrl: photoUrl,
+                        userLevel: userLevel,
+                        rankCode: activeBadge,
                       ),
                       const SizedBox(height: 14),
                       // Segmented Activity Tabs
@@ -1263,83 +1267,113 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildFeatureAndSecurityStrip(String uid, String displayName) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          ActionChip(
-            avatar: const Icon(Icons.auto_awesome_rounded,
-                size: 16, color: NimexxColors.accentBright),
-            label: const Text('Nimexx Wrapped',
-                style: TextStyle(color: Colors.white, fontSize: 12)),
-            backgroundColor: NimexxColors.surface,
-            side: BorderSide(
-                color: NimexxColors.accentBright.withValues(alpha: 0.45)),
-            onPressed: () async {
-              final favs = await FavoriteService.getUserFavorites(uid);
-              final histSnap = await FirebaseFirestore.instance
-                  .collection('watch_history')
-                  .doc(uid)
-                  .collection('history')
-                  .get();
-              if (!mounted) return;
-              await showNimexxWrappedDialog(
-                context,
-                displayName: displayName,
-                totalEpisodes: histSnap.docs.length,
-                totalFavorites: favs.length,
-                totalComments: _userComments.length,
-                topFavorites: favs,
-              );
-            },
+  Future<void> _openAwardShowcase({
+    required String uid,
+    required String displayName,
+    required String photoUrl,
+    required int userLevel,
+    required String rankCode,
+  }) async {
+    final favs = await FavoriteService.getUserFavorites(uid);
+    final histSnap = await FirebaseFirestore.instance
+        .collection('watch_history')
+        .doc(uid)
+        .collection('history')
+        .orderBy('watchedAt', descending: true)
+        .limit(40)
+        .get();
+    final historyItems = histSnap.docs.map((d) => d.data()).toList();
+    if (!mounted) return;
+    await NimexxAwardPage.open(
+      context,
+      data: NimexxAwardData(
+        displayName: displayName,
+        photoUrl: photoUrl,
+        userLevel: userLevel,
+        rankCode: rankCode,
+        totalEpisodes: histSnap.docs.length,
+        totalFavorites: favs.length,
+        totalComments: _userComments.length,
+        streakDays: AchievementService.instance.watchStreakDays,
+        year: DateTime.now().year,
+        topFavorites: favs,
+        recentHistory: historyItems,
+      ),
+    );
+  }
+
+  Widget _buildFeatureAndSecurityStrip({
+    required String uid,
+    required String displayName,
+    required String photoUrl,
+    required int userLevel,
+    required String rankCode,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        NimexxAwardBannerCard(
+          year: DateTime.now().year,
+          onOpenAward: () => _openAwardShowcase(
+            uid: uid,
+            displayName: displayName,
+            photoUrl: photoUrl,
+            userLevel: userLevel,
+            rankCode: rankCode,
           ),
-          const SizedBox(width: 8),
-          ListenableBuilder(
-            listenable: AppLockService.instance,
-            builder: (_, __) {
-              final lockedOn = AppLockService.instance.isLockEnabled;
-              return ActionChip(
-                avatar: Icon(
-                  lockedOn ? Icons.lock_rounded : Icons.lock_open_rounded,
-                  size: 16,
-                  color: lockedOn ? NimexxColors.success : Colors.white70,
-                ),
-                label: Text(
-                  lockedOn ? 'Kunci App: Aktif' : 'Kunci App',
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
-                ),
+        ),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ListenableBuilder(
+                listenable: AppLockService.instance,
+                builder: (_, __) {
+                  final lockedOn = AppLockService.instance.isLockEnabled;
+                  return ActionChip(
+                    avatar: Icon(
+                      lockedOn ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      size: 16,
+                      color: lockedOn ? NimexxColors.success : Colors.white70,
+                    ),
+                    label: Text(
+                      lockedOn ? 'Kunci App: Aktif' : 'Kunci App',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                    backgroundColor: NimexxColors.surface,
+                    side: const BorderSide(color: NimexxColors.borderSubtle),
+                    onPressed: _openAppLockSettingsDialog,
+                  );
+                },
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(Icons.notifications_active_outlined,
+                    size: 16, color: NimexxColors.warning),
+                label: const Text('Widget & Pengingat',
+                    style: TextStyle(color: Colors.white, fontSize: 12)),
                 backgroundColor: NimexxColors.surface,
                 side: const BorderSide(color: NimexxColors.borderSubtle),
-                onPressed: _openAppLockSettingsDialog,
-              );
-            },
+                onPressed: () async {
+                  final today = await ScheduleReminderService.instance
+                      .syncTodayWidgetAndReminders();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        today.isEmpty
+                            ? 'Widget Home diperbarui (belum ada rilis favorit hari ini).'
+                            : 'Widget Home disinkronkan (${today.length} anime hari ini).',
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          ActionChip(
-            avatar: const Icon(Icons.notifications_active_outlined,
-                size: 16, color: NimexxColors.warning),
-            label: const Text('Widget & Pengingat',
-                style: TextStyle(color: Colors.white, fontSize: 12)),
-            backgroundColor: NimexxColors.surface,
-            side: const BorderSide(color: NimexxColors.borderSubtle),
-            onPressed: () async {
-              final today = await ScheduleReminderService.instance
-                  .syncTodayWidgetAndReminders();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    today.isEmpty
-                        ? 'Widget Home diperbarui (belum ada rilis favorit hari ini).'
-                        : 'Widget Home disinkronkan (${today.length} anime hari ini).',
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
