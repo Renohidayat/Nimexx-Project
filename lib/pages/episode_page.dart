@@ -8,6 +8,7 @@ import '../model/episode_detail.dart';
 import '../model/anime_detail.dart';
 import '../service/achievement_service.dart';
 import '../service/active_player_service.dart';
+import '../service/analytics_service.dart';
 import '../service/anime_service.dart';
 import '../service/cast_relay_service.dart';
 import '../service/download_service.dart';
@@ -1174,6 +1175,8 @@ class _EpisodePageState extends State<EpisodePage>
   Future<void> _recordWatchHistoryAndExp() async {
     try {
       unawaited(AchievementService.instance.recordWatchToday());
+      unawaited(AnalyticsService.instance.trackDailyActive());
+      unawaited(AnalyticsService.instance.trackVideoPlay());
       await HistoryService().saveWatchHistory(
         episodeId: widget.endpoint,
         episodeTitle: widget.episodeTitle,

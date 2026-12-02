@@ -16,6 +16,7 @@ import 'package:nimexx/pages/privacy_policy_page.dart';
 import 'package:nimexx/pages/release_schedule_page.dart';
 import 'package:nimexx/service/achievement_service.dart';
 import 'package:nimexx/service/active_player_service.dart';
+import 'package:nimexx/service/analytics_service.dart';
 import 'package:nimexx/service/anilist_discovery_service.dart';
 import 'package:nimexx/service/anime_service.dart';
 import 'package:nimexx/service/app_lock_service.dart';
@@ -972,6 +973,95 @@ void main() {
     // Weekday mapping for schedule widget & reminders
     expect(ScheduleReminderService.indonesianWeekday(DateTime(2026, 12, 2)), 'Rabu');
     expect(AppLockService.instance.isLocked, isFalse);
+  });
+
+  test('AnalyticsService.aggregateSummary computes DAU, WAU, MAU, stickiness & ad impressions', () {
+    expect(AnalyticsService.dateKeyFor(DateTime(2026, 12, 2)), '2026-12-02');
+
+    final emptySummary = AnalyticsService.aggregateSummary(
+      const [],
+      now: DateTime(2026, 12, 2),
+    );
+    expect(emptySummary.dauToday, 0);
+    expect(emptySummary.wau7Days, 0);
+    expect(emptySummary.mau30Days, 0);
+    expect(emptySummary.stickinessPercent, 0.0);
+    expect(emptySummary.avgPlaysPerActiveUser, 0.0);
+    expect(emptySummary.todayAdImpressions, 0);
+
+    final summary = AnalyticsService.aggregateSummary(
+      const [
+        DailyTrafficPoint(
+          dateKey: '2026-12-02',
+          dau: 2,
+          sessions: 5,
+          videoPlays: 7,
+          activeUids: ['u1', 'u2'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-12-01',
+          dau: 2,
+          sessions: 4,
+          videoPlays: 3,
+          activeUids: ['u2', 'u3'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-30',
+          dau: 1,
+          sessions: 2,
+          videoPlays: 1,
+          activeUids: ['u3'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-29',
+          dau: 1,
+          sessions: 1,
+          videoPlays: 1,
+          activeUids: ['u1'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-28',
+          dau: 1,
+          sessions: 1,
+          videoPlays: 1,
+          activeUids: ['u2'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-27',
+          dau: 1,
+          sessions: 1,
+          videoPlays: 1,
+          activeUids: ['u3'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-26',
+          dau: 1,
+          sessions: 1,
+          videoPlays: 1,
+          activeUids: ['u1'],
+        ),
+        DailyTrafficPoint(
+          dateKey: '2026-11-20',
+          dau: 2,
+          sessions: 3,
+          videoPlays: 4,
+          activeUids: ['u4', 'u5'],
+        ),
+      ],
+      now: DateTime(2026, 12, 2),
+    );
+
+    expect(summary.dailySeries.first.dateKey, '2026-11-20');
+    expect(summary.dailySeries.last.dateKey, '2026-12-02');
+    expect(summary.dauToday, 2);
+    expect(summary.wau7Days, 3); // u1, u2, u3 in latest 7 days
+    expect(summary.mau30Days, 5); // u1..u5 across all points
+    expect(summary.todaySessions, 5);
+    expect(summary.todayVideoPlays, 7);
+    expect(summary.todayAdImpressions, 12);
+    expect(summary.dailySeries.last.estimatedAdImpressions, 12);
+    expect(summary.stickinessPercent, closeTo(40.0, 0.01));
+    expect(summary.avgPlaysPerActiveUser, closeTo(3.5, 0.01));
   });
 }
 

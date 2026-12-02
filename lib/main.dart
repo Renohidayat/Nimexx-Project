@@ -33,6 +33,7 @@ import 'pages/notifications_page.dart';
 import 'pages/ongoing_anime_page.dart';
 import 'pages/privacy_policy_page.dart';
 import 'pages/profile_page.dart';
+import 'service/analytics_service.dart';
 import 'service/app_lock_service.dart';
 import 'service/schedule_reminder_service.dart';
 import 'pages/public_profile_page.dart';
@@ -89,6 +90,7 @@ Future<void> main() async {
 
 Future<void> _initPostLaunchServices() async {
   await _setFirebasePersistence();
+  unawaited(AnalyticsService.instance.trackDailyActive());
   unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
   try {
     await MessagingService.init();

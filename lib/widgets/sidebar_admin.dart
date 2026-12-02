@@ -1,158 +1,281 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../service/auth_service.dart';
+import '../theme/nimexx_theme.dart';
 
-class AdminSidebar extends StatelessWidget {
+class _AdminNavEntry {
+  final String route;
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+
+  const _AdminNavEntry({
+    required this.route,
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
+  });
+}
+
+const List<_AdminNavEntry> _kAdminNavItems = [
+  _AdminNavEntry(
+    route: '/admin/dashboard',
+    label: 'Ringkasan & Trafik',
+    icon: Icons.analytics_outlined,
+    activeIcon: Icons.analytics_rounded,
+  ),
+  _AdminNavEntry(
+    route: '/admin/statistics',
+    label: 'Kesiapan Ads & Data',
+    icon: Icons.bar_chart_outlined,
+    activeIcon: Icons.bar_chart_rounded,
+  ),
+  _AdminNavEntry(
+    route: '/admin/comments',
+    label: 'Moderasi & Laporan',
+    icon: Icons.shield_outlined,
+    activeIcon: Icons.shield_rounded,
+  ),
+  _AdminNavEntry(
+    route: '/admin/users',
+    label: 'Pengguna',
+    icon: Icons.people_outline_rounded,
+    activeIcon: Icons.people_rounded,
+  ),
+];
+
+/// Shared Obsidian Cinema responsive shell for all Nimexx Admin pages.
+class AdminScaffold extends StatelessWidget {
   final String currentRoute;
+  final String title;
+  final String? subtitle;
+  final List<Widget>? actions;
+  final Widget body;
 
-  const AdminSidebar({super.key, required this.currentRoute});
+  const AdminScaffold({
+    super.key,
+    required this.currentRoute,
+    required this.title,
+    this.subtitle,
+    this.actions,
+    required this.body,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Drawer(
-      child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF131620), Color(0xFF0B0D13)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
+    final isWide = MediaQuery.of(context).size.width >= 900;
+
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      drawer: isWide ? null : AdminSidebar(currentRoute: currentRoute),
+      appBar: AppBar(
+        backgroundColor: NimexxColors.surface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: NimexxColors.borderSubtle),
         ),
-        child: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
+        iconTheme: const IconThemeData(color: NimexxColors.textPrimary),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Branding dengan logo PNG
-            ListTile(
-              leading: Image.asset(
-                'assets/images/logo.png', // GANTI dengan path gambar kamu
-                width: 32,
-                height: 32,
-                fit: BoxFit.contain,
+            Text(
+              title,
+              style: NimexxTypography.title().copyWith(fontSize: 17),
+            ),
+            if (subtitle != null && subtitle!.isNotEmpty)
+              Text(
+                subtitle!,
+                style: NimexxTypography.caption(color: NimexxColors.textMuted),
               ),
-              title: const Text(
-                'NimeXx',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFFE54B3C),
+          ],
+        ),
+        actions: actions,
+      ),
+      body: isWide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 244,
+                  child: AdminSidebar(currentRoute: currentRoute, embedded: true),
                 ),
-              ),
-            ),
-            const SizedBox(height: 32),
+                Container(width: 1, color: NimexxColors.borderSubtle),
+                Expanded(child: body),
+              ],
+            )
+          : body,
+    );
+  }
+}
 
-            // Navigasi
-            _navItem(
-              context,
-              currentRoute,
-              icon: Icons.dashboard,
-              label: 'Dashboard',
-              route: '/admin/dashboard',
-            ),
-            _navItem(
-              context,
-              currentRoute,
-              icon: Icons.analytics,
-              label: 'Statistik Detail',
-              route: '/admin/statistics',
-            ),
-            _navItem(
-              context,
-              currentRoute,
-              icon: Icons.comment,
-              label: 'Komentar',
-              route: '/admin/comments',
-            ),
-            _navItem(
-              context,
-              currentRoute,
-              icon: Icons.people,
-              label: 'User',
-              route: '/admin/users',
-            ),
+class AdminSidebar extends StatelessWidget {
+  final String currentRoute;
+  final bool embedded;
 
-            const Divider(color: Colors.white24, height: 32),
+  const AdminSidebar({
+    super.key,
+    required this.currentRoute,
+    this.embedded = false,
+  });
 
-            // Logout
-            ListTile(
-              leading: const Icon(Icons.logout, color: Colors.redAccent),
-              title: const Text(
-                'Logout',
-                style: TextStyle(
-                  color: Colors.redAccent,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              onTap: () async {
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder:
-                      (context) => AlertDialog(
-                        title: const Text('Konfirmasi Logout'),
-                        content: const Text('Apakah Anda yakin ingin keluar?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(false),
-                            child: const Text('Batal'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.of(context).pop(true),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.redAccent,
-                            ),
-                            child: const Text('Logout'),
-                          ),
-                        ],
+  @override
+  Widget build(BuildContext context) {
+    final content = Container(
+      color: NimexxColors.surface,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              child: Row(
+                children: [
+                  Image.asset(
+                    'assets/images/logo.png',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.contain,
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Nimexx Studio',
+                        style: NimexxTypography.subtitle(),
                       ),
-                );
-
-                if (confirm == true) {
-                  await FirebaseAuth.instance.signOut();
-                  if (context.mounted) {
-                    Navigator.pushReplacementNamed(context, '/');
-                  }
-                }
-              },
+                      Text(
+                        'Panel Operasional',
+                        style: NimexxTypography.caption(
+                          color: NimexxColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: NimexxColors.borderSubtle),
+            const SizedBox(height: 12),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                itemCount: _kAdminNavItems.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 4),
+                itemBuilder: (context, idx) {
+                  final item = _kAdminNavItems[idx];
+                  final selected = currentRoute == item.route;
+                  return Material(
+                    color: selected
+                        ? NimexxColors.accentSoft
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                      onTap: () {
+                        if (!embedded) Navigator.pop(context);
+                        if (!selected) {
+                          Navigator.pushReplacementNamed(context, item.route);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              selected ? item.activeIcon : item.icon,
+                              size: 20,
+                              color: selected
+                                  ? NimexxColors.accentBright
+                                  : NimexxColors.textSecondary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                style: NimexxTypography.body(
+                                  color: selected
+                                      ? NimexxColors.textPrimary
+                                      : NimexxColors.textSecondary,
+                                ).copyWith(
+                                  fontWeight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 1, color: NimexxColors.borderSubtle),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                    ),
+                    leading: const Icon(
+                      Icons.open_in_new_rounded,
+                      size: 18,
+                      color: NimexxColors.textSecondary,
+                    ),
+                    title: Text(
+                      'Lihat App User',
+                      style: NimexxTypography.body(
+                        color: NimexxColors.textSecondary,
+                      ),
+                    ),
+                    onTap: () {
+                      if (!embedded) Navigator.pop(context);
+                      Navigator.pushReplacementNamed(context, '/home');
+                    },
+                  ),
+                  ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                    ),
+                    leading: const Icon(
+                      Icons.logout_rounded,
+                      size: 18,
+                      color: NimexxColors.danger,
+                    ),
+                    title: Text(
+                      'Keluar Akun',
+                      style: NimexxTypography.body(color: NimexxColors.danger),
+                    ),
+                    onTap: () async {
+                      await AuthService().signOut();
+                      if (context.mounted) {
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          '/',
+                          (route) => false,
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
-  }
 
-  /// Navigasi Sidebar
-  Widget _navItem(
-    BuildContext context,
-    String currentRoute, {
-    required IconData icon,
-    required String label,
-    required String route,
-  }) {
-    final bool isSelected = currentRoute == route;
-
-    return ListTile(
-      selected: isSelected,
-      selectedTileColor: const Color(0xFFE54B3C).withValues(alpha: 0.14),
-      leading: Icon(
-        icon,
-        color: isSelected ? const Color(0xFFE54B3C) : const Color(0xFFF4F5F7),
-      ),
-      title: Text(
-        label,
-        style: TextStyle(
-          color: isSelected ? const Color(0xFFE54B3C) : const Color(0xFFF4F5F7),
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        ),
-      ),
-      onTap: () {
-        Navigator.pop(context); // Tutup drawer dulu
-
-        if (!isSelected) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              Navigator.pushReplacementNamed(context, route);
-            }
-          });
-        }
-      },
-    );
+    if (embedded) return content;
+    return Drawer(backgroundColor: NimexxColors.surface, child: content);
   }
 }
