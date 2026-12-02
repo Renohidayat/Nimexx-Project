@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../pages/episode_page.dart';
 import '../service/download_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_state_view.dart';
 
 /// Displays queued, downloading, paused, and completed offline episode downloads.
@@ -78,19 +79,16 @@ class OfflineDownloadsView extends StatelessWidget {
                       width: 60,
                       height: 80,
                       color: NimexxColors.surfaceElevated,
-                      child: item.thumbUrl.startsWith('http')
-                          ? Image.network(
-                              item.thumbUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const Icon(
-                                Icons.movie_rounded,
-                                color: Colors.white54,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.movie_rounded,
-                              color: Colors.white54,
-                            ),
+                      child: NimexxAnimeImage(
+                        imageUrl: item.thumbUrl,
+                        title: item.animeTitle,
+                        endpoint: item.animeEndpoint,
+                        fit: BoxFit.cover,
+                        fallback: const Icon(
+                          Icons.movie_rounded,
+                          color: Colors.white54,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),

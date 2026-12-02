@@ -20,6 +20,7 @@ import 'package:nimexx/service/analytics_service.dart';
 import 'package:nimexx/service/anilist_discovery_service.dart';
 import 'package:nimexx/service/anime_service.dart';
 import 'package:nimexx/service/app_lock_service.dart';
+import 'package:nimexx/service/artwork_recovery_service.dart';
 import 'package:nimexx/service/banner_artwork_service.dart';
 import 'package:nimexx/service/cast_relay_service.dart';
 import 'package:nimexx/service/chat_service.dart';
@@ -1246,6 +1247,105 @@ void main() {
     expect(find.text('Dandadan'), findsOneWidget);
     expect(find.text('Gabung'), findsOneWidget);
   });
+
+  test('ArtworkRecoveryService canonicalizes proxy URLs, migrates old hosts, and heals broken images', () async {
+    expect(
+      ArtworkRecoveryService.extractCanonicalSourceUrl(
+        'https://old-api.vercel.app/api/v1/proxy-image?url=https%3A%2F%2Fcdn.myanimelist.net%2Fimages%2Fanime%2F1584%2F143719.jpg',
+      ),
+      'https://cdn.myanimelist.net/images/anime/1584/143719.jpg',
+    );
+    expect(
+      ArtworkRecoveryService.extractCanonicalSourceUrl('/uploads/relative-old.jpg'),
+      '',
+    );
+
+    expect(
+      ArtworkRecoveryService.deriveSearchTitle(
+        title: 'One Piece Episode 1120 (Sub Indo)',
+        endpoint: 'one-piece-sub-indo',
+      ),
+      'One Piece',
+    );
+    expect(
+      ArtworkRecoveryService.deriveSearchTitle(
+        title: 'Anime',
+        endpoint: 'sousou-no-frieren-sub-indo',
+      ),
+      'sousou no frieren',
+    );
+
+    final svc = ArtworkRecoveryService.forTesting(client: _FakeRecoveryHttpClient());
+
+    // Old proxy URL from retired domain gets rewritten to current activeBaseUrl immediately
+    final migrated = svc.resolveDisplayUrl(
+      'https://legacy-nimexx.vercel.app/api/v1/proxy-image?url=https%3A%2F%2Fcdn.myanimelist.net%2Fimages%2Fanime%2F1.jpg',
+      title: 'Dandadan',
+      activeBaseUrl: 'https://ylnime-api.vercel.app/api/v1',
+    );
+    expect(
+      migrated,
+      'https://ylnime-api.vercel.app/api/v1/proxy-image?url=https%3A%2F%2Fcdn.myanimelist.net%2Fimages%2Fanime%2F1.jpg',
+    );
+
+    // Dead scraper URL (e.g. otakudesu.blog) recovers clean AniList cover & caches it
+    final recovered = await svc.recoverCoverUrl(
+      title: 'Sousou no Frieren (Sub Indo)',
+      endpoint: 'frieren-sub-indo',
+      brokenUrl: 'https://otakudesu.blog/wp-content/uploads/frieren.jpg',
+      activeBaseUrl: 'https://ylnime-api.vercel.app/api/v1',
+    );
+    expect(recovered, 'https://s4.anilist.co/cover/frieren-hd.jpg');
+    expect(
+      svc.getCachedRecoveredUrl(
+        title: 'Sousou no Frieren (Sub Indo)',
+        endpoint: 'frieren-sub-indo',
+      ),
+      'https://s4.anilist.co/cover/frieren-hd.jpg',
+    );
+
+    // Seasonal cache keys automatically roll over across years and seasons
+    expect(
+      AniListDiscoveryService.currentSeason(DateTime(2026, 12, 2)),
+      ('FALL', 2026),
+    );
+    expect(
+      AniListDiscoveryService.currentSeason(DateTime(2027, 1, 1)),
+      ('WINTER', 2027),
+    );
+    expect(
+      AniListDiscoveryService.seasonalCacheKeyFor('FALL', 2026),
+      isNot(AniListDiscoveryService.seasonalCacheKeyFor('WINTER', 2027)),
+    );
+  });
+}
+
+class _FakeRecoveryHttpClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    String body = '{}';
+    if (request.url.host == 'graphql.anilist.co') {
+      body = jsonEncode({
+        'data': {
+          'Page': {
+            'media': [
+              {
+                'title': {
+                  'romaji': 'Sousou no Frieren',
+                  'english': "Frieren: Beyond Journey's End",
+                },
+                'synonyms': ['Frieren'],
+                'coverImage': {
+                  'extraLarge': 'https://s4.anilist.co/cover/frieren-hd.jpg',
+                },
+              },
+            ],
+          },
+        },
+      });
+    }
+    return http.StreamedResponse(Stream<List<int>>.value(utf8.encode(body)), 200);
+  }
 }
 
 class _FakeArtworkHttpClient extends http.BaseClient {

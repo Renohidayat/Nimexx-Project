@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'artwork_recovery_service.dart';
 
 class FavoriteService {
   static final _firestore = FirebaseFirestore.instance;
@@ -100,10 +101,12 @@ class FavoriteService {
         }
       } catch (_) {}
     } else {
+      final safeThumb =
+          ArtworkRecoveryService.extractCanonicalSourceUrl(imageUrl);
       await docRef.set({
         'title': title,
         'endpoint': endpoint,
-        'thumb': imageUrl,
+        'thumb': safeThumb,
         'savedAt': FieldValue.serverTimestamp(),
       });
       // Subscribe ke FCM topic anime ini agar dapat notif episode baru
@@ -119,7 +122,7 @@ class FavoriteService {
         list.insert(0, {
           'title': title,
           'endpoint': endpoint,
-          'thumb': imageUrl,
+          'thumb': safeThumb,
         });
         if (list.length > 50) list.removeLast();
         await userDocRef.set({

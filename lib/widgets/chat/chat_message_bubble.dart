@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../pages/anime_detail_page.dart';
 import '../../pages/episode_page.dart';
 import '../../service/watch_party_service.dart';
 import '../../theme/nimexx_theme.dart';
+import '../common/nimexx_anime_image.dart';
 import '../user_avatar_widget.dart';
 
 const List<String> kChatQuickReactions = ['👍', '❤️', '😂', '😮', '🔥'];
@@ -496,23 +496,14 @@ class ChatMessageBubble extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
-              child: thumb.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: thumb,
-                      width: 44,
-                      height: 58,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => Container(
-                        width: 44,
-                        height: 58,
-                        color: NimexxColors.surfaceElevated,
-                      ),
-                    )
-                  : Container(
-                      width: 44,
-                      height: 58,
-                      color: NimexxColors.surfaceElevated,
-                    ),
+              child: NimexxAnimeImage(
+                imageUrl: thumb,
+                title: seriesTitle,
+                endpoint: seriesEndpoint ?? '',
+                width: 44,
+                height: 58,
+                fit: BoxFit.cover,
+              ),
             ),
             const SizedBox(width: 10),
             Flexible(

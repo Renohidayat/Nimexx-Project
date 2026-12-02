@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/web_app_bar.dart';
@@ -244,14 +244,20 @@ class _HistoryPageState extends State<HistoryPage> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (thumbUrl.isNotEmpty)
-                      CachedNetworkImage(
-                        imageUrl: thumbUrl,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => _buildFallbackThumb(),
-                      )
-                    else
-                      _buildFallbackThumb(),
+                    NimexxAnimeImage(
+                      imageUrl: thumbUrl,
+                      title: animeTitle,
+                      endpoint: (data['animeEndpoint'] ?? '').toString(),
+                      fit: BoxFit.cover,
+                      fallback: Container(
+                        color: NimexxColors.surfaceElevated,
+                        child: const Icon(
+                          Icons.movie_outlined,
+                          color: NimexxColors.textMuted,
+                          size: 24,
+                        ),
+                      ),
+                    ),
                     Center(
                       child: Container(
                         width: 28,
@@ -365,17 +371,6 @@ class _HistoryPageState extends State<HistoryPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFallbackThumb() {
-    return Container(
-      color: NimexxColors.surfaceElevated,
-      child: const Icon(
-        Icons.movie_outlined,
-        color: NimexxColors.textMuted,
-        size: 24,
       ),
     );
   }

@@ -122,8 +122,11 @@ class DiscoveryAnimeCard {
 /// to the series detail page instead of dead-ending on search.
 class AniListDiscoveryService {
   static const String _endpoint = 'https://graphql.anilist.co';
-  static const String _cacheKey = 'anilist_seasonal_v2';
   static const int _ttlMs = 6 * 60 * 60 * 1000;
+
+  @visibleForTesting
+  static String seasonalCacheKeyFor(String season, int year) =>
+      'anilist_seasonal_${season}_${year}_v2';
 
   final AnimeService _animeService;
 
@@ -157,7 +160,6 @@ class AniListDiscoveryService {
 
   /// Normalizes anime titles across AniList and YLnime by removing season suffixes,
   /// subtitle tags, and punctuation.
-  @visibleForTesting
   static String normalizeTitleForMatch(String raw) {
     var s = raw.toLowerCase();
     s = s.replaceAll(RegExp(r'\b\d+(st|nd|rd|th)\s+season\b'), ' ');
@@ -194,7 +196,6 @@ class AniListDiscoveryService {
 
   /// Scores similarity between two titles using exact match, substring containment,
   /// and Dice token overlap.
-  @visibleForTesting
   static double titleSimilarity(String a, String b) {
     final na = normalizeTitleForMatch(a);
     final nb = normalizeTitleForMatch(b);
@@ -323,8 +324,11 @@ class AniListDiscoveryService {
   }
 
   Future<List<DiscoveryAnimeCard>> fetchSeasonalAnime() async {
+    final (season, year) = currentSeason();
+    final cacheKey = seasonalCacheKeyFor(season, year);
+
     if (Hive.isBoxOpen('api_cache')) {
-      final raw = Hive.box('api_cache').get(_cacheKey);
+      final raw = Hive.box('api_cache').get(cacheKey);
       if (raw is Map &&
           DateTime.now().millisecondsSinceEpoch - (raw['ts'] as int? ?? 0) <
               _ttlMs &&
@@ -338,7 +342,6 @@ class AniListDiscoveryService {
       }
     }
 
-    final (season, year) = currentSeason();
     const query = r'''
       query ($season: MediaSeason, $year: Int) {
         Page(page: 1, perPage: 25) {
@@ -411,7 +414,7 @@ class AniListDiscoveryService {
     }
 
     if (matched.isNotEmpty && Hive.isBoxOpen('api_cache')) {
-      await Hive.box('api_cache').put(_cacheKey, {
+      await Hive.box('api_cache').put(cacheKey, {
         'ts': DateTime.now().millisecondsSinceEpoch,
         'items': matched.map((e) => e.toCacheMap()).toList(),
       });

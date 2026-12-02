@@ -16,6 +16,7 @@ import '../../service/local_video_proxy.dart';
 import '../../service/scene_bookmark_service.dart';
 import '../../service/telemetry_service.dart';
 import '../../service/watch_party_service.dart';
+import '../common/nimexx_anime_image.dart';
 import 'cast_control_sheet.dart';
 
 class ModernVideoPlayer extends StatefulWidget {
@@ -1556,13 +1557,16 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       return Stack(
         fit: StackFit.expand,
         children: [
-          if (widget.thumbUrl.startsWith('http'))
+          if (widget.thumbUrl.isNotEmpty || widget.animeTitle.isNotEmpty)
             Opacity(
               opacity: 0.22,
-              child: Image.network(
-                widget.thumbUrl,
+              child: NimexxAnimeImage(
+                imageUrl: widget.thumbUrl,
+                title: widget.animeTitle,
+                endpoint: widget.animeEndpoint,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                placeholder: const SizedBox.shrink(),
+                fallback: const SizedBox.shrink(),
               ),
             ),
           Container(

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
+import 'artwork_recovery_service.dart';
 import 'device_platform_service.dart';
 
 enum OfflineDownloadStatus { queued, downloading, paused, completed, failed }
@@ -204,12 +205,14 @@ class DownloadService extends ChangeNotifier {
       existingBytes = partFile.lengthSync();
     }
 
+    final safeThumb =
+        ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
     final initial = OfflineEpisodeItem(
       episodeId: episodeId,
       episodeTitle: episodeTitle,
       animeTitle: animeTitle,
       animeEndpoint: animeEndpoint,
-      thumbUrl: thumbUrl,
+      thumbUrl: safeThumb,
       quality: quality,
       sourceUrl: safeUrl,
       filePath: filePath,

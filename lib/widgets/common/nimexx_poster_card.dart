@@ -1,12 +1,13 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../../theme/nimexx_theme.dart';
+import 'nimexx_anime_image.dart';
 import 'nimexx_components.dart';
 
 /// Reusable 3:4 anime poster card used across Home rails and Explore grids.
 class NimexxPosterCard extends StatelessWidget {
   final String title;
   final String imageUrl;
+  final String endpoint;
   final VoidCallback onTap;
   final String? topBadge;
   final Color? topBadgeColor;
@@ -18,6 +19,7 @@ class NimexxPosterCard extends StatelessWidget {
     super.key,
     required this.title,
     required this.imageUrl,
+    this.endpoint = '',
     required this.onTap,
     this.topBadge,
     this.topBadgeColor,
@@ -48,18 +50,16 @@ class NimexxPosterCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (imageUrl.isNotEmpty)
-                      CachedNetworkImage(
-                        imageUrl: imageUrl,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 420,
-                        placeholder: (_, __) => const DecoratedBox(
-                          decoration: BoxDecoration(color: NimexxColors.surface),
-                        ),
-                        errorWidget: (_, __, ___) => const _PosterFallback(),
-                      )
-                    else
-                      const _PosterFallback(),
+                    NimexxAnimeImage(
+                      imageUrl: imageUrl,
+                      title: title,
+                      endpoint: endpoint,
+                      fit: BoxFit.cover,
+                      memCacheWidth: 420,
+                      placeholder: const DecoratedBox(
+                        decoration: BoxDecoration(color: NimexxColors.surface),
+                      ),
+                    ),
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -137,6 +137,7 @@ class NimexxContinueCard extends StatelessWidget {
   final String title;
   final String episodeLabel;
   final String imageUrl;
+  final String endpoint;
   final double progress;
   final VoidCallback onTap;
   final double? width;
@@ -146,6 +147,7 @@ class NimexxContinueCard extends StatelessWidget {
     required this.title,
     required this.episodeLabel,
     required this.imageUrl,
+    this.endpoint = '',
     required this.progress,
     required this.onTap,
     this.width,
@@ -171,19 +173,13 @@ class NimexxContinueCard extends StatelessWidget {
               children: [
                 AspectRatio(
                   aspectRatio: 16 / 9,
-                  child: imageUrl.isNotEmpty
-                      ? CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          memCacheWidth: 480,
-                          placeholder: (_, __) => const DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: NimexxColors.surfaceElevated,
-                            ),
-                          ),
-                          errorWidget: (_, __, ___) => const _PosterFallback(),
-                        )
-                      : const _PosterFallback(),
+                  child: NimexxAnimeImage(
+                    imageUrl: imageUrl,
+                    title: title,
+                    endpoint: endpoint,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 480,
+                  ),
                 ),
                 Positioned.fill(
                   child: DecoratedBox(
@@ -267,24 +263,6 @@ class NimexxContinueCard extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PosterFallback extends StatelessWidget {
-  const _PosterFallback();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: NimexxColors.surfaceElevated,
-      child: const Center(
-        child: Icon(
-          Icons.movie_outlined,
-          color: NimexxColors.textMuted,
-          size: 32,
         ),
       ),
     );

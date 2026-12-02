@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -6,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/messaging_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/user_avatar_widget.dart';
@@ -260,18 +260,12 @@ class _NotificationPageState extends State<NotificationPage> {
         child: SizedBox(
           width: 48,
           height: 64,
-          child: CachedNetworkImage(
+          child: NimexxAnimeImage(
             imageUrl: thumbUrl,
+            title: (data['animeTitle'] ?? data['title'] ?? '').toString(),
+            endpoint: (data['animeEndpoint'] ?? '').toString(),
             fit: BoxFit.cover,
-            placeholder: (_, __) => Container(
-              color: NimexxColors.surfaceElevated,
-              child: const Icon(
-                Icons.movie_outlined,
-                color: NimexxColors.textMuted,
-                size: 20,
-              ),
-            ),
-            errorWidget: (_, __, ___) => Container(
+            fallback: Container(
               color: NimexxColors.surfaceElevated,
               child: const Icon(
                 Icons.new_releases_rounded,

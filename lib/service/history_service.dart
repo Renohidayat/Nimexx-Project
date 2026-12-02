@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
+import 'artwork_recovery_service.dart';
 
 class PlaybackProgress {
   final int positionMs;
@@ -103,11 +104,13 @@ class HistoryService {
           .collection('history')
           .doc(_safeDocId(episodeId));
 
+      final safeThumb =
+          ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
       await docRef.set({
         'episodeId': episodeId,
         'title': episodeTitle,
         'animeTitle': animeTitle,
-        'thumb': thumbUrl,
+        'thumb': safeThumb,
         'animeEndpoint': animeEndpoint,
         'isWatched': true,
         'lastPositionMs': effectivePos,
@@ -187,12 +190,14 @@ class HistoryService {
         .collection('history')
         .doc(_safeDocId(episodeId));
 
+    final safeThumb =
+        ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
     try {
       await docRef.set({
         'episodeId': episodeId,
         'title': episodeTitle,
         'animeTitle': animeTitle,
-        'thumb': thumbUrl,
+        'thumb': safeThumb,
         'animeEndpoint': animeEndpoint, // ✅ Simpan animeEndpoint
         'isWatched': isWatched,
         'watchedAt': FieldValue.serverTimestamp(),
@@ -208,7 +213,7 @@ class HistoryService {
           'episodeId': episodeId,
           'title': episodeTitle,
           'animeTitle': animeTitle,
-          'thumb': thumbUrl,
+          'thumb': safeThumb,
           'animeEndpoint': animeEndpoint,
           'isWatched': isWatched,
         });

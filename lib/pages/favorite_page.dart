@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../service/favorite_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/web_app_bar.dart';
@@ -356,29 +356,19 @@ class _FavoritePageState extends State<FavoritePage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (thumb.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: thumb,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => const ColoredBox(
-                        color: NimexxColors.surfaceElevated,
-                      ),
-                      errorWidget: (_, __, ___) => const ColoredBox(
-                        color: NimexxColors.surfaceElevated,
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          color: NimexxColors.textMuted,
-                        ),
-                      ),
-                    )
-                  else
-                    const ColoredBox(
+                  NimexxAnimeImage(
+                    imageUrl: thumb,
+                    title: title,
+                    endpoint: endpoint,
+                    fit: BoxFit.cover,
+                    fallback: const ColoredBox(
                       color: NimexxColors.surfaceElevated,
                       child: Icon(
                         Icons.movie_outlined,
                         color: NimexxColors.textMuted,
                       ),
                     ),
+                  ),
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(

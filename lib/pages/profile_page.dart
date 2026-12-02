@@ -12,6 +12,7 @@ import '../service/notification_service.dart';
 import '../service/rank_service.dart';
 import '../service/schedule_reminder_service.dart';
 import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/common/nimexx_state_view.dart';
@@ -944,19 +945,16 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: SizedBox(
                         width: 76,
                         height: 54,
-                        child: thumb.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: thumb,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => const ColoredBox(
-                                  color: NimexxColors.surfaceElevated,
-                                  child: Icon(Icons.movie_outlined),
-                                ),
-                              )
-                            : const ColoredBox(
-                                color: NimexxColors.surfaceElevated,
-                                child: Icon(Icons.movie_outlined),
-                              ),
+                        child: NimexxAnimeImage(
+                          imageUrl: thumb,
+                          title: animeTitle,
+                          endpoint: animeEndpoint,
+                          fit: BoxFit.cover,
+                          fallback: const ColoredBox(
+                            color: NimexxColors.surfaceElevated,
+                            child: Icon(Icons.movie_outlined),
+                          ),
+                        ),
                       ),
                     ),
                     title: Text(
@@ -1072,6 +1070,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                 return NimexxPosterCard(
                   title: title,
+                  endpoint: endpoint,
                   imageUrl: thumb,
                   onTap: () {
                     if (endpoint.isNotEmpty) {
@@ -1143,25 +1142,19 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: SizedBox(
                       width: 62,
                       height: 84,
-                      child: thumbUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: thumbUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => const ColoredBox(
-                                color: NimexxColors.surfaceElevated,
-                                child: Icon(
-                                  Icons.movie_outlined,
-                                  color: NimexxColors.accentBright,
-                                ),
-                              ),
-                            )
-                          : const ColoredBox(
-                              color: NimexxColors.surfaceElevated,
-                              child: Icon(
-                                Icons.movie_outlined,
-                                color: NimexxColors.accentBright,
-                              ),
-                            ),
+                      child: NimexxAnimeImage(
+                        imageUrl: thumbUrl,
+                        title: animeTitle,
+                        endpoint: episodeId,
+                        fit: BoxFit.cover,
+                        fallback: const ColoredBox(
+                          color: NimexxColors.surfaceElevated,
+                          child: Icon(
+                            Icons.movie_outlined,
+                            color: NimexxColors.accentBright,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),

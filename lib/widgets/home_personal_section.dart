@@ -3,7 +3,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../pages/collection_page.dart';
 import '../pages/episode_page.dart';
-import '../service/remote_config_service.dart';
 import 'common/nimexx_components.dart';
 import 'common/nimexx_poster_card.dart';
 import 'common/nimexx_state_view.dart';
@@ -88,9 +87,6 @@ class HomePersonalSection extends StatelessWidget {
                     final animeEndpoint = (data['animeEndpoint'] ?? '').toString();
                     final lastPositionMs = (data['lastPositionMs'] as num?)?.toInt() ?? 0;
                     final durationMs = (data['durationMs'] as num?)?.toInt() ?? 0;
-                    final fullThumbUrl = thumbUrl.startsWith('http')
-                        ? thumbUrl
-                        : '${RemoteConfigService.baseUrl}/$thumbUrl';
                     final progress = (durationMs > 0 && lastPositionMs >= 5000)
                         ? (lastPositionMs / durationMs).clamp(0.0, 1.0)
                         : 0.0;
@@ -101,7 +97,8 @@ class HomePersonalSection extends StatelessWidget {
                         width: cardWidth,
                         title: animeTitle,
                         episodeLabel: _extractEpisodeNumber(episodeTitle),
-                        imageUrl: fullThumbUrl,
+                        imageUrl: thumbUrl,
+                        endpoint: animeEndpoint,
                         progress: progress,
                         onTap: () {
                           Navigator.push(

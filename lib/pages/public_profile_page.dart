@@ -11,6 +11,7 @@ import '../service/comment_service.dart';
 import '../service/notification_service.dart';
 import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
+import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
 import 'anime_detail_page.dart';
@@ -781,12 +782,15 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                               borderRadius: BorderRadius.circular(8),
                               child: SizedBox(
                                 width: 58,
-                                child: thumb.startsWith('http')
-                                    ? CachedNetworkImage(
-                                        imageUrl: thumb,
-                                        fit: BoxFit.cover,
-                                      )
-                                    : const ColoredBox(color: Color(0xFF1B202E)),
+                                child: NimexxAnimeImage(
+                                  imageUrl: thumb,
+                                  title: (fav['title'] ?? '').toString(),
+                                  endpoint: ep,
+                                  fit: BoxFit.cover,
+                                  fallback: const ColoredBox(
+                                    color: Color(0xFF1B202E),
+                                  ),
+                                ),
                               ),
                             ),
                           );
@@ -1259,13 +1263,16 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                         width: 76,
                         height: 52,
                         color: elevatedCard,
-                        child: thumb.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: thumb,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => const Icon(Icons.movie_creation_outlined, color: Colors.grey),
-                              )
-                            : const Icon(Icons.movie_creation_outlined, color: Colors.grey),
+                        child: NimexxAnimeImage(
+                          imageUrl: thumb.toString(),
+                          title: animeTitle.toString(),
+                          endpoint: animeEndpoint.toString(),
+                          fit: BoxFit.cover,
+                          fallback: const Icon(
+                            Icons.movie_creation_outlined,
+                            color: Colors.grey,
+                          ),
+                        ),
                       ),
                       Container(
                         width: 24,
@@ -1435,13 +1442,13 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    thumb.isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: thumb,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) => Container(color: elevatedCard),
-                          )
-                        : Container(color: elevatedCard),
+                    NimexxAnimeImage(
+                      imageUrl: thumb.toString(),
+                      title: title.toString(),
+                      endpoint: endpoint.toString(),
+                      fit: BoxFit.cover,
+                      fallback: Container(color: elevatedCard),
+                    ),
                     Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -1541,19 +1548,20 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                       width: 66,
                       height: 88,
                       color: elevatedCard,
-                      child: thumbUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: thumbUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                color: elevatedCard,
-                                child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
-                              ),
-                            )
-                          : Container(
-                              color: elevatedCard,
-                              child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
-                            ),
+                      child: NimexxAnimeImage(
+                        imageUrl: thumbUrl.toString(),
+                        title: animeTitle.toString(),
+                        endpoint: (comment['episodeId'] ?? '').toString(),
+                        fit: BoxFit.cover,
+                        fallback: Container(
+                          color: elevatedCard,
+                          child: const Icon(
+                            Icons.movie_creation_outlined,
+                            color: primaryOrange,
+                            size: 28,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
