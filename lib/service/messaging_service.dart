@@ -117,6 +117,11 @@ class MessagingService {
         'type': 'schedule_reminder',
         'openRoute': '/schedule',
       });
+    } else if (uri.host == 'award') {
+      _dispatchOrQueuePayload({
+        'type': 'award_recap',
+        'openRoute': '/profile',
+      });
     }
   }
 
@@ -417,6 +422,11 @@ class MessagingService {
 
     if (type == 'schedule_reminder' || data['openRoute'] == '/schedule') {
       nav.pushNamed('/schedule');
+      return;
+    }
+
+    if (type == 'award_recap' || data['openRoute'] == '/profile') {
+      nav.pushNamed('/profile');
       return;
     }
 

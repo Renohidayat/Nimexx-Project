@@ -87,4 +87,33 @@ extension AnimeDetailProxy on AnimeDetail {
     final encoded = Uri.encodeComponent(thumb);
     return '$baseUrl/proxy-image?url=$encoded';
   }
+
+  /// Extracts parsed genre labels from [detail] rows (`Genre: A, B`).
+  List<String> get genres {
+    final result = <String>[];
+    for (final row in detail) {
+      final lower = row.toLowerCase();
+      if (lower.startsWith('genre:')) {
+        final raw = row.substring(row.indexOf(':') + 1);
+        for (final g in raw.split(',')) {
+          final clean = g.trim();
+          if (clean.isNotEmpty && !result.contains(clean)) {
+            result.add(clean);
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Extracts series format (`TV`, `Movie`, `OVA`, etc.) from [detail] rows.
+  String get animeType {
+    for (final row in detail) {
+      final lower = row.toLowerCase();
+      if (lower.startsWith('tipe:') || lower.startsWith('type:')) {
+        return row.substring(row.indexOf(':') + 1).trim();
+      }
+    }
+    return '';
+  }
 }

@@ -91,11 +91,18 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
     }
   }
 
-  Future<void> _toggleFavorite(String title, String imageUrl) async {
+  Future<void> _toggleFavorite(
+    String title,
+    String imageUrl, {
+    List<String> genres = const [],
+    String animeType = '',
+  }) async {
     await FavoriteService.toggleFavorite(
       endpoint: widget.endpoint,
       title: title,
       imageUrl: imageUrl,
+      genres: genres,
+      animeType: animeType,
     );
     setState(() {
       _isSaved = !_isSaved;
@@ -302,9 +309,12 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                             ),
                                           ElevatedButton.icon(
                                             onPressed: () {
-                                              final title = anime.title;
-                                              final image = imageUrl;
-                                              _toggleFavorite(title, image);
+                                              _toggleFavorite(
+                                                anime.title,
+                                                imageUrl,
+                                                genres: anime.genres,
+                                                animeType: anime.animeType,
+                                              );
                                             },
                                             icon: Icon(
                                               _isSaved

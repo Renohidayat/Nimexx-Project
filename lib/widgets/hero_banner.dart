@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
@@ -146,13 +147,11 @@ class _HeroBannerState extends State<HeroBanner> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (imageUrl.isNotEmpty)
+                          if (imageUrl.isNotEmpty && hasWideBanner)
                             CachedNetworkImage(
                               imageUrl: imageUrl,
                               fit: BoxFit.cover,
-                              alignment: hasWideBanner
-                                  ? Alignment.center
-                                  : const Alignment(0, -0.25),
+                              alignment: Alignment.center,
                               filterQuality: FilterQuality.high,
                               placeholder: (_, __) => const ColoredBox(
                                 color: NimexxColors.surface,
@@ -160,20 +159,19 @@ class _HeroBannerState extends State<HeroBanner> {
                               errorWidget: (_, __, ___) {
                                 if (fallbackThumbUrl.isNotEmpty &&
                                     fallbackThumbUrl != imageUrl) {
-                                  return CachedNetworkImage(
-                                    imageUrl: fallbackThumbUrl,
-                                    fit: BoxFit.cover,
-                                    alignment: const Alignment(0, -0.25),
-                                    filterQuality: FilterQuality.high,
-                                    placeholder: (_, __) => const ColoredBox(
-                                      color: NimexxColors.surface,
-                                    ),
-                                    errorWidget: (_, __, ___) =>
-                                        _buildFallbackArt(),
+                                  return _buildPortraitBackdropLayout(
+                                    fallbackThumbUrl,
                                   );
                                 }
                                 return _buildFallbackArt();
                               },
+                            )
+                          else if (fallbackThumbUrl.isNotEmpty ||
+                              imageUrl.isNotEmpty)
+                            _buildPortraitBackdropLayout(
+                              fallbackThumbUrl.isNotEmpty
+                                  ? fallbackThumbUrl
+                                  : imageUrl,
                             )
                           else
                             _buildFallbackArt(),
@@ -285,6 +283,51 @@ class _HeroBannerState extends State<HeroBanner> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildPortraitBackdropLayout(String url) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.25),
+          errorWidget: (_, __, ___) => _buildFallbackArt(),
+        ),
+        BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: ColoredBox(
+            color: NimexxColors.canvas.withValues(alpha: 0.56),
+          ),
+        ),
+        Positioned(
+          top: 14,
+          bottom: 14,
+          right: 16,
+          child: AspectRatio(
+            aspectRatio: 3 / 4,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                ),
+                boxShadow: NimexxTokens.ambientShadow,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.25),
+                filterQuality: FilterQuality.high,
+                errorWidget: (_, __, ___) => _buildFallbackArt(),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

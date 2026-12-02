@@ -30,6 +30,7 @@
       "public": "build/web",
       "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
       "rewrites": [
+        { "source": "/award", "destination": "/award.html" },
         { "source": "**", "destination": "/index.html" }
       ]
     },
@@ -40,6 +41,7 @@
       "rewrites": [
         { "source": "/open", "destination": "/browser.html" },
         { "source": "/privacy", "destination": "/privacy.html" },
+        { "source": "/award", "destination": "/award.html" },
         { "source": "**", "destination": "/index.html" }
       ]
     }

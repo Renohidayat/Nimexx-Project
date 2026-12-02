@@ -55,7 +55,7 @@ class NimexxPosterCard extends StatelessWidget {
                       title: title,
                       endpoint: endpoint,
                       fit: BoxFit.cover,
-                      memCacheWidth: 420,
+                      memCacheWidth: 520,
                       placeholder: const DecoratedBox(
                         decoration: BoxDecoration(color: NimexxColors.surface),
                       ),
@@ -132,7 +132,8 @@ class NimexxPosterCard extends StatelessWidget {
   }
 }
 
-/// 16:9 horizontal card for "Continue Watching" with play pill and progress bar.
+/// Resume watching card using a true 3:4 portrait poster beside progress metadata
+/// so anime artwork is never zoomed or cropped into a wide 16:9 frame.
 class NimexxContinueCard extends StatelessWidget {
   final String title;
   final String episodeLabel;
@@ -166,102 +167,106 @@ class NimexxContinueCard extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Stack(
-              children: [
-                AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: NimexxAnimeImage(
-                    imageUrl: imageUrl,
-                    title: title,
-                    endpoint: endpoint,
-                    fit: BoxFit.cover,
-                    memCacheWidth: 480,
-                  ),
-                ),
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          NimexxColors.canvas.withValues(alpha: 0.85),
-                          Colors.transparent,
+            Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+                    child: SizedBox(
+                      width: 68,
+                      height: 90,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          NimexxAnimeImage(
+                            imageUrl: imageUrl,
+                            title: title,
+                            endpoint: endpoint,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 420,
+                          ),
+                          Positioned.fill(
+                            child: Center(
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: NimexxColors.canvas
+                                      .withValues(alpha: 0.72),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: NimexxColors.borderMedium,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NimexxColors.accent.withValues(alpha: 0.94),
-                      borderRadius: BorderRadius.circular(
-                        NimexxTokens.radiusXs,
-                      ),
-                    ),
-                    child: Text(
-                      episodeLabel,
-                      style: NimexxTypography.caption(color: Colors.white)
-                          .copyWith(fontSize: 10.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Center(
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: NimexxColors.canvas.withValues(alpha: 0.72),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: NimexxColors.borderMedium),
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                    ),
-                  ),
-                ),
-                if (progress > 0)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: LinearProgressIndicator(
-                      value: progress.clamp(0.0, 1.0),
-                      minHeight: 3,
-                      backgroundColor: Colors.white24,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        NimexxColors.accentBright,
-                      ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NimexxColors.accent,
+                            borderRadius: BorderRadius.circular(
+                              NimexxTokens.radiusXs,
+                            ),
+                          ),
+                          child: Text(
+                            episodeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NimexxTypography.caption(color: Colors.white)
+                                .copyWith(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: NimexxTypography.label().copyWith(
+                            fontSize: 13,
+                            height: 1.25,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: NimexxTypography.label().copyWith(
-                  fontSize: 13,
-                  height: 1.25,
-                ),
+                ],
               ),
             ),
+            if (progress > 0)
+              LinearProgressIndicator(
+                value: progress.clamp(0.0, 1.0),
+                minHeight: 3,
+                backgroundColor: Colors.white12,
+                valueColor: const AlwaysStoppedAnimation<Color>(
+                  NimexxColors.accentBright,
+                ),
+              ),
           ],
         ),
       ),

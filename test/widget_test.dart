@@ -1320,7 +1320,7 @@ void main() {
     );
   });
 
-  testWidgets('NimexxAwardBannerCard & NimexxAwardPage render 6 interactive slides and share bar', (
+  testWidgets('NimexxAwardBannerCard & NimexxAwardPage render 7 interactive slides, persona & share bar', (
     tester,
   ) async {
     bool openedAward = false;
@@ -1341,25 +1341,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(openedAward, isTrue);
 
-    const data = NimexxAwardData(
+    final data = NimexxAwardData(
       displayName: 'Reno',
       userLevel: 35,
       rankCode: 'C',
-      totalEpisodes: 24,
+      totalEpisodes: 52,
       totalFavorites: 12,
       totalComments: 8,
       streakDays: 5,
       year: 2026,
-      topFavorites: [
+      topFavorites: const [
         {
           'title': 'Dandadan',
           'endpoint': 'dandadan',
           'thumb': 'https://s4.anilist.co/cover/dandadan.jpg',
+          'genres': ['Action', 'Comedy'],
+          'currentEp': 10,
         },
         {
           'title': 'Frieren',
           'endpoint': 'frieren',
           'thumb': 'https://s4.anilist.co/cover/frieren.jpg',
+          'genres': ['Adventure', 'Fantasy'],
+          'currentEp': 4,
         },
       ],
       recentHistory: [
@@ -1368,54 +1372,91 @@ void main() {
           'title': 'Episode 12',
           'animeEndpoint': 'solo',
           'thumb': 'https://s4.anilist.co/cover/solo-leveling.jpg',
+          'genres': ['Action', 'Fantasy'],
+          'watchedAtMs': DateTime(2026, 11, 20, 21, 30).millisecondsSinceEpoch,
+        },
+        {
+          'animeTitle': 'Frieren',
+          'title': 'Episode 5',
+          'animeEndpoint': 'frieren',
+          'thumb': 'https://s4.anilist.co/cover/frieren.jpg',
+          'genres': ['Fantasy', 'Adventure'],
+          'watchedAtMs': DateTime(2026, 10, 10, 14, 0).millisecondsSinceEpoch,
         },
       ],
     );
-    expect(data.hoursWatched, '9.6');
+    expect(data.hoursWatched, '20.8');
+    expect(data.uniqueSeriesCount, 3);
     expect(data.showcaseFavorites.length, 3);
-    expect(data.buildShareSummaryText(), contains('Nimexx Award 2026'));
+    expect(data.topGenres.first.name, 'Fantasy');
+    expect(data.dailyWatchMenu[1].count, 1);
+    expect(data.dailyWatchMenu[2].count, 1);
+    expect(data.viewingPersona.title, isNotEmpty);
+    final shareText = data.buildShareSummaryText(
+      shareUrl: RemoteConfigService.shareAwardUrl,
+    );
+    expect(shareText, contains('Nimexx Award 2026'));
+    expect(shareText, contains('https://nimexxx-77c82.web.app/award'));
 
     await tester.pumpWidget(
       MaterialApp(
         theme: buildNimexxDarkTheme(),
-        home: const NimexxAwardPage(data: data, autoAdvance: false),
+        home: NimexxAwardPage(data: data, autoAdvance: false, enableAudio: false),
       ),
     );
     await tester.pump(const Duration(milliseconds: 400));
 
-    // Slide 1: Opener
+    // Slide 1: Opener + Sound toggle in header
     expect(find.text('Tahun luar biasa di Nimexx pun berlalu'), findsOneWidget);
+    expect(find.text('RECAP'), findsOneWidget);
+    expect(find.byTooltip('Bisukan Suara'), findsOneWidget);
+    await tester.tap(find.byTooltip('Bisukan Suara'));
+    await tester.pump();
+    expect(find.byTooltip('Nyalakan Suara'), findsOneWidget);
     expect(find.text('Bagikan'), findsOneWidget);
 
-    // Advance via tapping right edge to Slide 2: Favorites
-    await tester.tapAt(const Offset(700, 300));
+    // Slide 2: Favorites
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('ANIME FAVORIT'), findsOneWidget);
     expect(find.text('DANDADAN'), findsOneWidget);
 
-    // Slide 3: Interactive 3D Metallic Plaque + drag gesture
-    await tester.tapAt(const Offset(700, 300));
+    // Slide 3: Perforated Ticket Pass + 3D tilt gesture
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('SERI PALING MENONJOL'), findsOneWidget);
     expect(find.text('Geser kartu untuk efek 3D'), findsOneWidget);
-    await tester.drag(find.text('Dandadan'), const Offset(40, -25));
+    await tester.drag(find.text('SERI PALING MENONJOL'), const Offset(40, -25));
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Slide 4: Crimson LED watch stats
-    await tester.tapAt(const Offset(700, 300));
+    // Slide 4: Crimson LED Stats + Daily Menu tickets
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 800));
-    expect(find.text('STATISTIK TONTON'), findsOneWidget);
-    expect(find.text('24 EPISODE'), findsOneWidget);
+    expect(find.text('MENU HARIANMU'), findsOneWidget);
+    expect(find.text('52 EPISODE'), findsOneWidget);
+    expect(find.text('MALAM'), findsOneWidget);
 
     // Slide 5: Spiral Calendar + interactive tab tap
-    await tester.tapAt(const Offset(700, 300));
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('KALENDER TONTONANMU'), findsOneWidget);
-    expect(find.text('REKAMAN TERBARU'), findsOneWidget);
-    await tester.tap(find.text('REKAMAN TERBARU'));
+    expect(find.text('MARATON FAVORIT'), findsOneWidget);
+    await tester.tap(find.text('MARATON FAVORIT'));
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Slide 6: Final Collectible Award Trophy & Badges card (via header next control)
+    // Slide 6: New Persona & Minat Utama (Interests) Slide
+    await tester.tap(find.byTooltip('Slide Berikutnya'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('MINAT UTAMA'), findsOneWidget);
+    expect(find.text(data.viewingPersona.title), findsOneWidget);
+    expect(find.text('Fantasy'), findsOneWidget);
+
+    // Slide 7: Light Print-Editorial Collectible Card
     await tester.tap(find.byTooltip('Slide Berikutnya'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));

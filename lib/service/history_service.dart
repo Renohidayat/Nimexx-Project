@@ -175,8 +175,11 @@ class HistoryService {
     required String episodeTitle,
     required String animeTitle,
     required String thumbUrl,
-    required String animeEndpoint, // ✅ Tambahkan parameter ini
+    required String animeEndpoint,
     bool isWatched = true,
+    List<String> genres = const [],
+    String animeType = '',
+    int streakDays = 0,
   }) async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -192,16 +195,26 @@ class HistoryService {
 
     final safeThumb =
         ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
+    final cleanGenres = genres
+        .map((g) => g.trim())
+        .where((g) => g.isNotEmpty)
+        .toSet()
+        .toList();
+    final cleanType = animeType.trim();
+
     try {
-      await docRef.set({
+      final docPayload = <String, dynamic>{
         'episodeId': episodeId,
         'title': episodeTitle,
         'animeTitle': animeTitle,
         'thumb': safeThumb,
-        'animeEndpoint': animeEndpoint, // ✅ Simpan animeEndpoint
+        'animeEndpoint': animeEndpoint,
         'isWatched': isWatched,
         'watchedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+        if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
+        if (cleanType.isNotEmpty) 'animeType': cleanType,
+      };
+      await docRef.set(docPayload, SetOptions(merge: true));
 
       // Mirror ke public_history di users/{user.uid} agar profil publik dapat melihatnya
       try {
@@ -216,11 +229,15 @@ class HistoryService {
           'thumb': safeThumb,
           'animeEndpoint': animeEndpoint,
           'isWatched': isWatched,
+          'watchedAtMs': DateTime.now().millisecondsSinceEpoch,
+          if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
+          if (cleanType.isNotEmpty) 'animeType': cleanType,
         });
         if (list.length > 50) list.removeLast();
         await userDocRef.set({
           'public_history': list,
           'synced_episodes': FieldValue.increment(1),
+          if (streakDays > 0) 'watchStreakDays': streakDays,
         }, SetOptions(merge: true));
       } catch (_) {}
 

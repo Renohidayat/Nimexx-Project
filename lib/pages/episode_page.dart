@@ -1234,20 +1234,28 @@ class _EpisodePageState extends State<EpisodePage>
 
   Future<void> _recordWatchHistoryAndExp() async {
     try {
-      unawaited(AchievementService.instance.recordWatchToday());
+      final streakDays = await AchievementService.instance.recordWatchToday();
       unawaited(AnalyticsService.instance.trackDailyActive());
       unawaited(AnalyticsService.instance.trackVideoPlay());
+
+      AnimeDetail? detail;
+      try {
+        detail = await _animeDetail?.timeout(const Duration(seconds: 2));
+      } catch (_) {}
+
       await HistoryService().saveWatchHistory(
         episodeId: widget.endpoint,
         episodeTitle: widget.episodeTitle,
         animeTitle: widget.animeTitle,
         thumbUrl: widget.thumbUrl,
         animeEndpoint: _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+        genres: detail?.genres ?? const [],
+        animeType: detail?.animeType ?? '',
+        streakDays: streakDays,
       );
 
       final effectiveSlug = _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '';
       if (effectiveSlug.isNotEmpty) {
-        final detail = await _animeDetail;
         unawaited(
           FavoriteService.syncEpisodeProgress(
             animeEndpoint: effectiveSlug,

@@ -2,19 +2,22 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
 import '../service/achievement_service.dart';
 import '../service/device_platform_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/user_avatar_widget.dart';
 
-/// Complete payload driving the multi-slide Nimexx Award / Recap story experience.
+/// Structured payload powering the 7-slide YouTube Recap-inspired Nimexx Award story.
 class NimexxAwardData {
   final String displayName;
   final String photoUrl;
@@ -42,7 +45,24 @@ class NimexxAwardData {
     this.recentHistory = const [],
   });
 
-  String get hoursWatched => ((totalEpisodes * 24) / 60).toStringAsFixed(1);
+  /// Uses recorded watch duration across history entries when available,
+  /// otherwise estimates 24 minutes per watched episode.
+  String get hoursWatched {
+    int totalMs = 0;
+    for (final item in recentHistory) {
+      final pos = (item['lastPositionMs'] as num?)?.toInt() ?? 0;
+      final dur = (item['durationMs'] as num?)?.toInt() ?? 0;
+      if (pos > 0) {
+        totalMs += pos;
+      } else if (dur > 0) {
+        totalMs += dur;
+      }
+    }
+    if (totalMs >= 60000) {
+      return (totalMs / 3600000).toStringAsFixed(1);
+    }
+    return ((totalEpisodes * 24) / 60).toStringAsFixed(1);
+  }
 
   RankTier get rankTier => RankService.getRankForLevel(userLevel);
 
@@ -53,60 +73,428 @@ class NimexxAwardData {
         streakDays: streakDays,
       );
 
-  /// Merges top favorites with recent watched entries so Slide 2 always displays up to 5 picks.
-  List<Map<String, dynamic>> get showcaseFavorites {
-    final result = <Map<String, dynamic>>[];
-    final seen = <String>{};
-
+  /// Counts distinct anime titles/slugs watched or saved by the user.
+  int get uniqueSeriesCount {
+    final keys = <String>{};
     for (final fav in topFavorites) {
-      final title = (fav['title'] ?? '').toString().trim();
-      final ep = (fav['endpoint'] ?? '').toString().trim();
-      if (title.isEmpty) continue;
-      final key = (ep.isNotEmpty ? ep : title).toLowerCase();
-      if (seen.add(key)) {
-        result.add({
-          'title': title,
-          'thumb': (fav['thumb'] ?? fav['thumbUrl'] ?? '').toString(),
-          'endpoint': ep,
-        });
-      }
-      if (result.length >= 5) return result;
+      final key = _seriesKey(
+        (fav['title'] ?? '').toString(),
+        (fav['endpoint'] ?? '').toString(),
+      );
+      if (key.isNotEmpty) keys.add(key);
     }
-
     for (final hist in recentHistory) {
-      final title = (hist['animeTitle'] ?? hist['title'] ?? '').toString().trim();
-      final ep = (hist['animeEndpoint'] ?? hist['episodeId'] ?? '').toString().trim();
-      if (title.isEmpty) continue;
-      final key = (ep.isNotEmpty ? ep : title).toLowerCase();
-      if (seen.add(key)) {
-        result.add({
-          'title': title,
-          'thumb': (hist['thumb'] ?? hist['thumbUrl'] ?? '').toString(),
-          'endpoint': ep,
-        });
-      }
-      if (result.length >= 5) break;
+      final key = _seriesKey(
+        (hist['animeTitle'] ?? hist['title'] ?? '').toString(),
+        (hist['animeEndpoint'] ?? hist['episodeId'] ?? '').toString(),
+      );
+      if (key.isNotEmpty) keys.add(key);
     }
-
-    return result;
+    return keys.length;
   }
 
-  String buildShareSummaryText() {
-    final unlocked = badges.where((b) => b.unlocked).map((b) => b.title).toList();
-    final topNames = showcaseFavorites
-        .take(5)
-        .indexed
-        .map((e) => '${e.$1 + 1}. ${e.$2['title']}')
-        .join('\n');
-    return 'Nimexx Award $year — $displayName (${rankTier.badgeName} • Lv.$userLevel)\n'
-        '$totalEpisodes Episode ditonton ($hoursWatched Jam) | Streak $streakDays Hari\n'
-        '${unlocked.isNotEmpty ? 'Lencana: ${unlocked.join(', ')}\n' : ''}'
-        '${topNames.isNotEmpty ? 'Anime Favorit:\n$topNames' : ''}'
+  /// Ranks user's top 5 anime by actual watch engagement + favorite status.
+  List<Map<String, dynamic>> get showcaseFavorites {
+    final Map<String, Map<String, dynamic>> aggregated = {};
+
+    void mergeSeries({
+      required String title,
+      required String endpoint,
+      required String thumb,
+      required int watchedDelta,
+      required int scoreDelta,
+      List<String> genres = const [],
+    }) {
+      if (title.isEmpty) return;
+      final key = _seriesKey(title, endpoint);
+      if (key.isEmpty) return;
+
+      final existing = aggregated[key];
+      if (existing == null) {
+        aggregated[key] = {
+          'title': title,
+          'thumb': thumb,
+          'endpoint': endpoint,
+          'watchedEpCount': watchedDelta,
+          'score': scoreDelta,
+          'genres': List<String>.from(genres),
+        };
+      } else {
+        if ((existing['thumb'] as String).isEmpty && thumb.isNotEmpty) {
+          existing['thumb'] = thumb;
+        }
+        if ((existing['endpoint'] as String).isEmpty && endpoint.isNotEmpty) {
+          existing['endpoint'] = endpoint;
+        }
+        existing['watchedEpCount'] =
+            (existing['watchedEpCount'] as int) + watchedDelta;
+        existing['score'] = (existing['score'] as int) + scoreDelta;
+        final existingGenres = existing['genres'] as List<String>;
+        for (final g in genres) {
+          if (g.isNotEmpty && !existingGenres.contains(g)) {
+            existingGenres.add(g);
+          }
+        }
+      }
+    }
+
+    for (int i = 0; i < recentHistory.length; i++) {
+      final hist = recentHistory[i];
+      final title =
+          (hist['animeTitle'] ?? hist['title'] ?? '').toString().trim();
+      final ep =
+          (hist['animeEndpoint'] ?? hist['episodeId'] ?? '').toString().trim();
+      final thumb = (hist['thumb'] ?? hist['thumbUrl'] ?? '').toString().trim();
+      final genres = _extractGenres(hist);
+      mergeSeries(
+        title: title,
+        endpoint: ep,
+        thumb: thumb,
+        watchedDelta: 1,
+        scoreDelta: 4,
+        genres: genres,
+      );
+    }
+
+    for (int i = 0; i < topFavorites.length; i++) {
+      final fav = topFavorites[i];
+      final title = (fav['title'] ?? '').toString().trim();
+      final ep = (fav['endpoint'] ?? '').toString().trim();
+      final thumb = (fav['thumb'] ?? fav['thumbUrl'] ?? '').toString().trim();
+      final progressEp = (fav['currentEp'] as num?)?.toInt() ?? 0;
+      final status = (fav['watchStatus'] ?? '').toString();
+      final statusBonus = status == 'completed' ? 5 : 3;
+      mergeSeries(
+        title: title,
+        endpoint: ep,
+        thumb: thumb,
+        watchedDelta: progressEp > 0 ? progressEp : 0,
+        scoreDelta: statusBonus + (progressEp.clamp(0, 12)),
+        genres: _extractGenres(fav),
+      );
+    }
+
+    final ranked = aggregated.values.toList()
+      ..sort((a, b) => (b['score'] as int).compareTo(a['score'] as int));
+
+    for (final item in ranked) {
+      if ((item['watchedEpCount'] as int) == 0 && totalEpisodes > 0) {
+        item['watchedEpCount'] = 1;
+      }
+    }
+    return ranked.take(5).toList();
+  }
+
+  /// Buckets watch sessions into PAGI, SIANG, and MALAM from real timestamps.
+  List<({String label, String period, String highlight, int count})>
+      get dailyWatchMenu {
+    int morning = 0;
+    int afternoon = 0;
+    int night = 0;
+
+    for (final item in recentHistory) {
+      final dt = _parseHistoryDate(item);
+      if (dt == null) continue;
+      final hour = dt.toLocal().hour;
+      if (hour >= 5 && hour < 12) {
+        morning++;
+      } else if (hour >= 12 && hour < 18) {
+        afternoon++;
+      } else {
+        night++;
+      }
+    }
+
+    final totalDated = morning + afternoon + night;
+    String describe(int count, String activeText, String emptyText) {
+      if (totalDated == 0) {
+        return totalEpisodes > 0 ? emptyText : 'Belum ada sesi tercatat';
+      }
+      if (count == 0) return 'Belum ada tontonan di jam ini';
+      return '$count sesi: $activeText';
+    }
+
+    return [
+      (
+        label: morning >= afternoon && morning >= night && morning > 0
+            ? 'Waktu favoritmu'
+            : 'Paling fokus',
+        period: 'PAGI',
+        highlight: describe(
+          morning,
+          'Awali hari dengan episode baru',
+          'Menikmati episode pembuka',
+        ),
+        count: morning,
+      ),
+      (
+        label: afternoon >= morning && afternoon >= night && afternoon > 0
+            ? 'Waktu favoritmu'
+            : 'Paling eksploratif',
+        period: 'SIANG',
+        highlight: describe(
+          afternoon,
+          'Jelajah seri & rilisan baru',
+          'Selingan episode di tengah hari',
+        ),
+        count: afternoon,
+      ),
+      (
+        label: night >= morning && night >= afternoon && night > 0
+            ? 'Waktu favoritmu'
+            : 'Paling santai',
+        period: 'MALAM',
+        highlight: describe(
+          night,
+          'Maraton santai sebelum tidur',
+          'Maraton anime di waktu santai',
+        ),
+        count: night,
+      ),
+    ];
+  }
+
+  /// Extracts ranked top genres from watch history and favorites metadata.
+  List<({String name, int count})> get topGenres {
+    final counts = <String, int>{};
+
+    void addAllFrom(List<Map<String, dynamic>> items, int weight) {
+      for (final item in items) {
+        for (final g in _extractGenres(item)) {
+          counts[g] = (counts[g] ?? 0) + weight;
+        }
+      }
+    }
+
+    addAllFrom(recentHistory, 2);
+    addAllFrom(topFavorites, 3);
+
+    final sorted = counts.entries
+        .map((e) => (name: e.key, count: e.value))
+        .toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+    return sorted.take(5).toList();
+  }
+
+  /// Builds real "Cerminan Dirimu" viewer persona strictly from user history/stats.
+  ({String title, String subtitle, String habitTag}) get viewingPersona {
+    final genres = topGenres;
+    final menu = dailyWatchMenu;
+    final topSlot = [...menu]..sort((a, b) => b.count.compareTo(a.count));
+    final hasNightPeak =
+        topSlot.first.period == 'MALAM' && topSlot.first.count > 0;
+
+    if (totalEpisodes == 0 && totalFavorites == 0) {
+      return (
+        title: 'Pendatang Baru Nimexx',
+        subtitle:
+            'Mulai tonton episode pertamamu agar Nimexx bisa membaca kepribadian tontonanmu.',
+        habitTag: 'Siap Memulai',
+      );
+    }
+
+    if (genres.isNotEmpty) {
+      final mainGenre = genres.first.name;
+      final gLower = mainGenre.toLowerCase();
+      if (gLower.contains('action') || gLower.contains('adventure')) {
+        return (
+          title: hasNightPeak ? 'Pejuang Aksi Malam' : 'Penakluk Shonen',
+          subtitle:
+              'Kamu paling sering menyelami cerita penuh aksi di genre $mainGenre lewat $totalEpisodes episode tontonan.',
+          habitTag: mainGenre,
+        );
+      }
+      if (gLower.contains('mystery') ||
+          gLower.contains('thriller') ||
+          gLower.contains('psych')) {
+        return (
+          title: 'Detektif Plot Twist',
+          subtitle:
+              'Selera utamamu tertuju pada ketegangan $mainGenre across $uniqueSeriesCount seri berbeda.',
+          habitTag: mainGenre,
+        );
+      }
+      if (gLower.contains('fantasy') || gLower.contains('isekai')) {
+        return (
+          title: 'Penjelajah Dunia Fantasi',
+          subtitle:
+              'Kamu betah mengikuti perjalanan dunia $mainGenre dan mengoleksi $totalFavorites judul favorit.',
+          habitTag: mainGenre,
+        );
+      }
+      return (
+        title: 'Penggemar Sejati $mainGenre',
+        subtitle:
+            'Genre $mainGenre mendominasi riwayat tontonanmu tahun ini dengan $totalEpisodes episode.',
+        habitTag: mainGenre,
+      );
+    }
+
+    if (hasNightPeak && totalEpisodes >= 10) {
+      return (
+        title: 'Maratoner Larut Malam',
+        subtitle:
+            'Puncak waktu tontonmu terjadi di malam hari, menuntaskan $totalEpisodes episode lintas $uniqueSeriesCount seri.',
+        habitTag: 'Sesi Malam',
+      );
+    }
+    if (streakDays >= 3) {
+      return (
+        title: 'Penonton Konsisten',
+        subtitle:
+            'Kamu menjaga rekor $streakDays hari berturut-turut dan menuntaskan $totalEpisodes episode pilihan.',
+        habitTag: 'Streak $streakDays Hari',
+      );
+    }
+    if (totalFavorites >= 8) {
+      return (
+        title: 'Kurator Watchlist Andal',
+        subtitle:
+            'Kamu aktif mengurasi $totalFavorites seri ke daftar favorit untuk diikuti setiap musimnya.',
+        habitTag: '$totalFavorites Favorit',
+      );
+    }
+    if (totalComments >= 5) {
+      return (
+        title: 'Pengulas Aktif Komunitas',
+        subtitle:
+            'Selain menonton $totalEpisodes episode, kamu ikut meramaikan diskusi lewat $totalComments komentar.',
+        habitTag: 'Aktif Diskusi',
+      );
+    }
+    return (
+      title: 'Penjelajah Anime Kasual',
+      subtitle:
+          'Kamu menikmati $uniqueSeriesCount judul anime pilihan dengan tempo santai sepanjang tahun $year.',
+      habitTag: '${rankTier.badgeName} Lv.$userLevel',
+    );
+  }
+
+  /// Derives calendar quarter/milestone tabs using real timestamps where available.
+  List<({String monthBadge, String label, Color color, Map<String, dynamic>? item})>
+      get calendarMilestones {
+    const monthNames = [
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MEI',
+      'JUN',
+      'JUL',
+      'AGU',
+      'SEP',
+      'OKT',
+      'NOV',
+      'DES',
+    ];
+    final source =
+        recentHistory.isNotEmpty ? recentHistory : showcaseFavorites;
+
+    String badgeFor(Map<String, dynamic>? item, String fallback) {
+      if (item == null) return fallback;
+      final dt = _parseHistoryDate(item);
+      if (dt == null) return fallback;
+      return monthNames[(dt.toLocal().month - 1).clamp(0, 11)];
+    }
+
+    final uniqueItems = <Map<String, dynamic>>[];
+    final seenSeries = <String>{};
+    for (final raw in source) {
+      final t = (raw['animeTitle'] ?? raw['title'] ?? '').toString().trim();
+      final e =
+          (raw['animeEndpoint'] ?? raw['endpoint'] ?? '').toString().trim();
+      final key = _seriesKey(t, e);
+      if (key.isNotEmpty && seenSeries.add(key)) {
+        uniqueItems.add(raw);
+      }
+      if (uniqueItems.length >= 4) break;
+    }
+
+    final firstItem = uniqueItems.isNotEmpty ? uniqueItems.first : null;
+    final secondItem = uniqueItems.length > 1 ? uniqueItems[1] : firstItem;
+    final thirdItem = uniqueItems.length > 2 ? uniqueItems[2] : secondItem;
+    final fourthItem =
+        uniqueItems.length > 3 ? uniqueItems[3] : (uniqueItems.isNotEmpty ? uniqueItems.last : null);
+
+    return [
+      (
+        monthBadge: badgeFor(firstItem, 'SESI 1'),
+        label: 'REKAMAN TERBARU',
+        color: const Color(0xFFBAE6FD),
+        item: firstItem,
+      ),
+      (
+        monthBadge: badgeFor(secondItem, 'SESI 2'),
+        label: 'MARATON FAVORIT',
+        color: const Color(0xFFFEF08A),
+        item: secondItem,
+      ),
+      (
+        monthBadge: badgeFor(thirdItem, 'SESI 3'),
+        label: 'MOMEN PILIHAN',
+        color: const Color(0xFFFBCFE8),
+        item: thirdItem,
+      ),
+      (
+        monthBadge: badgeFor(fourthItem, 'SESI 4'),
+        label: 'JEJAK AWAL TAHUN',
+        color: const Color(0xFFFCA5A5),
+        item: fourthItem,
+      ),
+    ];
+  }
+
+  /// Concise, link-first caption for social sharing without bloated metric dumps.
+  String buildShareSummaryText({String? shareUrl}) {
+    final url = (shareUrl ?? RemoteConfigService.shareAwardUrl).trim();
+    final top = showcaseFavorites.firstOrNull?['title']?.toString().trim() ?? '';
+    final topPart = top.isNotEmpty ? ', Anime #1: $top' : '';
+    final targetLink =
+        url.isNotEmpty ? ' Cek rekap anime kamu juga di Nimexx: $url' : '';
+    return 'Nimexx Award $year ($displayName): $totalEpisodes episode ditonton$topPart. '
+            'Tipe penontonku: ${viewingPersona.title}.$targetLink'
         .trim();
+  }
+
+  static String _seriesKey(String title, String endpoint) {
+    final ep = endpoint.trim().toLowerCase();
+    if (ep.isNotEmpty) return ep;
+    return title.trim().toLowerCase();
+  }
+
+  static List<String> _extractGenres(Map<String, dynamic> item) {
+    final raw = item['genres'];
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
+  static DateTime? _parseHistoryDate(Map<String, dynamic> item) {
+    final val = item['watchedAt'] ??
+        item['watchedAtMs'] ??
+        item['timestamp'] ??
+        item['savedAt'];
+    if (val == null) return null;
+    if (val is Timestamp) return val.toDate();
+    if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+    if (val is DateTime) return val;
+    if (val is String) return DateTime.tryParse(val);
+    return null;
   }
 }
 
-/// Interactive Recap & Award Hero Banner Card matching the entry card in ProfilePage.
+/// Interactive Recap & Award Hero Banner Card inside ProfilePage.
 class NimexxAwardBannerCard extends StatelessWidget {
   final int year;
   final VoidCallback onOpenAward;
@@ -124,7 +512,7 @@ class NimexxAwardBannerCard extends StatelessWidget {
       Color(0xFFF4F5F7),
       Color(0xFFE54B3C),
       Color(0xFF2563EB),
-      Color(0xFFF43F5E),
+      Color(0xFFFEF08A),
     ];
 
     return Container(
@@ -132,12 +520,12 @@ class NimexxAwardBannerCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFFFF1E27), Color(0xFFD92638), Color(0xFF8B1320)],
+          colors: [Color(0xFFFF262F), Color(0xFFD92638), Color(0xFF991321)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        border: Border.all(color: Colors.black, width: 1.4),
       ),
       child: Column(
         children: [
@@ -154,15 +542,12 @@ class NimexxAwardBannerCard extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: digitColors[i % digitColors.length],
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        width: 1.5,
-                      ),
+                      border: Border.all(color: Colors.black, width: 1.5),
                       boxShadow: const [
                         BoxShadow(
-                          color: Colors.black38,
-                          blurRadius: 8,
-                          offset: Offset(0, 4),
+                          color: Colors.black,
+                          blurRadius: 0,
+                          offset: Offset(0, 3),
                         ),
                       ],
                     ),
@@ -172,7 +557,9 @@ class NimexxAwardBannerCard extends StatelessWidget {
                       style: GoogleFonts.oswald(
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
-                        color: (i == 0) ? const Color(0xFF111827) : Colors.white,
+                        color: (i == 0 || i == 3)
+                            ? const Color(0xFF111827)
+                            : Colors.white,
                       ),
                     ),
                   ),
@@ -190,10 +577,10 @@ class NimexxAwardBannerCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            'Kenang perjalanan anime & lencana terbaikmu',
+            'Kenang perjalanan anime, persona, & lencana terbaikmu',
             textAlign: TextAlign.center,
             style: NimexxTypography.caption(
-              color: Colors.white.withValues(alpha: 0.88),
+              color: Colors.white.withValues(alpha: 0.9),
             ),
           ),
           const SizedBox(height: 14),
@@ -206,6 +593,7 @@ class NimexxAwardBannerCard extends StatelessWidget {
                 foregroundColor: const Color(0xFF111827),
                 elevation: 0,
                 padding: const EdgeInsets.symmetric(vertical: 12),
+                side: const BorderSide(color: Colors.black, width: 1.2),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(999),
                 ),
@@ -214,7 +602,7 @@ class NimexxAwardBannerCard extends StatelessWidget {
                 'Buka Nimexx Award',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),
@@ -225,15 +613,17 @@ class NimexxAwardBannerCard extends StatelessWidget {
   }
 }
 
-/// Full-screen multi-slide interactive story experience for Nimexx Award & Recap.
+/// Full-screen 7-slide interactive story experience for Nimexx Award & Recap.
 class NimexxAwardPage extends StatefulWidget {
   final NimexxAwardData data;
   final bool autoAdvance;
+  final bool enableAudio;
 
   const NimexxAwardPage({
     super.key,
     required this.data,
     this.autoAdvance = true,
+    this.enableAudio = true,
   });
 
   static Future<void> open(
@@ -257,17 +647,19 @@ class NimexxAwardPage extends StatefulWidget {
 
 class _NimexxAwardPageState extends State<NimexxAwardPage>
     with TickerProviderStateMixin {
-  static const int _slideCount = 6;
+  static const int _slideCount = 7;
   static const Duration _slideDuration = Duration(milliseconds: 6500);
 
   int _currentSlide = 0;
   bool _isPaused = false;
+  bool _isMuted = false;
   bool _isSharing = false;
   int _activeCalendarQuarter = 0;
 
-  // Interactive 3D card drag state (used on Slide 3 metallic plaque & Slide 6 collectible trophy)
   double _tiltX = 0.0;
   double _tiltY = 0.0;
+
+  VideoPlayerController? _audioCtrl;
 
   late final AnimationController _progressCtrl;
   late final AnimationController _ambientCtrl;
@@ -285,7 +677,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     )..repeat();
     _enterCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 680),
     )..forward();
 
     _progressCtrl.addStatusListener((status) {
@@ -304,10 +696,36 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     } else {
       _progressCtrl.value = 1.0;
     }
+
+    _initAudio();
+  }
+
+  Future<void> _initAudio() async {
+    if (!widget.enableAudio) return;
+    final bindingName = WidgetsBinding.instance.runtimeType.toString();
+    if (bindingName.contains('TestWidgets')) return;
+
+    try {
+      final ctrl = VideoPlayerController.asset('assets/audio/award_recap.wav');
+      _audioCtrl = ctrl;
+      await ctrl.initialize();
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(_isMuted ? 0.0 : 0.72);
+      if (!_isPaused) {
+        await ctrl.play();
+      }
+    } catch (_) {
+      // Non-fatal fallback if platform lacks audio codec in current environment
+    }
   }
 
   @override
   void dispose() {
+    _audioCtrl?.dispose();
     _progressCtrl.dispose();
     _ambientCtrl.dispose();
     _enterCtrl.dispose();
@@ -336,15 +754,24 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     setState(() => _isPaused = !_isPaused);
     if (_isPaused) {
       _progressCtrl.stop();
-    } else if (widget.autoAdvance && _progressCtrl.value < 1.0) {
-      _progressCtrl.forward();
+      _audioCtrl?.pause();
+    } else {
+      if (!_isMuted) _audioCtrl?.play();
+      if (widget.autoAdvance && _progressCtrl.value < 1.0) {
+        _progressCtrl.forward();
+      }
     }
+  }
+
+  void _toggleMute() {
+    setState(() => _isMuted = !_isMuted);
+    _audioCtrl?.setVolume(_isMuted ? 0.0 : 0.72);
   }
 
   void _onDragUpdate3D(DragUpdateDetails d) {
     setState(() {
-      _tiltY = (_tiltY + d.delta.dx * 0.008).clamp(-0.36, 0.36);
-      _tiltX = (_tiltX - d.delta.dy * 0.008).clamp(-0.36, 0.36);
+      _tiltY = (_tiltY + d.delta.dx * 0.008).clamp(-0.34, 0.34);
+      _tiltX = (_tiltX - d.delta.dy * 0.008).clamp(-0.34, 0.34);
     });
   }
 
@@ -402,7 +829,8 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
       if (downloadOnly && file != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Kartu Award tersimpan: ${file.path.split('/').last}'),
+            content:
+                Text('Kartu Award tersimpan: ${file.path.split('/').last}'),
             action: SnackBarAction(
               label: 'Bagikan',
               onPressed: () {
@@ -442,7 +870,6 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
       body: SafeArea(
         child: Stack(
           children: [
-            // Active story canvas wrapped cleanly inside RepaintBoundary for crisp PNG export
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
@@ -477,7 +904,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
               ),
             ),
 
-            // Top progress segments + control header
+            // Top progress segments + header controls matching video layout
             Positioned(
               top: 10,
               left: 12,
@@ -499,19 +926,21 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                                     : (i == _currentSlide
                                         ? AnimatedBuilder(
                                             animation: _progressCtrl,
-                                            builder: (_, __) => LinearProgressIndicator(
+                                            builder: (_, __) =>
+                                                LinearProgressIndicator(
                                               value: _progressCtrl.value,
-                                              backgroundColor:
-                                                  Colors.white.withValues(alpha: 0.3),
+                                              backgroundColor: Colors.white
+                                                  .withValues(alpha: 0.3),
                                               valueColor:
-                                                  const AlwaysStoppedAnimation<Color>(
+                                                  const AlwaysStoppedAnimation<
+                                                      Color>(
                                                 Colors.white,
                                               ),
                                             ),
                                           )
                                         : ColoredBox(
-                                            color:
-                                                Colors.white.withValues(alpha: 0.28),
+                                            color: Colors.white
+                                                .withValues(alpha: 0.28),
                                           )),
                               ),
                             ),
@@ -528,7 +957,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
+                          color: Colors.black.withValues(alpha: 0.55),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Row(
@@ -554,7 +983,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                       const Spacer(),
                       Container(
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.45),
+                          color: Colors.black.withValues(alpha: 0.55),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Row(
@@ -582,6 +1011,20 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                                     ? Icons.play_arrow_rounded
                                     : Icons.pause_rounded,
                                 color: Colors.white,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: _isMuted
+                                  ? 'Nyalakan Suara'
+                                  : 'Bisukan Suara',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: _toggleMute,
+                              icon: Icon(
+                                _isMuted
+                                    ? Icons.volume_off_rounded
+                                    : Icons.volume_up_rounded,
+                                color: Colors.white,
+                                size: 20,
                               ),
                             ),
                             IconButton(
@@ -615,7 +1058,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
               ),
             ),
 
-            // Bottom Share & Download Bar matching the video layout
+            // Bottom Share & Download Bar matching the YouTube Recap UI
             Positioned(
               left: 16,
               right: 16,
@@ -623,7 +1066,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
               child: Row(
                 children: [
                   Material(
-                    color: Colors.black.withValues(alpha: 0.72),
+                    color: Colors.black.withValues(alpha: 0.78),
                     shape: const CircleBorder(
                       side: BorderSide(color: Colors.white24),
                     ),
@@ -663,7 +1106,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                         ),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.black.withValues(alpha: 0.78),
+                        backgroundColor: Colors.black.withValues(alpha: 0.82),
                         foregroundColor: Colors.white,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -685,16 +1128,16 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
 
   Widget _buildEditorialCaption(String text, {String? subtext}) {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 310),
+      constraints: const BoxConstraints(maxWidth: 318),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: Colors.black, width: 1.5),
+        border: Border.all(color: Colors.black, width: 1.6),
         boxShadow: const [
           BoxShadow(
-            color: Colors.black45,
-            blurRadius: 12,
-            offset: Offset(0, 6),
+            color: Colors.black,
+            blurRadius: 0,
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -706,7 +1149,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
             textAlign: TextAlign.center,
             style: GoogleFonts.plusJakartaSans(
               color: const Color(0xFF111827),
-              fontSize: 16.5,
+              fontSize: 16,
               fontWeight: FontWeight.w700,
               height: 1.25,
             ),
@@ -731,16 +1174,16 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
   Widget _buildOvalPillTitle(String label) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 10),
-      decoration: ShapeDecoration(
+      decoration: const ShapeDecoration(
         color: Colors.white,
         shape: StadiumBorder(
-          side: const BorderSide(color: Colors.black, width: 1.6),
+          side: BorderSide(color: Colors.black, width: 1.6),
         ),
-        shadows: const [
+        shadows: [
           BoxShadow(
-            color: Colors.black26,
-            blurRadius: 10,
-            offset: Offset(0, 4),
+            color: Colors.black,
+            blurRadius: 0,
+            offset: Offset(0, 3),
           ),
         ],
       ),
@@ -751,7 +1194,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
           color: const Color(0xFF111827),
           fontSize: 20,
           fontWeight: FontWeight.w800,
-          letterSpacing: 1.3,
+          letterSpacing: 1.2,
         ),
       ),
     );
@@ -764,92 +1207,127 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
       case 1:
         return _buildSlide2Favorites();
       case 2:
-        return _buildSlide3Trophy3D();
+        return _buildSlide3TicketPass();
       case 3:
-        return _buildSlide4LedStats();
+        return _buildSlide4StatsAndMenu();
       case 4:
         return _buildSlide5Calendar();
+      case 5:
+        return _buildSlide6PersonaAndInterests();
       default:
-        return _buildSlide6FinalAwardCard();
+        return _buildSlide7FinalRecapCard();
     }
   }
 
-  // Slide 1: Vivid coral-red backdrop + orbiting 3D glossy awards + editorial callout
+  // Slide 1: Vivid coral-red backdrop + orbiting 3D blocks + white black-border callout
   Widget _buildSlide1Opener() {
+    final digits = widget.data.year.toString().split('');
+    const blockColors = [
+      Color(0xFFF4F5F7),
+      Color(0xFFE54B3C),
+      Color(0xFF2563EB),
+      Color(0xFFFEF08A),
+    ];
+
     return AnimatedBuilder(
       animation: Listenable.merge([_ambientCtrl, _enterCtrl]),
       builder: (_, __) {
         final t = _ambientCtrl.value * 2 * math.pi;
-        final enter = Curves.easeOutBack.transform(_enterCtrl.value.clamp(0.0, 1.0));
+        final enter =
+            Curves.easeOutBack.transform(_enterCtrl.value.clamp(0.0, 1.0));
         return Container(
           decoration: const BoxDecoration(
             gradient: RadialGradient(
-              center: Alignment(0.0, -0.1),
-              radius: 0.95,
+              center: Alignment(0.0, -0.05),
+              radius: 0.98,
               colors: [Color(0xFFFFEDE8), Color(0xFFFF6E61), Color(0xFFD92638)],
-              stops: [0.0, 0.55, 1.0],
+              stops: [0.0, 0.56, 1.0],
             ),
           ),
           child: Stack(
             children: [
-              // Floating glossy Chrome Play Award (top-right)
               Positioned(
-                top: 130 + math.sin(t) * 10,
-                right: 26 + math.cos(t) * 6,
+                top: 120 + math.sin(t) * 8,
+                right: 22 + math.cos(t) * 6,
                 child: Transform.rotate(
-                  angle: -0.22 + math.sin(t) * 0.08,
-                  child: _buildGlossySilverPlaque(size: 108, mini: true),
+                  angle: -0.22 + math.sin(t) * 0.06,
+                  child: _buildMiniChromeBadge(),
                 ),
               ),
-              // Floating Rainbow Gloss Ring (top-left)
               Positioned(
-                top: 90 + math.cos(t * 0.9) * 12,
+                top: 96 + math.cos(t * 0.9) * 10,
                 left: -18,
                 child: Transform.rotate(
-                  angle: 0.4 + math.sin(t) * 0.06,
+                  angle: 0.35 + math.sin(t) * 0.05,
                   child: Container(
-                    width: 120,
-                    height: 120,
+                    width: 110,
+                    height: 110,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        width: 24,
-                        color: const Color(0xFF60A5FA).withValues(alpha: 0.85),
+                        width: 22,
+                        color: const Color(0xFF60A5FA).withValues(alpha: 0.9),
                       ),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black26, blurRadius: 16),
-                      ],
                     ),
                   ),
                 ),
               ),
-              // Floating crimson star bottom-right
               Positioned(
-                bottom: 130 + math.sin(t + 1.4) * 14,
-                right: 34,
-                child: Transform.rotate(
-                  angle: t * 0.25,
-                  child: const Icon(
-                    Icons.star_rounded,
-                    size: 72,
-                    color: Colors.white,
-                  ),
+                bottom: 132 + math.sin(t + 1.2) * 10,
+                left: 28,
+                child: Row(
+                  children: [
+                    for (int i = 0; i < digits.length; i++)
+                      Transform.rotate(
+                        angle: (i.isEven ? -0.09 : 0.09) + math.sin(t + i) * 0.03,
+                        child: Container(
+                          width: 34,
+                          height: 38,
+                          margin: const EdgeInsets.only(right: 5),
+                          decoration: BoxDecoration(
+                            color: blockColors[i % blockColors.length],
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.black, width: 1.4),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black,
+                                blurRadius: 0,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            digits[i],
+                            style: GoogleFonts.oswald(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: (i == 0 || i == 3)
+                                  ? Colors.black
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-              // Sparkle glints
-              Positioned(
-                top: 240,
-                left: 56 + math.sin(t * 1.4) * 6,
-                child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
               ),
               Center(
                 child: Transform.scale(
-                  scale: enter.clamp(0.8, 1.08),
+                  scale: enter.clamp(0.84, 1.04),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: _buildEditorialCaption(
-                      'Tahun luar biasa di Nimexx pun berlalu',
-                      subtext: '${widget.data.displayName} • ${widget.data.year}',
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildEditorialCaption(
+                          'Tahun luar biasa di Nimexx pun berlalu',
+                          subtext:
+                              '${widget.data.displayName} • ${widget.data.year}',
+                        ),
+                        const SizedBox(height: 16),
+                        _buildOvalPillTitle('RECAP'),
+                      ],
                     ),
                   ),
                 ),
@@ -861,7 +1339,46 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     );
   }
 
-  // Slide 2: Sky-blue backdrop + floating circular anime medallions + Top 5 Ranked List
+  Widget _buildMiniChromeBadge() {
+    return Container(
+      width: 96,
+      height: 70,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFFFFFF),
+            Color(0xFFD1D5DB),
+            Color(0xFFF3F4F6),
+            Color(0xFF9CA3AF),
+          ],
+        ),
+        border: Border.all(color: Colors.black, width: 1.5),
+        boxShadow: const [
+          BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Center(
+        child: Container(
+          width: 40,
+          height: 28,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1F2937),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Icon(
+            Icons.play_arrow_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Slide 2: Sky-blue backdrop + floating circular medallions + Dotted Leader Top 5 List
   Widget _buildSlide2Favorites() {
     final items = widget.data.showcaseFavorites;
     return AnimatedBuilder(
@@ -873,47 +1390,55 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
             gradient: RadialGradient(
               center: Alignment(0, -0.35),
               radius: 1.05,
-              colors: [Color(0xFFE0F4FF), Color(0xFF7DD3FC), Color(0xFF1D4ED8)],
-              stops: [0.0, 0.55, 1.0],
+              colors: [Color(0xFFE0F4FF), Color(0xFF7DD3FC), Color(0xFF2563EB)],
+              stops: [0.0, 0.56, 1.0],
             ),
           ),
           padding: const EdgeInsets.fromLTRB(20, 88, 20, 88),
           child: Column(
             children: [
               _buildOvalPillTitle('Anime Favorit'),
-              const SizedBox(height: 18),
-              // Floating Circular Medallions Cluster
+              const SizedBox(height: 10),
+              Text(
+                '${widget.data.uniqueSeriesCount} seri ditonton & dikoleksi',
+                style: GoogleFonts.plusJakartaSans(
+                  color: const Color(0xFF0F172A),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
               SizedBox(
-                height: 148,
+                height: 146,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     if (items.length > 1)
                       Positioned(
                         left: 16,
-                        top: 24 + math.sin(t + 1) * 7,
+                        top: 24 + math.sin(t + 1) * 6,
                         child: _buildCircularPosterMedallion(
                           items[1],
-                          size: 76,
+                          size: 78,
                           rank: 2,
                         ),
                       ),
                     if (items.length > 2)
                       Positioned(
                         right: 16,
-                        top: 20 + math.cos(t + 2) * 7,
+                        top: 20 + math.cos(t + 2) * 6,
                         child: _buildCircularPosterMedallion(
                           items[2],
-                          size: 72,
+                          size: 74,
                           rank: 3,
                         ),
                       ),
                     if (items.isNotEmpty)
                       Positioned(
-                        top: 8 + math.sin(t) * 5,
+                        top: 6 + math.sin(t) * 5,
                         child: _buildCircularPosterMedallion(
                           items[0],
-                          size: 112,
+                          size: 114,
                           rank: 1,
                         ),
                       ),
@@ -926,31 +1451,58 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Colors.black, width: 1.4),
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.black, width: 1.6),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black,
+                        blurRadius: 0,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
                   ),
                   child: items.isEmpty
                       ? Center(
                           child: Text(
-                            'Simpan anime ke Favorit untuk menampilkan daftar teratasmu di Award berikutnya!',
+                            'Simpan anime ke Favorit atau tonton episode untuk menampilkan daftar teratasmu di sini.',
                             textAlign: TextAlign.center,
                             style: NimexxTypography.body(
                               color: const Color(0xFF1F2937),
                             ),
                           ),
                         )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            for (int i = 0; i < items.length; i++)
-                              _buildRankedLineRow(
-                                rank: i + 1,
-                                title: (items[i]['title'] ?? '').toString(),
-                                revealProgress: (_enterCtrl.value * 1.4 - i * 0.14)
-                                    .clamp(0.0, 1.0),
+                      : LayoutBuilder(
+                          builder: (_, constraints) => SingleChildScrollView(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight,
                               ),
-                          ],
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  for (int i = 0; i < items.length; i++)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 3,
+                                      ),
+                                      child: _buildRankedDottedRow(
+                                        rank: i + 1,
+                                        title:
+                                            (items[i]['title'] ?? '').toString(),
+                                        epCount: (items[i]['watchedEpCount']
+                                                as int?) ??
+                                            0,
+                                        revealProgress:
+                                            (_enterCtrl.value * 1.4 - i * 0.14)
+                                                .clamp(0.0, 1.0),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                 ),
               ),
@@ -975,11 +1527,11 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: rank == 1 ? const Color(0xFFFFD700) : Colors.white,
-          width: rank == 1 ? 3.5 : 2.5,
+          color: rank == 1 ? const Color(0xFF111827) : Colors.white,
+          width: rank == 1 ? 3.0 : 2.5,
         ),
         boxShadow: const [
-          BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 6)),
+          BoxShadow(color: Colors.black38, blurRadius: 10, offset: Offset(0, 5)),
         ],
       ),
       child: ClipOval(
@@ -988,20 +1540,23 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
           title: title,
           endpoint: ep,
           fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.35),
+          filterQuality: FilterQuality.high,
         ),
       ),
     );
   }
 
-  Widget _buildRankedLineRow({
+  Widget _buildRankedDottedRow({
     required int rank,
     required String title,
+    required int epCount,
     required double revealProgress,
   }) {
     return Opacity(
       opacity: revealProgress,
       child: Transform.translate(
-        offset: Offset((1 - revealProgress) * 18, 0),
+        offset: Offset((1 - revealProgress) * 16, 0),
         child: Row(
           children: [
             Container(
@@ -1013,7 +1568,7 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                 color: rank == 1
                     ? const Color(0xFFD93829)
                     : const Color(0xFFF3F4F6),
-                border: Border.all(color: Colors.black, width: 1.2),
+                border: Border.all(color: Colors.black, width: 1.3),
               ),
               child: Text(
                 '$rank',
@@ -1034,76 +1589,197 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                   fontSize: 15.5,
                   fontWeight: FontWeight.w700,
                   color: const Color(0xFF111827),
-                  letterSpacing: 0.7,
+                  letterSpacing: 0.6,
                 ),
               ),
             ),
+            if (epCount > 0) ...[
+              const SizedBox(width: 8),
+              Text(
+                '$epCount ep',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF4B5563),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  // Slide 3: Interactive 3D Metallic Nimexx Trophy Charm on Chain (Drag to rotate + Sheen)
-  Widget _buildSlide3Trophy3D() {
+  // Slide 3: Perforated White Pass Ticket Card (Video 00:37-00:41) with 3:4 Sharp Poster
+  Widget _buildSlide3TicketPass() {
     final top = widget.data.showcaseFavorites.firstOrNull;
     final topTitle = (top?['title'] ?? 'Petualangan Anime').toString();
     final topThumb = (top?['thumb'] ?? '').toString();
     final topEndpoint = (top?['endpoint'] ?? '').toString();
+    final topWatchCount =
+        (top?['watchedEpCount'] as int?) ?? widget.data.totalEpisodes;
 
     return AnimatedBuilder(
       animation: _ambientCtrl,
       builder: (_, __) {
-        final sway = math.sin(_ambientCtrl.value * 2 * math.pi) * 0.04;
+        final sway = math.sin(_ambientCtrl.value * 2 * math.pi) * 0.025;
         return GestureDetector(
           onPanUpdate: _onDragUpdate3D,
           onPanEnd: _onDragEnd3D,
           child: Container(
             decoration: const BoxDecoration(
               gradient: RadialGradient(
-                center: Alignment(0.1, 0.05),
+                center: Alignment(0.1, 0.0),
                 radius: 1.0,
                 colors: [Color(0xFFFFFFFF), Color(0xFFBFE6FF), Color(0xFF3B82F6)],
                 stops: [0.0, 0.52, 1.0],
               ),
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Chain visual suspending the award charm
-                Positioned(
-                  top: 60,
-                  child: CustomPaint(
-                    size: const Size(120, 120),
-                    painter: _MetallicChainPainter(),
-                  ),
-                ),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+            padding: const EdgeInsets.fromLTRB(22, 86, 22, 88),
+            child: Center(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(height: 36),
+                    _buildEditorialCaption(
+                      top != null
+                          ? 'Satu seri benar-benar jadi favoritmu'
+                          : 'Rank & koleksimu bersinar terang',
+                    ),
+                    const SizedBox(height: 16),
                     Transform(
                       alignment: Alignment.center,
                       transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.0014)
+                        ..setEntry(3, 2, 0.0012)
                         ..rotateX(_tiltX)
                         ..rotateY(_tiltY + sway),
-                      child: _buildGlossySilverPlaque(
-                        size: 215,
-                        title: topTitle,
-                        thumbUrl: topThumb,
-                        endpoint: topEndpoint,
-                        rankBadge: widget.data.rankTier.badgeName,
+                      child: Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(maxWidth: 332),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: Colors.black, width: 1.6),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Colors.black,
+                              blurRadius: 0,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 12,
+                              width: double.infinity,
+                              child:
+                                  CustomPaint(painter: _SawtoothEdgePainter()),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    'SERI PALING MENONJOL',
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.oswald(
+                                      color: const Color(0xFF111827),
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.0,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  // True 3:4 portrait poster so artwork is never zoomed or squished
+                                  Container(
+                                    width: 102,
+                                    height: 136,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Colors.black,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: NimexxAnimeImage(
+                                      imageUrl: topThumb,
+                                      title: topTitle,
+                                      endpoint: topEndpoint,
+                                      fit: BoxFit.cover,
+                                      alignment: const Alignment(0, -0.25),
+                                      filterQuality: FilterQuality.high,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    topTitle.toUpperCase(),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.oswald(
+                                      color: const Color(0xFF111827),
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  SizedBox(
+                                    height: 22,
+                                    width: double.infinity,
+                                    child: CustomPaint(
+                                      painter: _BarcodeStripPainter(),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'EPISODE DITONTON',
+                                        style: GoogleFonts.plusJakartaSans(
+                                          color: const Color(0xFF4B5563),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '$topWatchCount',
+                                        style: GoogleFonts.oswald(
+                                          color: const Color(0xFF111827),
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              height: 12,
+                              width: double.infinity,
+                              child:
+                                  CustomPaint(painter: _SawtoothEdgePainter()),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
+                        color: Colors.white,
+                        border: Border.all(color: Colors.black, width: 1.2),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
@@ -1111,27 +1787,24 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                         children: [
                           const Icon(
                             Icons.touch_app_rounded,
-                            color: Colors.white70,
+                            color: Colors.black87,
                             size: 14,
                           ),
                           const SizedBox(width: 5),
                           Text(
                             'Geser kartu untuk efek 3D',
-                            style: NimexxTypography.caption(color: Colors.white),
+                            style: GoogleFonts.plusJakartaSans(
+                              color: Colors.black87,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    _buildEditorialCaption(
-                      top != null
-                          ? 'Satu anime benar-benar mencuri perhatianmu'
-                          : 'Perjalanan rank & koleksimu bersinar terang',
-                      subtext: '$topTitle • ${widget.data.rankTier.title}',
-                    ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         );
@@ -1139,245 +1812,194 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     );
   }
 
-  Widget _buildGlossySilverPlaque({
-    required double size,
-    bool mini = false,
-    String title = '',
-    String thumbUrl = '',
-    String endpoint = '',
-    String rankBadge = '',
-  }) {
-    final sheenShift = (_tiltY * 1.8).clamp(-1.0, 1.0);
-    return Container(
-      width: size,
-      height: size * 0.72,
-      padding: EdgeInsets.all(mini ? 8 : 14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(mini ? 18 : 26),
-        gradient: LinearGradient(
-          begin: Alignment(-1.0 + sheenShift, -1.0),
-          end: Alignment(1.0 + sheenShift, 1.0),
-          colors: const [
-            Color(0xFFFFFFFF),
-            Color(0xFFD1D5DB),
-            Color(0xFF9CA3AF),
-            Color(0xFFF3F4F6),
-            Color(0xFF6B7280),
-          ],
-          stops: const [0.0, 0.28, 0.55, 0.78, 1.0],
-        ),
-        border: Border.all(color: Colors.white, width: mini ? 1.5 : 2.5),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black45,
-            blurRadius: 22,
-            offset: Offset(0, 14),
-          ),
-        ],
-      ),
-      child: mini
-          ? Center(
-              child: Container(
-                width: size * 0.42,
-                height: size * 0.30,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1F2937),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: 28,
-                ),
-              ),
-            )
-          : Row(
-              children: [
-                if (thumbUrl.isNotEmpty || title.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: SizedBox(
-                      width: size * 0.36,
-                      height: double.infinity,
-                      child: NimexxAnimeImage(
-                        imageUrl: thumbUrl,
-                        title: title,
-                        endpoint: endpoint,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: NimexxColors.accent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'NIMEXX #1',
-                          style: GoogleFonts.oswald(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.oswald(
-                          color: const Color(0xFF111827),
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
-                        ),
-                      ),
-                      if (rankBadge.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          rankBadge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            color: const Color(0xFF374151),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
+  // Slide 4: Crimson LED Stat Counter + "MENU HARIANMU" Pastel Tickets (Video 00:43-00:55)
+  Widget _buildSlide4StatsAndMenu() {
+    final menu = widget.data.dailyWatchMenu;
+    const ticketColors = [
+      Color(0xFFBAE6FD),
+      Color(0xFFFEF08A),
+      Color(0xFFDDE5FF),
+    ];
 
-  // Slide 4: Glossy 3D Crimson LED Counter ("2026" style watch stats)
-  Widget _buildSlide4LedStats() {
     return AnimatedBuilder(
-      animation: Listenable.merge([_ambientCtrl, _enterCtrl]),
+      animation: _enterCtrl,
       builder: (_, __) {
         final animVal = Curves.easeOutCubic.transform(_enterCtrl.value);
         final epsCount = (widget.data.totalEpisodes * animVal).round();
-        final t = _ambientCtrl.value * 2 * math.pi;
 
         return Container(
           decoration: const BoxDecoration(
             gradient: RadialGradient(
-              center: Alignment(-0.2, 0.1),
-              radius: 0.95,
+              center: Alignment(-0.2, 0.05),
+              radius: 0.98,
               colors: [Color(0xFFFFD8D6), Color(0xFFFF3838), Color(0xFF990D1C)],
               stops: [0.0, 0.56, 1.0],
             ),
           ),
-          padding: const EdgeInsets.fromLTRB(22, 92, 22, 92),
-          child: Stack(
+          padding: const EdgeInsets.fromLTRB(20, 84, 20, 84),
+          child: Column(
             children: [
-              Positioned(
-                top: 0,
-                right: 4,
-                child: Transform.rotate(
-                  angle: -0.14 + math.sin(t) * 0.04,
-                  child: Container(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _buildOvalPillTitle('Menu Harianmu'),
+                  Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 10,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFE11D48),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.white60, width: 1.4),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black26, blurRadius: 8),
-                      ],
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.black, width: 1.3),
                     ),
                     child: Text(
-                      'STATISTIK TONTON',
+                      'STATISTIK',
                       style: GoogleFonts.oswald(
                         color: Colors.white,
-                        fontSize: 13,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.0,
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _buildEditorialCaption(
-                    'Kebiasaan menontonmu di ${widget.data.year} unik juga',
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFF4D5A), Color(0xFFC81E2B)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                  const SizedBox(height: 26),
-                  // 3D Translucent Crimson LED Display
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFF4D5A), Color(0xFFC81E2B)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: Colors.black, width: 1.6),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black,
+                      blurRadius: 0,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      '$epsCount EPISODE',
+                      style: GoogleFonts.oswald(
+                        color: Colors.white,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.8,
                       ),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        width: 2,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black45,
-                          blurRadius: 20,
-                          offset: Offset(0, 12),
-                        ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _buildLedSubStat('${widget.data.hoursWatched} JAM', 'DURASI'),
+                        _buildLedSubStat('${widget.data.streakDays} HARI', 'STREAK'),
+                        _buildLedSubStat('LV.${widget.data.userLevel}', widget.data.rankTier.code),
                       ],
                     ),
-                    child: Column(
-                      children: [
-                        Text(
-                          '$epsCount EPISODE',
-                          style: GoogleFonts.oswald(
-                            color: Colors.white,
-                            fontSize: 40,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 2.0,
-                            shadows: [
-                              Shadow(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                blurRadius: 12,
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < menu.length; i++)
+                        Container(
+                          width: double.infinity,
+                          margin: EdgeInsets.only(
+                            bottom: i == menu.length - 1 ? 0 : 8,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: ticketColors[i % ticketColors.length],
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.black, width: 1.4),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black,
+                                blurRadius: 0,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      menu[i].label,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: const Color(0xFF374151),
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      menu[i].period,
+                                      style: GoogleFonts.oswald(
+                                        color: const Color(0xFF111827),
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1.0,
+                                      ),
+                                    ),
+                                    Text(
+                                      menu[i].highlight,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: const Color(0xFF1F2937),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: Colors.black,
+                                    width: 1.2,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${menu[i].count}',
+                                  style: GoogleFonts.oswald(
+                                    color: const Color(0xFF111827),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Container(height: 1, color: Colors.white24),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _buildLedSubStat('${widget.data.hoursWatched} JAM', 'DURASI'),
-                            _buildLedSubStat('${widget.data.streakDays} HARI', 'STREAK'),
-                            _buildLedSubStat('LV.${widget.data.userLevel}', widget.data.rankTier.code),
-                          ],
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -1393,15 +2015,15 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
           val,
           style: GoogleFonts.oswald(
             color: Colors.white,
-            fontSize: 18,
+            fontSize: 17,
             fontWeight: FontWeight.w700,
-            letterSpacing: 1.0,
+            letterSpacing: 0.8,
           ),
         ),
         Text(
           label,
           style: GoogleFonts.plusJakartaSans(
-            color: Colors.white70,
+            color: Colors.white.withValues(alpha: 0.85),
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
           ),
@@ -1410,35 +2032,9 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     );
   }
 
-  // Slide 5: Tactile Spiral Calendar ("KALENDER TONTONANMU") with expandable cards
+  // Slide 5: Tactile Spiral Calendar ("KALENDER TONTONANMU") with crisp 3:4 portrait artwork
   Widget _buildSlide5Calendar() {
-    final milestones = widget.data.recentHistory.isNotEmpty
-        ? widget.data.recentHistory
-        : widget.data.showcaseFavorites;
-    final sections = [
-      (
-        'AWAL TAHUN',
-        const Color(0xFFBAE6FD),
-        milestones.isNotEmpty ? milestones[0] : null,
-      ),
-      (
-        'MARATON FAVORIT',
-        const Color(0xFFFEF08A),
-        milestones.length > 1 ? milestones[1] : null,
-      ),
-      (
-        'MOMEN SERU',
-        const Color(0xFFFBCFE8),
-        milestones.length > 2 ? milestones[2] : null,
-      ),
-      (
-        'REKAMAN TERBARU',
-        const Color(0xFFFCA5A5),
-        milestones.length > 3
-            ? milestones[3]
-            : (milestones.isNotEmpty ? milestones.last : null),
-      ),
-    ];
+    final milestones = widget.data.calendarMilestones;
 
     return Container(
       color: const Color(0xFFFAF8F5),
@@ -1450,8 +2046,8 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
             children: [
               _buildOvalPillTitle('Kalender Tontonanmu'),
               Positioned(
-                right: -14,
-                bottom: -14,
+                right: -12,
+                bottom: -12,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -1481,12 +2077,12 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.black, width: 1.5),
+                border: Border.all(color: Colors.black, width: 1.6),
                 boxShadow: const [
                   BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 14,
-                    offset: Offset(0, 6),
+                    color: Colors.black,
+                    blurRadius: 0,
+                    offset: Offset(0, 5),
                   ),
                 ],
               ),
@@ -1498,7 +2094,9 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     decoration: const BoxDecoration(
                       color: Color(0xFFE53935),
-                      border: Border(bottom: BorderSide(color: Colors.black, width: 1.4)),
+                      border: Border(
+                        bottom: BorderSide(color: Colors.black, width: 1.5),
+                      ),
                     ),
                     alignment: Alignment.center,
                     child: Text(
@@ -1515,11 +2113,12 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                   Expanded(
                     child: Column(
                       children: [
-                        for (int i = 0; i < sections.length; i++)
+                        for (int i = 0; i < milestones.length; i++)
                           Expanded(
                             flex: _activeCalendarQuarter == i ? 3 : 1,
                             child: GestureDetector(
-                              onTap: () => setState(() => _activeCalendarQuarter = i),
+                              onTap: () =>
+                                  setState(() => _activeCalendarQuarter = i),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 240),
                                 width: double.infinity,
@@ -1528,28 +2127,43 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                                   vertical: 8,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: sections[i].$2,
+                                  color: milestones[i].color,
                                   border: const Border(
                                     top: BorderSide(color: Colors.black26),
                                   ),
                                 ),
                                 child: _activeCalendarQuarter == i
                                     ? _buildExpandedCalendarTab(
-                                        label: sections[i].$1,
-                                        item: sections[i].$3,
+                                        monthBadge: milestones[i].monthBadge,
+                                        label: milestones[i].label,
+                                        item: milestones[i].item,
                                       )
                                     : Row(
                                         children: [
-                                          Text(
-                                            sections[i].$1,
-                                            style: GoogleFonts.oswald(
-                                              color: const Color(0xFF111827),
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: 0.8,
+                                          SizedBox(
+                                            width: 52,
+                                            child: Text(
+                                              milestones[i].monthBadge,
+                                              style: GoogleFonts.plusJakartaSans(
+                                                color: const Color(0xFF374151),
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                              ),
                                             ),
                                           ),
-                                          const Spacer(),
+                                          Expanded(
+                                            child: Text(
+                                              milestones[i].label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.oswald(
+                                                color: const Color(0xFF111827),
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: 0.8,
+                                              ),
+                                            ),
+                                          ),
                                           const Icon(
                                             Icons.expand_more_rounded,
                                             color: Colors.black54,
@@ -1573,26 +2187,35 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
   }
 
   Widget _buildExpandedCalendarTab({
+    required String monthBadge,
     required String label,
     required Map<String, dynamic>? item,
   }) {
-    final title = (item?['animeTitle'] ?? item?['title'] ?? 'Belum ada tontonan').toString();
+    final title = (item?['animeTitle'] ?? item?['title'] ?? 'Belum ada tontonan')
+        .toString();
     final ep = (item?['title'] ?? '').toString();
     final thumb = (item?['thumb'] ?? item?['thumbUrl'] ?? '').toString();
-    final endpoint = (item?['animeEndpoint'] ?? item?['endpoint'] ?? '').toString();
+    final endpoint =
+        (item?['animeEndpoint'] ?? item?['endpoint'] ?? '').toString();
 
     return Row(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 64,
-            height: double.infinity,
+        // Fixed 3:4 portrait aspect ratio so poster matches original proportions cleanly
+        AspectRatio(
+          aspectRatio: 3 / 4,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.black, width: 1.2),
+            ),
+            clipBehavior: Clip.antiAlias,
             child: NimexxAnimeImage(
               imageUrl: thumb,
               title: title,
               endpoint: endpoint,
               fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.25),
+              filterQuality: FilterQuality.high,
             ),
           ),
         ),
@@ -1603,7 +2226,9 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                label,
+                '$monthBadge • $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
                   color: const Color(0xFF4B5563),
                   fontSize: 10.5,
@@ -1642,12 +2267,175 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
     );
   }
 
-  // Slide 6: Final Collectible Nimexx Award Card + Unlocked Achievements (Ready to share!)
-  Widget _buildSlide6FinalAwardCard() {
+  // Slide 6 (NEW): Cerminan Dirimu & Tumpukan Blok "MINAT UTAMA" (Video 01:28-01:45)
+  Widget _buildSlide6PersonaAndInterests() {
+    final persona = widget.data.viewingPersona;
+    final genres = widget.data.topGenres;
+    final topAnimeFallback = widget.data.showcaseFavorites;
+
+    // Show real top genres when recorded; otherwise fall back cleanly to user's actual top series
+    final List<({String label, int score})> stackItems = genres.isNotEmpty
+        ? genres.map((g) => (label: g.name, score: g.count)).toList()
+        : topAnimeFallback
+            .map(
+              (a) => (
+                label: (a['title'] ?? '').toString(),
+                score: (a['watchedEpCount'] as int?) ?? 1,
+              ),
+            )
+            .where((e) => e.label.isNotEmpty)
+            .toList();
+
+    const tierColors = [
+      (Color(0xFFE5E7EB), Color(0xFF111827)), // #1 metallic silver brick
+      (Color(0xFFC4B5FD), Color(0xFF111827)), // #2 pastel violet
+      (Color(0xFFFCA5A5), Color(0xFF111827)), // #3 crimson pastel
+      (Color(0xFF93C5FD), Color(0xFF111827)), // #4 sky royal
+      (Color(0xFFA7F3D0), Color(0xFF111827)), // #5 mint
+    ];
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0.0, 0.0),
+          radius: 1.0,
+          colors: [Color(0xFFFAF8F5), Color(0xFFD8F3DC), Color(0xFF7DD3FC)],
+          stops: [0.0, 0.56, 1.0],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 86, 20, 86),
+      child: Column(
+        children: [
+          _buildOvalPillTitle('Minat Utama'),
+          const SizedBox(height: 14),
+          _buildEditorialCaption(
+            persona.title,
+            subtext: persona.subtitle,
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: stackItems.isEmpty
+                ? Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.black, width: 1.4),
+                      ),
+                      child: Text(
+                        'Tonton lebih banyak episode anime untuk memetakan minat genre utamamu di Nimexx.',
+                        textAlign: TextAlign.center,
+                        style: NimexxTypography.body(
+                          color: const Color(0xFF1F2937),
+                        ),
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (int i = 0; i < stackItems.length && i < 5; i++)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 9),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                          decoration: BoxDecoration(
+                            color: tierColors[i % tierColors.length].$1,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.black, width: 1.6),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black,
+                                blurRadius: 0,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: i == 0
+                                      ? NimexxColors.accent
+                                      : Colors.white,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.black,
+                                    width: 1.3,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: i == 0 ? Colors.white : Colors.black,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  stackItems[i].label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: tierColors[i % tierColors.length].$2,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              if (i == 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: NimexxColors.accent,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: Colors.black,
+                                      width: 1.1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'UTAMA',
+                                    style: GoogleFonts.oswald(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Slide 7 (Final Card): Cohesive Light Print-Editorial Share Card (Zero AI Glow!)
+  Widget _buildSlide7FinalRecapCard() {
     final tier = widget.data.rankTier;
     final badges = widget.data.badges;
+    final persona = widget.data.viewingPersona;
     final top = widget.data.showcaseFavorites.firstOrNull;
-    final sheenShift = (_tiltY * 1.6).clamp(-1.0, 1.0);
 
     return GestureDetector(
       onPanUpdate: _onDragUpdate3D,
@@ -1655,12 +2443,13 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
       child: Container(
         decoration: const BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(0.0, -0.2),
-            radius: 1.0,
-            colors: [Color(0xFF281219), Color(0xFF0E121B), Color(0xFF07080D)],
+            center: Alignment(0.0, -0.15),
+            radius: 1.05,
+            colors: [Color(0xFFFFFFFF), Color(0xFFF3EFE8), Color(0xFFBAE6FD)],
+            stops: [0.0, 0.58, 1.0],
           ),
         ),
-        padding: const EdgeInsets.fromLTRB(20, 88, 20, 88),
+        padding: const EdgeInsets.fromLTRB(18, 82, 18, 84),
         child: Center(
           child: Transform(
             alignment: Alignment.center,
@@ -1668,132 +2457,41 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
               ..setEntry(3, 2, 0.0012)
               ..rotateX(_tiltX)
               ..rotateY(_tiltY),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  begin: Alignment(-1.0 + sheenShift, -1.0),
-                  end: Alignment(1.0 + sheenShift, 1.0),
-                  colors: [
-                    const Color(0xFF1F2436),
-                    Color.lerp(const Color(0xFF151824), tier.primaryColor, 0.18)!,
-                    const Color(0xFF11141F),
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(maxWidth: 360),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFDF9),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.black, width: 1.8),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black,
+                      blurRadius: 0,
+                      offset: Offset(0, 6),
+                    ),
                   ],
                 ),
-                border: Border.all(
-                  color: tier.primaryColor.withValues(alpha: 0.72),
-                  width: 1.8,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: tier.primaryColor.withValues(alpha: 0.25),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      UserAvatarWidget(
-                        photoUrl: widget.data.photoUrl,
-                        displayName: widget.data.displayName,
-                        radius: 26,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.data.displayName.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.oswald(
-                                color: Colors.white,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                            Text(
-                              '${tier.badgeName} • Lv.${widget.data.userLevel}',
-                              style: NimexxTypography.caption(
-                                color: tier.primaryColor,
-                              ).copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: NimexxColors.accent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '${widget.data.year}',
-                          style: GoogleFonts.oswald(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // Stat strip
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.28),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildCardMiniStat('${widget.data.totalEpisodes}', 'Episode'),
-                        _buildCardMiniStat('${widget.data.hoursWatched}j', 'Durasi'),
-                        _buildCardMiniStat('${widget.data.streakDays}h', 'Streak'),
-                        _buildCardMiniStat(
-                          '${badges.where((b) => b.unlocked).length}/${badges.length}',
-                          'Lencana',
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (top != null) ...[
-                    const SizedBox(height: 12),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Editorial top checker strip inspired by YouTube Recap finale
                     Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.24),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white10),
+                      width: double.infinity,
+                      color: NimexxColors.accent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
                       ),
                       child: Row(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: SizedBox(
-                              width: 40,
-                              height: 54,
-                              child: NimexxAnimeImage(
-                                imageUrl: (top['thumb'] ?? '').toString(),
-                                title: (top['title'] ?? '').toString(),
-                                endpoint: (top['endpoint'] ?? '').toString(),
-                                fit: BoxFit.cover,
-                              ),
-                            ),
+                          UserAvatarWidget(
+                            photoUrl: widget.data.photoUrl,
+                            displayName: widget.data.displayName,
+                            radius: 22,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -1801,91 +2499,280 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '#1 ANIME FAVORIT',
-                                  style: NimexxTypography.caption(
-                                    color: NimexxColors.accentBright,
-                                  ).copyWith(
-                                    fontSize: 10,
+                                  widget.data.displayName.toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.oswald(
+                                    color: Colors.white,
+                                    fontSize: 18,
                                     fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
                                   ),
                                 ),
                                 Text(
-                                  (top['title'] ?? '').toString(),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: NimexxTypography.subtitle().copyWith(
-                                    fontSize: 13.5,
+                                  '${tier.badgeName} • Lv.${widget.data.userLevel}',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              border:
+                                  Border.all(color: Colors.black, width: 1.3),
+                            ),
+                            child: Text(
+                              '${widget.data.year}',
+                              style: GoogleFonts.oswald(
+                                color: Colors.black,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 8,
+                      width: double.infinity,
+                      child: CustomPaint(painter: _CheckeredDividerPainter()),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 4 crisp tabular metric cells
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFAF8F5),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.black,
+                                width: 1.3,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _buildCardMiniStat(
+                                  '${widget.data.totalEpisodes}',
+                                  'Episode',
+                                ),
+                                _buildCardMiniStat(
+                                  '${widget.data.hoursWatched}j',
+                                  'Durasi',
+                                ),
+                                _buildCardMiniStat(
+                                  '${widget.data.streakDays}h',
+                                  'Streak',
+                                ),
+                                _buildCardMiniStat(
+                                  '${widget.data.uniqueSeriesCount}',
+                                  'Seri',
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          // Persona highlight strip
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF08A),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: Colors.black,
+                                width: 1.3,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.psychology_alt_rounded,
+                                  color: Colors.black,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Tipe: ${persona.title}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      color: Colors.black,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (top != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F4FF),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.black,
+                                  width: 1.3,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  // Crisp 3:4 portrait thumbnail
+                                  Container(
+                                    width: 45,
+                                    height: 60,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(7),
+                                      border: Border.all(
+                                        color: Colors.black,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: NimexxAnimeImage(
+                                      imageUrl: (top['thumb'] ?? '').toString(),
+                                      title: (top['title'] ?? '').toString(),
+                                      endpoint:
+                                          (top['endpoint'] ?? '').toString(),
+                                      fit: BoxFit.cover,
+                                      alignment: const Alignment(0, -0.25),
+                                      filterQuality: FilterQuality.high,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '#1 ANIME PILIHAN',
+                                          style: GoogleFonts.oswald(
+                                            color: NimexxColors.accent,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 0.7,
+                                          ),
+                                        ),
+                                        Text(
+                                          (top['title'] ?? '').toString(),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.oswald(
+                                            color: const Color(0xFF111827),
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          Text(
+                            'PENGHARGAAN NIMEXX',
+                            style: GoogleFonts.oswald(
+                              color: const Color(0xFF111827),
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.9,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 7,
+                            runSpacing: 7,
+                            children: badges.map((b) {
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: b.unlocked
+                                      ? const Color(0xFFF3F4F6)
+                                      : const Color(0xFFFAF8F5),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: b.unlocked
+                                        ? Colors.black
+                                        : Colors.black26,
+                                    width: b.unlocked ? 1.2 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      b.unlocked
+                                          ? b.icon
+                                          : Icons.lock_outline_rounded,
+                                      size: 13.5,
+                                      color: b.unlocked
+                                          ? NimexxColors.accent
+                                          : Colors.black38,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      b.title,
+                                      style: GoogleFonts.plusJakartaSans(
+                                        color: b.unlocked
+                                            ? const Color(0xFF111827)
+                                            : Colors.black38,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 12),
+                          Center(
+                            child: Text(
+                              'Bagikan kartu recap ini ke teman & sosial media',
+                              style: GoogleFonts.plusJakartaSans(
+                                color: const Color(0xFF4B5563),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'PENGHARGAAN NIMEXX',
-                      style: GoogleFonts.oswald(
-                        color: Colors.white70,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: badges.map((b) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: b.unlocked
-                              ? b.color.withValues(alpha: 0.18)
-                              : Colors.white.withValues(alpha: 0.04),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: b.unlocked
-                                ? b.color.withValues(alpha: 0.8)
-                                : Colors.white12,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              b.unlocked ? b.icon : Icons.lock_outline_rounded,
-                              size: 14,
-                              color: b.unlocked ? b.color : Colors.white38,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              b.title,
-                              style: GoogleFonts.plusJakartaSans(
-                                color: b.unlocked ? Colors.white : Colors.white38,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Geser kartu untuk putar 3D • Bagikan ke Sosmed!',
-                    style: NimexxTypography.caption(color: NimexxColors.textMuted),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1900,37 +2787,77 @@ class _NimexxAwardPageState extends State<NimexxAwardPage>
         Text(
           val,
           style: GoogleFonts.oswald(
-            color: Colors.white,
+            color: const Color(0xFF111827),
             fontSize: 19,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
           ),
         ),
         Text(
           label,
-          style: NimexxTypography.caption(color: NimexxColors.textMuted),
+          style: GoogleFonts.plusJakartaSans(
+            color: const Color(0xFF4B5563),
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ],
     );
   }
 }
 
-class _MetallicChainPainter extends CustomPainter {
+class _SawtoothEdgePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final linkPaint = Paint()
-      ..color = const Color(0xFFD1D5DB)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.2;
+    canvas.clipRect(Offset.zero & size);
+    final paint = Paint()..color = Colors.black;
+    const toothWidth = 10.0;
+    final count = (size.width / toothWidth).ceil();
+    for (int i = 0; i < count; i++) {
+      final x = i * toothWidth;
+      final path = Path()
+        ..moveTo(x, 0)
+        ..lineTo(x + toothWidth / 2, size.height)
+        ..lineTo(x + toothWidth, 0)
+        ..close();
+      canvas.drawPath(path, paint);
+    }
+  }
 
-    final cx = size.width / 2;
-    for (int i = 0; i < 4; i++) {
-      final y = i * 16.0 + 8;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(cx, y), width: 14, height: 20),
-          const Radius.circular(7),
-        ),
-        linkPaint,
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _BarcodeStripPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final paint = Paint()..color = Colors.black;
+    double x = 0;
+    int idx = 0;
+    while (x < size.width) {
+      final w = (idx % 5 == 0) ? 3.2 : (idx % 2 == 0 ? 1.8 : 1.0);
+      canvas.drawRect(Rect.fromLTWH(x, 0, w, size.height), paint);
+      x += w + ((idx % 3 == 0) ? 3.0 : 1.8);
+      idx++;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _CheckeredDividerPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final dark = Paint()..color = Colors.black;
+    final light = Paint()..color = Colors.white;
+    const sq = 8.0;
+    final cols = (size.width / sq).ceil();
+    for (int c = 0; c < cols; c++) {
+      canvas.drawRect(
+        Rect.fromLTWH(c * sq, 0, sq, size.height),
+        c.isEven ? dark : light,
       );
     }
   }

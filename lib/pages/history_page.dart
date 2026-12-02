@@ -239,8 +239,8 @@ class _HistoryPageState extends State<HistoryPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
               child: SizedBox(
-                width: 96,
-                height: 64,
+                width: 66,
+                height: 88,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
@@ -249,6 +249,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       title: animeTitle,
                       endpoint: (data['animeEndpoint'] ?? '').toString(),
                       fit: BoxFit.cover,
+                      memCacheWidth: 360,
                       fallback: Container(
                         color: NimexxColors.surfaceElevated,
                         child: const Icon(

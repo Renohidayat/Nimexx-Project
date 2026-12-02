@@ -91,6 +91,8 @@ flutter:
     - assets/images/love-anime.gif
     - assets/videos/
     - assets/videos/nimexx_splash.mp4
+    - assets/audio/
+    - assets/audio/award_recap.wav
     - nimexx_splash.mp4
    
 

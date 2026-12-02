@@ -12,6 +12,8 @@ class NimexxAnimeImage extends StatefulWidget {
   final String title;
   final String endpoint;
   final BoxFit fit;
+  final Alignment alignment;
+  final FilterQuality filterQuality;
   final double? width;
   final double? height;
   final int? memCacheWidth;
@@ -24,6 +26,8 @@ class NimexxAnimeImage extends StatefulWidget {
     this.title = '',
     this.endpoint = '',
     this.fit = BoxFit.cover,
+    this.alignment = const Alignment(0, -0.25),
+    this.filterQuality = FilterQuality.high,
     this.width,
     this.height,
     this.memCacheWidth,
@@ -125,6 +129,8 @@ class _NimexxAnimeImageState extends State<NimexxAnimeImage> {
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
+      alignment: widget.alignment,
+      filterQuality: widget.filterQuality,
       memCacheWidth: widget.memCacheWidth,
       placeholder: (_, __) => _defaultPlaceholder(),
       errorWidget: (_, __, ___) {

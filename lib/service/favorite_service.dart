@@ -68,6 +68,8 @@ class FavoriteService {
     required String endpoint,
     required String title,
     required String imageUrl,
+    List<String> genres = const [],
+    String animeType = '',
   }) async {
     final user = _auth.currentUser;
     if (user == null) return;
@@ -103,11 +105,20 @@ class FavoriteService {
     } else {
       final safeThumb =
           ArtworkRecoveryService.extractCanonicalSourceUrl(imageUrl);
+      final cleanGenres = genres
+          .map((g) => g.trim())
+          .where((g) => g.isNotEmpty)
+          .toSet()
+          .toList();
+      final cleanType = animeType.trim();
+
       await docRef.set({
         'title': title,
         'endpoint': endpoint,
         'thumb': safeThumb,
         'savedAt': FieldValue.serverTimestamp(),
+        if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
+        if (cleanType.isNotEmpty) 'animeType': cleanType,
       });
       // Subscribe ke FCM topic anime ini agar dapat notif episode baru
       if (!kIsWeb) {
@@ -123,6 +134,8 @@ class FavoriteService {
           'title': title,
           'endpoint': endpoint,
           'thumb': safeThumb,
+          if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
+          if (cleanType.isNotEmpty) 'animeType': cleanType,
         });
         if (list.length > 50) list.removeLast();
         await userDocRef.set({

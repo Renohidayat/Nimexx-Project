@@ -304,7 +304,7 @@ class _FavoritePageState extends State<FavoritePage> {
                   physics: const NeverScrollableScrollPhysics(),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: crossAxisCount,
-                    childAspectRatio: 0.60,
+                    childAspectRatio: 0.54,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 16,
                   ),
@@ -342,17 +342,19 @@ class _FavoritePageState extends State<FavoritePage> {
           ),
         );
       },
-      child: Container(
-        decoration: BoxDecoration(
-          color: NimexxColors.surface,
-          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
-          border: Border.all(color: NimexxColors.borderSubtle),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AspectRatio(
+            aspectRatio: 3 / 4,
+            child: Container(
+              decoration: BoxDecoration(
+                color: NimexxColors.surface,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: Border.all(color: NimexxColors.borderSubtle),
+              ),
+              clipBehavior: Clip.antiAlias,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -361,6 +363,7 @@ class _FavoritePageState extends State<FavoritePage> {
                     title: title,
                     endpoint: endpoint,
                     fit: BoxFit.cover,
+                    memCacheWidth: 520,
                     fallback: const ColoredBox(
                       color: NimexxColors.surfaceElevated,
                       child: Icon(
@@ -377,7 +380,7 @@ class _FavoritePageState extends State<FavoritePage> {
                           end: Alignment.bottomCenter,
                           colors: [
                             Colors.transparent,
-                            NimexxColors.canvas.withValues(alpha: 0.7),
+                            NimexxColors.canvas.withValues(alpha: 0.72),
                           ],
                           stops: const [0.55, 1.0],
                         ),
@@ -456,49 +459,41 @@ class _FavoritePageState extends State<FavoritePage> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: NimexxTypography.label().copyWith(fontSize: 13),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  Builder(builder: (_) {
-                    final st = (data['watchStatus'] ?? 'watching').toString();
-                    final curEp = data['currentEp'];
-                    final totEp = data['totalEp'];
-                    final epText = (curEp != null && totEp != null)
-                        ? ' • Ep $curEp/$totEp'
-                        : '';
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: NimexxColors.accentSoft,
-                        borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
-                      ),
-                      child: Text(
-                        '${FavoriteService.watchlistLabel(st)}$epText',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NimexxTypography.caption(
-                          color: NimexxColors.accentBright,
-                        ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
-                      ),
-                    );
-                  }),
-                ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: NimexxTypography.label().copyWith(fontSize: 13, height: 1.25),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 4),
+          Builder(builder: (_) {
+            final st = (data['watchStatus'] ?? 'watching').toString();
+            final curEp = data['currentEp'];
+            final totEp = data['totalEp'];
+            final epText =
+                (curEp != null && totEp != null) ? ' • Ep $curEp/$totEp' : '';
+            return Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 3,
               ),
-            ),
-          ],
-        ),
+              decoration: BoxDecoration(
+                color: NimexxColors.accentSoft,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
+              ),
+              child: Text(
+                '${FavoriteService.watchlistLabel(st)}$epText',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NimexxTypography.caption(
+                  color: NimexxColors.accentBright,
+                ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600),
+              ),
+            );
+          }),
+        ],
       ),
     );
   }

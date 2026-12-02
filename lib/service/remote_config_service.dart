@@ -111,6 +111,7 @@ class RemoteConfigService {
   static const String _defaultApiUrl = 'https://ylnime-api.vercel.app/api/v1';
   static const String defaultUpdateLink =
       'https://play.google.com/store/apps/details?id=com.rennv.nimexxv2';
+  static const String defaultShareAwardUrl = 'https://nimexxx-77c82.web.app/award';
   static const String fallbackAppVersion = '1.0.0';
   static const int fallbackBuildNumber = 1;
 
@@ -307,6 +308,16 @@ class RemoteConfigService {
     return sanitizeUpdateUrl(value);
   }
 
+  static String get shareAwardUrl {
+    if (kIsWeb || !_isInitialized) return defaultShareAwardUrl;
+    try {
+      final value = FirebaseRemoteConfig.instance.getString('share_award_url');
+      return sanitizeUpdateUrl(value, fallback: defaultShareAwardUrl);
+    } catch (_) {
+      return defaultShareAwardUrl;
+    }
+  }
+
   static String? get maintenanceStartDate {
     if (kIsWeb) return null;
     final value = FirebaseRemoteConfig.instance.getString(
@@ -471,6 +482,7 @@ class RemoteConfigService {
         'api_base_url': _defaultApiUrl,
         'maintenance': false,
         'update_link': defaultUpdateLink,
+        'share_award_url': defaultShareAwardUrl,
         'maintenance_start_date': '',
         'maintenance_end_date': '',
         'maintenance_reason':

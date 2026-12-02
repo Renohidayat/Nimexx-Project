@@ -113,7 +113,12 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
     }
   }
 
-  Future<void> _toggleFavorite(String title, String imageUrl) async {
+  Future<void> _toggleFavorite(
+    String title,
+    String imageUrl, {
+    List<String> genres = const [],
+    String animeType = '',
+  }) async {
     if (_isSavingFav) return;
     setState(() => _isSavingFav = true);
     try {
@@ -121,6 +126,8 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
         endpoint: widget.endpoint,
         title: title,
         imageUrl: imageUrl,
+        genres: genres,
+        animeType: animeType,
       );
       if (mounted) {
         setState(() {
@@ -690,7 +697,12 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                             : Icons.bookmark_add_outlined,
                         variant: NimexxButtonVariant.secondary,
                         isLoading: _isSavingFav,
-                        onPressed: () => _toggleFavorite(anime.title, imageUrl),
+                        onPressed: () => _toggleFavorite(
+                          anime.title,
+                          imageUrl,
+                          genres: anime.genres,
+                          animeType: anime.animeType,
+                        ),
                       ),
                     ),
                   ],

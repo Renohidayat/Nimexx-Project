@@ -12,6 +12,7 @@ import '../service/notification_service.dart';
 import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
 import '../widgets/common/nimexx_anime_image.dart';
+import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
 import 'anime_detail_page.dart';
@@ -441,8 +442,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     if (activeBadge.isEmpty || (activeBadge == 'E' && calculatedRankCode != 'E')) {
       activeBadge = calculatedRankCode;
     }
-    final rankInfo = RankService.getRankForLevel(userLevel);
-    final expNeeded = RankService.getExpForNextLevel(userLevel);
 
     // Hitung Usia Akun
     final createdAt = (_userData?['createdAt'] as Timestamp?)?.toDate();
@@ -832,10 +831,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                           photoUrl: photoUrl,
                           userLevel: activeLevel,
                           rankCode: activeBadgeCode,
-                          totalEpisodes: epCount,
-                          totalFavorites: favCount,
+                          totalEpisodes: currentEp,
+                          totalFavorites: currentFav,
                           totalComments: commentCount,
-                          streakDays: 1,
+                          streakDays: (_userData?['watchStreakDays'] as num?)?.toInt() ?? 1,
                           year: DateTime.now().year,
                           topFavorites: _fallbackFavorites,
                           recentHistory: histList,
@@ -1305,14 +1304,15 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                     alignment: Alignment.center,
                     children: [
                       Container(
-                        width: 76,
-                        height: 52,
+                        width: 54,
+                        height: 72,
                         color: elevatedCard,
                         child: NimexxAnimeImage(
                           imageUrl: thumb.toString(),
                           title: animeTitle.toString(),
                           endpoint: animeEndpoint.toString(),
                           fit: BoxFit.cover,
+                          memCacheWidth: 320,
                           fallback: const Icon(
                             Icons.movie_creation_outlined,
                             color: Colors.grey,
@@ -1455,18 +1455,21 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          childAspectRatio: 0.7,
+          childAspectRatio: 0.56,
           crossAxisSpacing: 14,
-          mainAxisSpacing: 14,
+          mainAxisSpacing: 16,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final fav = items[index];
-            final title = fav['title'] ?? fav['animeTitle'] ?? 'Anime';
-            final endpoint = fav['endpoint'] ?? fav['animeEndpoint'] ?? '';
-            final thumb = fav['thumb'] ?? fav['thumbUrl'] ?? '';
+            final title = (fav['title'] ?? fav['animeTitle'] ?? 'Anime').toString();
+            final endpoint = (fav['endpoint'] ?? fav['animeEndpoint'] ?? '').toString();
+            final thumb = (fav['thumb'] ?? fav['thumbUrl'] ?? '').toString();
 
-            return GestureDetector(
+            return NimexxPosterCard(
+              title: title,
+              imageUrl: thumb,
+              endpoint: endpoint,
               onTap: () {
                 if (endpoint.isNotEmpty) {
                   Navigator.push(
@@ -1477,50 +1480,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                   );
                 }
               },
-              child: Container(
-                decoration: BoxDecoration(
-                  color: surfaceCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white.withOpacity(0.05)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    NimexxAnimeImage(
-                      imageUrl: thumb.toString(),
-                      title: title.toString(),
-                      endpoint: endpoint.toString(),
-                      fit: BoxFit.cover,
-                      fallback: Container(color: elevatedCard),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 10,
-                      left: 10,
-                      right: 10,
-                      child: Text(
-                        title,
-                        style: GoogleFonts.outfit(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             );
           },
           childCount: items.length,

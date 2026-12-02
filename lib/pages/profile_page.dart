@@ -1274,15 +1274,21 @@ class _ProfilePageState extends State<ProfilePage> {
     required int userLevel,
     required String rankCode,
   }) async {
-    final favs = await FavoriteService.getUserFavorites(uid);
-    final histSnap = await FirebaseFirestore.instance
-        .collection('watch_history')
-        .doc(uid)
-        .collection('history')
-        .orderBy('watchedAt', descending: true)
-        .limit(40)
-        .get();
-    final historyItems = histSnap.docs.map((d) => d.data()).toList();
+    final results = await Future.wait([
+      FavoriteService.getUserFavorites(uid),
+      HistoryService().getUserWatchHistory(uid),
+      FirebaseFirestore.instance.collection('users').doc(uid).get(),
+    ]);
+    final favs = results[0] as List<Map<String, dynamic>>;
+    final historyItems = results[1] as List<Map<String, dynamic>>;
+    final userDoc = results[2] as DocumentSnapshot<Map<String, dynamic>>;
+    final userData = userDoc.data() ?? const <String, dynamic>{};
+    final syncedEp = (userData['synced_episodes'] as num?)?.toInt() ?? 0;
+    final totalEp = historyItems.length > syncedEp ? historyItems.length : syncedEp;
+    final remoteStreak = (userData['watchStreakDays'] as num?)?.toInt() ?? 0;
+    final localStreak = AchievementService.instance.watchStreakDays;
+    final streak = localStreak > remoteStreak ? localStreak : remoteStreak;
+
     if (!mounted) return;
     await NimexxAwardPage.open(
       context,
@@ -1291,10 +1297,10 @@ class _ProfilePageState extends State<ProfilePage> {
         photoUrl: photoUrl,
         userLevel: userLevel,
         rankCode: rankCode,
-        totalEpisodes: histSnap.docs.length,
+        totalEpisodes: totalEp,
         totalFavorites: favs.length,
         totalComments: _userComments.length,
-        streakDays: AchievementService.instance.watchStreakDays,
+        streakDays: streak > 0 ? streak : 1,
         year: DateTime.now().year,
         topFavorites: favs,
         recentHistory: historyItems,
