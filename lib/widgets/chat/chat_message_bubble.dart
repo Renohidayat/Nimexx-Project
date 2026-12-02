@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../pages/anime_detail_page.dart';
 import '../../pages/episode_page.dart';
+import '../../service/watch_party_service.dart';
 import '../../theme/nimexx_theme.dart';
 import '../user_avatar_widget.dart';
 
@@ -353,11 +354,108 @@ class ChatMessageBubble extends StatelessWidget {
 
   Widget _buildAnimeTagCard(BuildContext context) {
     final data = tagData!;
+    final type = (data['type'] ?? '').toString();
+    final partyCode = (data['partyCode'] ?? '').toString().trim();
     final thumb = (data['seriesThumb'] ?? '').toString();
     final episodeTitle = (data['episodeTitle'] ?? '').toString();
     final seriesTitle = (data['seriesTitle'] ?? '').toString();
     final episodeEndpoint = data['episodeEndpoint']?.toString();
     final seriesEndpoint = data['seriesEndpoint']?.toString();
+
+    if (type == 'watch_party' && partyCode.isNotEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: NimexxColors.surface,
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          border: Border.all(color: NimexxColors.accentBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: NimexxColors.accentSoft,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+              ),
+              child: const Icon(
+                Icons.live_tv_rounded,
+                color: NimexxColors.accentBright,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Nobar · Kode $partyCode',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.accentBright,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    seriesTitle.isNotEmpty ? seriesTitle : 'Nonton Bareng',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NimexxTypography.subtitle().copyWith(fontSize: 13),
+                  ),
+                  if (episodeTitle.isNotEmpty)
+                    Text(
+                      episodeTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.textMuted,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () async {
+                final joined = await WatchPartyService.instance.joinRoom(partyCode);
+                if (!context.mounted) return;
+                if (joined != null && joined.episodeId.isNotEmpty) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => EpisodePage(
+                        endpoint: joined.episodeId,
+                        episodeTitle: joined.episodeTitle,
+                        animeTitle: joined.animeTitle,
+                        thumbUrl: thumb,
+                        animeEndpoint: joined.animeEndpoint,
+                      ),
+                    ),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Room Nobar $partyCode sudah berakhir.'),
+                    ),
+                  );
+                }
+              },
+              style: TextButton.styleFrom(
+                backgroundColor: NimexxColors.accent,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: const Size(54, 32),
+              ),
+              child: const Text('Gabung', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+      );
+    }
 
     return GestureDetector(
       onTap: () {

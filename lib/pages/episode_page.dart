@@ -10,7 +10,6 @@ import '../service/achievement_service.dart';
 import '../service/active_player_service.dart';
 import '../service/analytics_service.dart';
 import '../service/anime_service.dart';
-import '../service/cast_relay_service.dart';
 import '../service/download_service.dart';
 import '../service/favorite_service.dart';
 import '../service/scene_bookmark_service.dart';
@@ -24,7 +23,6 @@ import '../service/rank_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 // Import modular widgets
-import '../widgets/episode/cast_control_sheet.dart';
 import '../widgets/episode/danmaku_overlay.dart';
 import '../widgets/episode/modern_episode_header.dart';
 import '../widgets/episode/modern_video_player.dart';
@@ -191,15 +189,30 @@ class _EpisodePageState extends State<EpisodePage>
     bool forceRefresh = false,
   }) async {
     final offlineUri = DownloadService.instance.getCompletedFileUri(widget.endpoint);
+    if (offlineUri != null && _selectedStream == null) {
+      final localItem = DownloadService.instance.getItem(widget.endpoint);
+      _selectedStream = StreamLink(
+        driver: 'Offline • Tersimpan',
+        link: offlineUri,
+        index: 0,
+        quality: localItem?.quality ?? '480p',
+        type: 'mp4',
+        isDirect: true,
+      );
+    }
+
     try {
-      // Request without pinning ?reso= so all genuine resolutions (360p/480p/720p/1080p)
-      // and direct native streams load together in one round-trip.
-      final ep = await AnimeService().fetchEpisodeDetail(
+      // When an episode is already downloaded locally, bound network metadata lookup
+      // to 3s so offline or weak connections start playback immediately.
+      final future = AnimeService().fetchEpisodeDetail(
         widget.endpoint,
         animeEndpoint: widget.animeEndpoint,
         animeTitle: widget.animeTitle,
         forceRefresh: forceRefresh,
       );
+      final ep = (offlineUri != null && !forceRefresh)
+          ? await future.timeout(const Duration(seconds: 3))
+          : await future;
       if ((_resolvedAnimeEndpoint == null || _resolvedAnimeEndpoint!.isEmpty) &&
           ep.seriesSlug.isNotEmpty) {
         _resolvedAnimeEndpoint = ep.seriesSlug;
@@ -208,30 +221,20 @@ class _EpisodePageState extends State<EpisodePage>
           forceRefresh: forceRefresh,
         );
       }
-      if (offlineUri != null && _selectedStream == null) {
-        final localItem = DownloadService.instance.getItem(widget.endpoint);
-        _selectedStream = StreamLink(
-          driver: 'Offline • Tersimpan',
-          link: offlineUri,
-          index: 0,
-          quality: localItem?.quality ?? '480p',
-          type: 'mp4',
-          isDirect: true,
-        );
-      }
       return ep;
     } catch (e) {
       if (offlineUri != null) {
         final localItem = DownloadService.instance.getItem(widget.endpoint);
         final q = localItem?.quality ?? '480p';
-        final localStream = StreamLink(
-          driver: 'Offline • Tersimpan',
-          link: offlineUri,
-          index: 0,
-          quality: q,
-          type: 'mp4',
-          isDirect: true,
-        );
+        final localStream = _selectedStream ??
+            StreamLink(
+              driver: 'Offline • Tersimpan',
+              link: offlineUri,
+              index: 0,
+              quality: q,
+              type: 'mp4',
+              isDirect: true,
+            );
         _selectedStream = localStream;
         return EpisodeDetail(
           title: widget.episodeTitle,
@@ -275,37 +278,6 @@ class _EpisodePageState extends State<EpisodePage>
       ActivePlayerService.instance.prepareMinimizeOnDispose();
     }
     Navigator.pop(context);
-  }
-
-  void _openCastFromEpisode(EpisodeDetail episode) {
-    final StreamLink? candidate =
-        (_activeStream != null && _activeStream!.isNativelyPlayable)
-            ? _activeStream
-            : (episode.orderedPlayableStreams().isNotEmpty
-                ? episode.orderedPlayableStreams().first
-                : null);
-
-    if (candidate == null) {
-      ModernSnackBarHelper.showSnackBar(
-        context,
-        'Stream video belum tersedia untuk dibagikan ke TV/PC.',
-        isError: true,
-      );
-      return;
-    }
-
-    final payload = CastMediaPayload(
-      episodeId: widget.endpoint,
-      episodeTitle: widget.episodeTitle,
-      animeTitle: widget.animeTitle,
-      thumbUrl: widget.thumbUrl,
-      streamUrl: candidate.playableUrl,
-      streamType: candidate.type,
-      quality: candidate.quality.isNotEmpty ? candidate.quality : 'HD',
-      initialPositionSec:
-          ActivePlayerService.instance.lastKnownPosition.inSeconds,
-    );
-    unawaited(showCastControlSheet(context, media: payload));
   }
 
   @override
@@ -367,27 +339,10 @@ class _EpisodePageState extends State<EpisodePage>
 
                     return Column(
                       children: [
-                        ListenableBuilder(
-                          listenable: Listenable.merge([
-                            CastRelayService.instance,
-                            ActivePlayerService.instance,
-                          ]),
-                          builder: (_, __) {
-                            return ModernEpisodeHeader(
-                              episode: episode,
-                              onBackPressed: _minimizeAndPop,
-                              isWeb: kIsWeb,
-                              isCastActive:
-                                  CastRelayService.instance.state.isAnyCastActive,
-                              canMinimize: !kIsWeb &&
-                                  ActivePlayerService
-                                      .instance.hasInitializedPlayer,
-                              onCastPressed: !kIsWeb
-                                  ? () => _openCastFromEpisode(episode)
-                                  : null,
-                              onMinimizePressed: _minimizeAndPop,
-                            );
-                          },
+                        ModernEpisodeHeader(
+                          episode: episode,
+                          onBackPressed: _minimizeAndPop,
+                          isWeb: kIsWeb,
                         ),
                         Expanded(
                           child: _buildContentWithFooter(episode),
@@ -428,7 +383,7 @@ class _EpisodePageState extends State<EpisodePage>
             [
               '/home',
               '/list',
-              '/jadwal',
+              '/schedule',
               '/ongoing',
               '/genre',
               '/search',
@@ -513,7 +468,7 @@ class _EpisodePageState extends State<EpisodePage>
           _buildPrevNextBar(episode),
 
         if (!kIsWeb) _buildEpisodeQuickActionsBar(episode),
-        _buildBookmarksAndDanmakuRow(),
+        _buildSceneBookmarksStrip(),
 
         // Content padding
         Padding(
@@ -560,63 +515,40 @@ class _EpisodePageState extends State<EpisodePage>
         }
 
         return Padding(
-          padding: const EdgeInsets.only(top: 8.0, bottom: 8.0),
+          padding: const EdgeInsets.only(top: 6.0, bottom: 10.0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: primaryOrange.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: primaryOrange.withOpacity(0.3)),
-                    ),
-                    child: Text(
-                      'ANIME ${status != "UNKNOWN" ? status : "ONGOING"}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: primaryOrange,
-                        letterSpacing: 0.5,
-                      ),
+                  Text(
+                    status != 'UNKNOWN' ? status : 'ONGOING',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: primaryOrange,
+                      letterSpacing: 0.4,
                     ),
                   ),
                   if (score != '-') ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: cardBackground,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
-                          const SizedBox(width: 3),
-                          Text(
-                            score,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
+                    Text('  ·  ', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+                    const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
+                    const SizedBox(width: 2),
+                    Text(
+                      score,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
                       ),
                     ),
                   ],
                   if (genre != 'Unknown Genre' && genre.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Text('•', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-                    const SizedBox(width: 8),
+                    Text('  ·  ', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
                     Expanded(
                       child: Text(
                         genre,
-                        style: TextStyle(fontSize: 11, color: Colors.grey[400]),
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey[400]),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -624,9 +556,9 @@ class _EpisodePageState extends State<EpisodePage>
                   ],
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Text(
@@ -638,21 +570,13 @@ class _EpisodePageState extends State<EpisodePage>
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: cardBackground,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: primaryOrange.withValues(alpha: 0.35)),
-                    ),
-                    child: Text(
-                      _extractEpisodeNumber(widget.episodeTitle),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFFF26457),
-                      ),
+                  const SizedBox(width: 10),
+                  Text(
+                    _extractEpisodeNumber(widget.episodeTitle),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFF26457),
                     ),
                   ),
                 ],
@@ -745,7 +669,10 @@ class _EpisodePageState extends State<EpisodePage>
     );
   }
 
-  void _navigateToEpisode(EpisodeDetail episode, String targetEpisodeId) {
+  Future<void> _navigateToEpisode(
+    EpisodeDetail episode,
+    String targetEpisodeId,
+  ) async {
     final activeSlug = _resolvedAnimeEndpoint ??
         (episode.seriesSlug.isNotEmpty ? episode.seriesSlug : null);
     final nextTitle =
@@ -762,7 +689,8 @@ class _EpisodePageState extends State<EpisodePage>
     }
     _isSwitchingEpisode = true;
     ActivePlayerService.instance.cancelMinimizeOnDispose();
-    unawaited(ActivePlayerService.instance.stopAndDispose());
+    await ActivePlayerService.instance.stopAndDispose();
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -778,11 +706,12 @@ class _EpisodePageState extends State<EpisodePage>
   }
 
   Future<void> _openOfflineDownloadSheet(EpisodeDetail episode) async {
+    final currentDl = DownloadService.instance.getItem(widget.endpoint);
     final candidates = episode.orderedPlayableStreams(
       qualityOrder: const ['480p', '720p', '360p', '1080p'],
       mp4Only: true,
     );
-    if (candidates.isEmpty) {
+    if (currentDl == null && candidates.isEmpty) {
       ModernSnackBarHelper.showSnackBar(
         context,
         'Belum ada link MP4 langsung yang bisa diunduh untuk episode ini.',
@@ -798,50 +727,115 @@ class _EpisodePageState extends State<EpisodePage>
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Text(
-                  'Unduh Episode Offline',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
+        child: ListenableBuilder(
+          listenable: DownloadService.instance,
+          builder: (_, __) {
+            final dl = DownloadService.instance.getItem(widget.endpoint);
+            final bool isActive = dl != null &&
+                (dl.status == OfflineDownloadStatus.downloading ||
+                    dl.status == OfflineDownloadStatus.queued);
+            final bool isPausedOrFailed = dl != null &&
+                (dl.status == OfflineDownloadStatus.paused ||
+                    dl.status == OfflineDownloadStatus.failed);
+            final bool isDone = dl != null && dl.isCompleted;
+
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    child: Text(
+                      'Unduhan Offline Episode',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
+                  if (dl != null) ...[
+                    if (isActive)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.pause_circle_outline_rounded,
+                          color: Colors.white,
+                        ),
+                        title: Text(
+                          'Jeda Unduhan (${(dl.progress * 100).round()}%)',
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                        ),
+                        onTap: () {
+                          DownloadService.instance.pauseDownload(widget.endpoint);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                    if (isPausedOrFailed)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: primaryOrange,
+                        ),
+                        title: Text(
+                          dl.status == OfflineDownloadStatus.failed
+                              ? 'Coba Lagi Unduhan (${dl.quality.toUpperCase()})'
+                              : 'Lanjutkan Unduhan (${dl.quality.toUpperCase()})',
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                        ),
+                        onTap: () {
+                          DownloadService.instance.resumeDownload(widget.endpoint);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                    ListTile(
+                      leading: Icon(
+                        isDone ? Icons.delete_outline_rounded : Icons.cancel_outlined,
+                        color: Colors.redAccent,
+                      ),
+                      title: Text(
+                        isDone ? 'Hapus Unduhan Offline' : 'Batalkan Unduhan',
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 13.5),
+                      ),
+                      onTap: () async {
+                        await DownloadService.instance.cancelDownload(widget.endpoint);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                    ),
+                    if (candidates.isNotEmpty && !isDone)
+                      const Divider(color: Colors.white12),
+                  ],
+                  if (dl == null || isPausedOrFailed)
+                    for (final s in candidates.take(5))
+                      ListTile(
+                        leading: const Icon(Icons.download_rounded, color: primaryOrange),
+                        title: Text(
+                          'Unduh ${s.quality.toUpperCase()} • ${s.driver}',
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          DownloadService.instance.startDownload(
+                            episodeId: widget.endpoint,
+                            episodeTitle: widget.episodeTitle,
+                            animeTitle: widget.animeTitle,
+                            animeEndpoint:
+                                _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+                            thumbUrl: widget.thumbUrl,
+                            quality: s.quality,
+                            sourceUrl: s.playableUrl,
+                          );
+                          ModernSnackBarHelper.showSnackBar(
+                            context,
+                            'Mengunduh ${s.quality.toUpperCase()} (ketuk lagi untuk Jeda atau Batal).',
+                          );
+                        },
+                      ),
+                ],
               ),
-              for (final s in candidates.take(5))
-                ListTile(
-                  leading: const Icon(Icons.download_rounded, color: primaryOrange),
-                  title: Text(
-                    '${s.quality.toUpperCase()} • ${s.driver}',
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    DownloadService.instance.startDownload(
-                      episodeId: widget.endpoint,
-                      episodeTitle: widget.episodeTitle,
-                      animeTitle: widget.animeTitle,
-                      animeEndpoint:
-                          _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
-                      thumbUrl: widget.thumbUrl,
-                      quality: s.quality,
-                      sourceUrl: s.playableUrl,
-                    );
-                    ModernSnackBarHelper.showSnackBar(
-                      context,
-                      'Mengunduh ${s.quality.toUpperCase()} di latar belakang (cek Koleksi → Unduhan).',
-                    );
-                  },
-                ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -907,6 +901,52 @@ class _EpisodePageState extends State<EpisodePage>
     }
   }
 
+  Future<void> _promptPostDanmaku() async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: surfaceColor,
+        title: const Text('Kirim Danmaku Live',
+            style: TextStyle(color: Colors.white, fontSize: 15)),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 80,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: const InputDecoration(
+            hintText: 'Tulis reaksi singkat di detik ini...',
+            hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: primaryOrange),
+            child: const Text('Kirim'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final sec = ActivePlayerService.instance.lastKnownPosition.inSeconds;
+      final sent = await _danmakuController.postDanmaku(
+        text: ctrl.text,
+        timestampSec: sec,
+      );
+      if (!sent && mounted) {
+        ModernSnackBarHelper.showSnackBar(
+          context,
+          'Login dulu untuk mengirim Danmaku.',
+          isError: true,
+        );
+      }
+    }
+  }
+
   Widget _buildEpisodeQuickActionsBar(EpisodeDetail episode) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
@@ -918,25 +958,71 @@ class _EpisodePageState extends State<EpisodePage>
               listenable: DownloadService.instance,
               builder: (_, __) {
                 final dl = DownloadService.instance.getItem(widget.endpoint);
+                final bool isActive = dl != null &&
+                    (dl.status == OfflineDownloadStatus.downloading ||
+                        dl.status == OfflineDownloadStatus.queued);
+                final bool isPaused = dl != null &&
+                    (dl.status == OfflineDownloadStatus.paused ||
+                        dl.status == OfflineDownloadStatus.failed);
                 final label = dl == null
-                    ? 'Unduh Offline'
+                    ? 'Unduh'
                     : (dl.isCompleted
-                        ? 'Tersimpan (${dl.quality.toUpperCase()})'
-                        : '${(dl.progress * 100).round()}%');
-                return OutlinedButton.icon(
-                  onPressed: () => _openOfflineDownloadSheet(episode),
-                  icon: Icon(
-                    dl?.isCompleted == true
-                        ? Icons.download_done_rounded
-                        : Icons.download_rounded,
-                    size: 16,
-                  ),
-                  label: Text(label, style: const TextStyle(fontSize: 11.5)),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  ),
+                        ? 'Offline (${dl.quality.toUpperCase()})'
+                        : isPaused
+                            ? 'Dijeda (${(dl.progress * 100).round()}%)'
+                            : '${(dl.progress * 100).round()}%');
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => _openOfflineDownloadSheet(episode),
+                      icon: Icon(
+                        dl?.isCompleted == true
+                            ? Icons.download_done_rounded
+                            : Icons.download_rounded,
+                        size: 16,
+                      ),
+                      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      ),
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Jeda Unduhan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            DownloadService.instance.pauseDownload(widget.endpoint),
+                        icon: const Icon(Icons.pause_rounded, size: 18, color: Colors.white70),
+                      ),
+                      IconButton(
+                        tooltip: 'Batalkan Unduhan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            DownloadService.instance.cancelDownload(widget.endpoint),
+                        icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
+                      ),
+                    ] else if (isPaused) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Lanjutkan Unduhan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            DownloadService.instance.resumeDownload(widget.endpoint),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 18, color: primaryOrange),
+                      ),
+                      IconButton(
+                        tooltip: 'Batalkan Unduhan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            DownloadService.instance.cancelDownload(widget.endpoint),
+                        icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
+                      ),
+                    ],
+                  ],
                 );
               },
             ),
@@ -962,7 +1048,7 @@ class _EpisodePageState extends State<EpisodePage>
                   label: Text(
                     inParty
                         ? 'Room ${WatchPartyService.instance.room!.roomId}'
-                        : 'Nonton Bareng',
+                        : 'Nobar',
                     style: const TextStyle(fontSize: 11.5),
                   ),
                   style: OutlinedButton.styleFrom(
@@ -976,6 +1062,20 @@ class _EpisodePageState extends State<EpisodePage>
                   ),
                 );
               },
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: _promptPostDanmaku,
+              icon: const Icon(Icons.bolt_rounded, size: 16, color: Color(0xFFFFD166)),
+              label: Text(
+                'Danmaku (${_danmakuController.items.length})',
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
@@ -994,119 +1094,36 @@ class _EpisodePageState extends State<EpisodePage>
     );
   }
 
-  Widget _buildBookmarksAndDanmakuRow() {
+  Widget _buildSceneBookmarksStrip() {
     final bookmarks =
         SceneBookmarkService.instance.getBookmarksForEpisode(widget.endpoint);
+    if (bookmarks.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () async {
-                    final ctrl = TextEditingController();
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        backgroundColor: surfaceColor,
-                        title: const Text('Kirim Danmaku Live',
-                            style: TextStyle(color: Colors.white, fontSize: 15)),
-                        content: TextField(
-                          controller: ctrl,
-                          maxLength: 80,
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          decoration: const InputDecoration(
-                            hintText: 'Tulis reaksi singkat di detik ini...',
-                            hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Batal'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: primaryOrange),
-                            child: const Text('Kirim'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok == true) {
-                      final sec = ActivePlayerService.instance.lastKnownPosition
-                          .inSeconds;
-                      final sent = await _danmakuController.postDanmaku(
-                        text: ctrl.text,
-                        timestampSec: sec,
-                      );
-                      if (!sent && mounted) {
-                        ModernSnackBarHelper.showSnackBar(
-                          context,
-                          'Login dulu untuk mengirim Danmaku.',
-                          isError: true,
-                        );
-                      }
-                    }
-                  },
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: surfaceColor,
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.bolt_rounded,
-                            color: Color(0xFFFFD166), size: 16),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Tulis Danmaku (${_danmakuController.items.length} aktif)',
-                          style: TextStyle(color: Colors.grey[300], fontSize: 11.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+      child: SizedBox(
+        height: 30,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: bookmarks.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (_, idx) {
+            final b = bookmarks[idx];
+            return ActionChip(
+              avatar: const Icon(Icons.bookmark_rounded,
+                  size: 14, color: primaryOrange),
+              label: Text(
+                '${b.formattedTimestamp} • ${b.label}',
+                style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
-            ],
-          ),
-          if (bookmarks.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 30,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: bookmarks.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 6),
-                itemBuilder: (_, idx) {
-                  final b = bookmarks[idx];
-                  return ActionChip(
-                    avatar: const Icon(Icons.bookmark_rounded,
-                        size: 14, color: primaryOrange),
-                    label: Text(
-                      '${b.formattedTimestamp} • ${b.label}',
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
-                    ),
-                    backgroundColor: surfaceColor,
-                    side: BorderSide(color: primaryOrange.withValues(alpha: 0.4)),
-                    onPressed: () {
-                      ActivePlayerService.instance.controller
-                          ?.seekTo(Duration(milliseconds: b.positionMs));
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
-        ],
+              backgroundColor: surfaceColor,
+              side: BorderSide(color: primaryOrange.withValues(alpha: 0.4)),
+              onPressed: () {
+                ActivePlayerService.instance.controller
+                    ?.seekTo(Duration(milliseconds: b.positionMs));
+              },
+            );
+          },
+        ),
       ),
     );
   }

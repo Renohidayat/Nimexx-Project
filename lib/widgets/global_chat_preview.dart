@@ -20,8 +20,6 @@ class GlobalChatPreview extends StatelessWidget {
         children: [
           NimexxSectionHeader(
             title: 'Obrolan Global',
-            badgeText: 'LIVE',
-            badgeColor: NimexxColors.accentBright,
             actionLabel: 'Gabung',
             onActionTap: () {
               Navigator.push(

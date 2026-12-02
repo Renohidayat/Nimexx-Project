@@ -92,6 +92,14 @@ class _ChatHistoryPageState extends State<ChatHistoryPage> {
             },
           ),
           IconButton(
+            tooltip: 'Nonton Bareng',
+            icon: const Icon(
+              Icons.live_tv_rounded,
+              color: NimexxColors.accentBright,
+            ),
+            onPressed: () => Navigator.pushNamed(context, '/watch_party'),
+          ),
+          IconButton(
             tooltip: 'Global Chat',
             icon: const Icon(
               Icons.public_rounded,

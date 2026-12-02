@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/chat_service.dart';
 import '../service/messaging_service.dart';
+import '../service/watch_party_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/chat/chat_message_bubble.dart';
 import '../widgets/chat/chat_tag_sheet.dart';
@@ -170,6 +171,58 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
         },
       ),
     );
+  }
+
+  Future<void> _handleWatchPartyAction() async {
+    final room = WatchPartyService.instance.room;
+    if (room == null) {
+      Navigator.pushNamed(context, '/watch_party');
+      return;
+    }
+
+    final sendNow = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: NimexxColors.surface,
+        title: Text('Undang Nonton Bareng', style: NimexxTypography.subtitle()),
+        content: Text(
+          'Kirim undangan Room ${room.roomId} (${room.animeTitle}) ke ${widget.peerName}?',
+          style: NimexxTypography.body(color: NimexxColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx, false);
+              Navigator.pushNamed(context, '/watch_party');
+            },
+            child: const Text('Buka Daftar Room'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NimexxColors.accent,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Kirim Undangan'),
+          ),
+        ],
+      ),
+    );
+
+    if (sendNow == true && mounted) {
+      await _chatService.sendPrivateMessage(
+        widget.peerId,
+        'Yuk nonton bareng ${room.animeTitle}!',
+        tagData: {
+          'type': 'watch_party',
+          'partyCode': room.roomId,
+          'seriesTitle': room.animeTitle,
+          'seriesEndpoint': room.animeEndpoint,
+          'episodeTitle': room.episodeTitle,
+          'episodeEndpoint': room.episodeId,
+        },
+      );
+    }
   }
 
   void _scrollToMessage(String messageId) {
@@ -633,6 +686,14 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
         },
       ),
       actions: [
+        IconButton(
+          tooltip: 'Nonton Bareng / Undang Room',
+          icon: const Icon(
+            Icons.live_tv_rounded,
+            color: NimexxColors.accentBright,
+          ),
+          onPressed: _handleWatchPartyAction,
+        ),
         IconButton(
           tooltip: _isSearching ? 'Tutup pencarian' : 'Cari pesan',
           icon: Icon(

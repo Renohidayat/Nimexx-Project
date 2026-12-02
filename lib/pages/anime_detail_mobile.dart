@@ -475,18 +475,6 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                NimexxIconButton(
-                  icon: _isSaved
-                      ? Icons.bookmark_rounded
-                      : Icons.bookmark_border_rounded,
-                  tooltip: _isSaved ? 'Hapus dari Favorit' : 'Simpan Favorit',
-                  iconColor: _isSaved
-                      ? NimexxColors.accentBright
-                      : NimexxColors.textPrimary,
-                  backgroundColor: NimexxColors.surface.withValues(alpha: 0.78),
-                  onTap: () => _toggleFavorite(anime.title, imageUrl),
-                ),
               ],
             ),
           ),

@@ -170,7 +170,7 @@ class OfflineDownloadsView extends StatelessWidget {
                             );
                           },
                         )
-                      else if (isActive)
+                      else if (isActive) ...[
                         IconButton(
                           tooltip: 'Jeda Unduhan',
                           icon: const Icon(
@@ -179,8 +179,18 @@ class OfflineDownloadsView extends StatelessWidget {
                           ),
                           onPressed: () =>
                               DownloadService.instance.pauseDownload(item.episodeId),
-                        )
-                      else
+                        ),
+                        IconButton(
+                          tooltip: 'Batalkan Unduhan',
+                          icon: const Icon(
+                            Icons.cancel_outlined,
+                            color: Colors.redAccent,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              DownloadService.instance.cancelDownload(item.episodeId),
+                        ),
+                      ] else ...[
                         IconButton(
                           tooltip: 'Lanjutkan Unduhan',
                           icon: const Icon(
@@ -190,16 +200,28 @@ class OfflineDownloadsView extends StatelessWidget {
                           onPressed: () =>
                               DownloadService.instance.resumeDownload(item.episodeId),
                         ),
-                      IconButton(
-                        tooltip: 'Hapus Unduhan',
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          color: Colors.redAccent,
-                          size: 20,
+                        IconButton(
+                          tooltip: 'Batalkan Unduhan',
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: Colors.redAccent,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              DownloadService.instance.cancelDownload(item.episodeId),
                         ),
-                        onPressed: () =>
-                            DownloadService.instance.deleteDownload(item.episodeId),
-                      ),
+                      ],
+                      if (isDone)
+                        IconButton(
+                          tooltip: 'Hapus Unduhan',
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: Colors.redAccent,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              DownloadService.instance.deleteDownload(item.episodeId),
+                        ),
                     ],
                   ),
                 ],

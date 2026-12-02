@@ -35,6 +35,7 @@ import 'pages/notifications_page.dart';
 import 'pages/ongoing_anime_page.dart';
 import 'pages/privacy_policy_page.dart';
 import 'pages/profile_page.dart';
+import 'pages/watch_party_page.dart';
 import 'service/analytics_service.dart';
 import 'service/app_lock_service.dart';
 import 'service/schedule_reminder_service.dart';
@@ -277,6 +278,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             return _guardedRoute(const ChatHistoryPage(), isLoggedIn);
           case '/friends':
             return _guardedRoute(const FriendListPage(), isLoggedIn);
+          case '/watch_party':
+            return _guardedRoute(const WatchPartyPage(), isLoggedIn);
           case '/privacy':
             return MaterialPageRoute(
               builder: (_) => const PrivacyPolicyPage(),

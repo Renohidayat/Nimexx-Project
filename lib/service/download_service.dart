@@ -452,7 +452,9 @@ class DownloadService extends ChangeNotifier {
     _activeClients.remove(episodeId)?.close();
     unawaited(_cancelDownloadNotification(episodeId));
     final cur = _items[episodeId];
-    if (cur != null && cur.status == OfflineDownloadStatus.downloading) {
+    if (cur != null &&
+        (cur.status == OfflineDownloadStatus.downloading ||
+            cur.status == OfflineDownloadStatus.queued)) {
       _items[episodeId] = cur.copyWith(
         status: OfflineDownloadStatus.paused,
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -461,6 +463,9 @@ class DownloadService extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Cancels an active or paused download and removes any partial/completed files.
+  Future<void> cancelDownload(String episodeId) => deleteDownload(episodeId);
 
   Future<void> resumeDownload(String episodeId) async {
     final cur = _items[episodeId];

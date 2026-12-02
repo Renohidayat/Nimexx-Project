@@ -214,49 +214,25 @@ class _HeroBannerState extends State<HeroBanner> {
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [
+                                    Icon(
+                                      anime.rank != null ||
+                                              anime.views.isNotEmpty
+                                          ? Icons.trending_up_rounded
+                                          : Icons.star_rounded,
+                                      size: 14,
+                                      color: NimexxColors.warning,
+                                    ),
+                                    const SizedBox(width: 6),
                                     Flexible(
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: NimexxColors.canvas
-                                              .withValues(alpha: 0.72),
-                                          borderRadius: BorderRadius.circular(
-                                            NimexxTokens.radiusXs,
-                                          ),
-                                          border: Border.all(
-                                            color: NimexxColors.warning
-                                                .withValues(alpha: 0.4),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              anime.rank != null ||
-                                                      anime.views.isNotEmpty
-                                                  ? Icons.trending_up_rounded
-                                                  : Icons.star_rounded,
-                                              size: 13,
-                                              color: NimexxColors.warning,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Flexible(
-                                              child: Text(
-                                                subtitle,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: NimexxTypography.caption(
-                                                  color: NimexxColors.warning,
-                                                ).copyWith(
-                                                  fontSize: descFontSize,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                      child: Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: NimexxTypography.caption(
+                                          color: NimexxColors.textSecondary,
+                                        ).copyWith(
+                                          fontSize: descFontSize,
+                                          fontWeight: FontWeight.w500,
                                         ),
                                       ),
                                     ),

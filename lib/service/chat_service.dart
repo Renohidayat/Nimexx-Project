@@ -344,9 +344,11 @@ class ChatService {
 
     final lastMsgPreview = cleanText.isNotEmpty
         ? cleanText
-        : (tagData?['seriesTitle']?.toString().isNotEmpty == true
-            ? 'Tag anime: ${tagData!['seriesTitle']}'
-            : 'Mengirim tag anime');
+        : (tagData?['type'] == 'watch_party'
+            ? 'Undangan Nonton Bareng: ${tagData?['seriesTitle'] ?? ''}'.trim()
+            : (tagData?['seriesTitle']?.toString().isNotEmpty == true
+                ? 'Tag anime: ${tagData!['seriesTitle']}'
+                : 'Mengirim tag anime'));
 
     final batch = _firestore.batch();
     final roomRef = _firestore.collection('private_chats').doc(roomId);

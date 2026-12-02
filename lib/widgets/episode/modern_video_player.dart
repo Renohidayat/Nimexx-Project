@@ -137,7 +137,10 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _activeStream = global.activeStream ?? widget.selectedStream;
     _videoController = vc;
     _pendingController = null;
-    _chewieController = _createChewieController(vc, autoPlay: false);
+    _chewieController = _createChewieController(
+      vc,
+      autoPlay: vc.value.isPlaying,
+    );
     _playerViewId++;
     _isInitializing = false;
     _errorMessage = null;
@@ -1011,7 +1014,6 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     } else if (ownedByGlobal) {
       await global.stopAndDispose(releaseProxy: true);
     } else {
-      LocalVideoProxy.instance.releaseAllSessions();
       if (vc != null) {
         await _safeDisposeVideo(vc);
       }
@@ -1480,13 +1482,6 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         color: Colors.black,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white.withOpacity(0.08)),
-        boxShadow: [
-          BoxShadow(
-            color: primaryOrange.withOpacity(0.14),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -1617,6 +1612,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
           },
           onLongPressStart: (_) => unawaited(_startHold2xSpeed()),
           onLongPressEnd: (_) => unawaited(_endHold2xSpeed()),
+          onLongPressCancel: () => unawaited(_endHold2xSpeed()),
           onVerticalDragStart: (details) async {
             _draggingLeftSide = details.localPosition.dx < boxWidth / 2;
             if (_draggingLeftSide) {

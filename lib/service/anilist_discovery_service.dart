@@ -1,25 +1,77 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
+import '../model/ongoing_anime.dart';
+import 'anime_service.dart';
 
 class DiscoveryAnimeCard {
   final int anilistId;
   final String title;
+  final List<String> altTitles;
   final String imageUrl;
   final String bannerUrl;
   final double? score;
   final String seasonLabel;
   final List<String> genres;
+  final String? ylnimeEndpoint;
+  final String? ylnimeTitle;
 
   const DiscoveryAnimeCard({
     required this.anilistId,
     required this.title,
+    this.altTitles = const [],
     required this.imageUrl,
     this.bannerUrl = '',
     this.score,
     this.seasonLabel = '',
     this.genres = const [],
+    this.ylnimeEndpoint,
+    this.ylnimeTitle,
   });
+
+  bool get isPlayableOnYlnime => (ylnimeEndpoint ?? '').isNotEmpty;
+
+  DiscoveryAnimeCard copyWith({
+    String? ylnimeEndpoint,
+    String? ylnimeTitle,
+    String? imageUrl,
+  }) {
+    return DiscoveryAnimeCard(
+      anilistId: anilistId,
+      title: title,
+      altTitles: altTitles,
+      imageUrl: imageUrl ?? this.imageUrl,
+      bannerUrl: bannerUrl,
+      score: score,
+      seasonLabel: seasonLabel,
+      genres: genres,
+      ylnimeEndpoint: ylnimeEndpoint ?? this.ylnimeEndpoint,
+      ylnimeTitle: ylnimeTitle ?? this.ylnimeTitle,
+    );
+  }
+
+  Map<String, dynamic> toCacheMap() {
+    return {
+      'id': anilistId,
+      'title': {
+        'romaji': title,
+        if (altTitles.isNotEmpty) 'english': altTitles.first,
+      },
+      'synonyms': altTitles,
+      'bannerImage': bannerUrl,
+      'coverImage': {'extraLarge': imageUrl, 'large': imageUrl},
+      if (score != null) 'meanScore': (score! * 10).round(),
+      'season': seasonLabel.split(' ').first,
+      'seasonYear': seasonLabel.split(' ').length > 1
+          ? seasonLabel.split(' ').last
+          : '',
+      'genres': genres,
+      if (ylnimeEndpoint != null) 'ylnimeEndpoint': ylnimeEndpoint,
+      if (ylnimeTitle != null) 'ylnimeTitle': ylnimeTitle,
+    };
+  }
 
   factory DiscoveryAnimeCard.fromAniList(Map<String, dynamic> m) {
     final t = m['title'] is Map ? m['title'] as Map : const {};
@@ -30,26 +82,53 @@ class DiscoveryAnimeCard {
     final gList = m['genres'] is List
         ? (m['genres'] as List).map((e) => e.toString()).toList()
         : const <String>[];
+    final synonyms = m['synonyms'] is List
+        ? (m['synonyms'] as List).map((e) => e.toString()).toList()
+        : const <String>[];
+
+    final romaji = (t['romaji'] ?? '').toString().trim();
+    final english = (t['english'] ?? '').toString().trim();
+    final primary = romaji.isNotEmpty
+        ? romaji
+        : (english.isNotEmpty ? english : 'Anime');
+    final alts = <String>[
+      if (english.isNotEmpty && english != primary) english,
+      ...synonyms.where((s) => s.trim().isNotEmpty),
+    ];
+
     final season = (m['season'] ?? '').toString();
     final year = (m['seasonYear'] ?? '').toString();
+    final rawEp = (m['ylnimeEndpoint'] ?? '').toString().trim();
+    final rawYt = (m['ylnimeTitle'] ?? '').toString().trim();
+
     return DiscoveryAnimeCard(
       anilistId: m['id'] is int ? m['id'] as int : 0,
-      title: (t['romaji'] ?? t['english'] ?? 'Anime').toString(),
+      title: primary,
+      altTitles: alts,
       imageUrl: (cover['extraLarge'] ?? cover['large'] ?? '').toString(),
       bannerUrl: (m['bannerImage'] ?? '').toString(),
       score: scoreInt != null && scoreInt > 0 ? scoreInt / 10.0 : null,
       seasonLabel:
           season.isNotEmpty && year.isNotEmpty ? '$season $year' : year,
       genres: gList,
+      ylnimeEndpoint: rawEp.isNotEmpty ? rawEp : null,
+      ylnimeTitle: rawYt.isNotEmpty ? rawYt : null,
     );
   }
 }
 
-/// Fetches AniList Seasonal highlights and Mood-based Animatch picks with 12h Hive caching.
+/// Fetches AniList Seasonal highlights and Mood-based Animatch picks and
+/// resolves each item directly against YLnime-API so cards open directly
+/// to the series detail page instead of dead-ending on search.
 class AniListDiscoveryService {
   static const String _endpoint = 'https://graphql.anilist.co';
-  static const String _cacheKey = 'anilist_seasonal_v1';
-  static const int _ttlMs = 12 * 60 * 60 * 1000;
+  static const String _cacheKey = 'anilist_seasonal_v2';
+  static const int _ttlMs = 6 * 60 * 60 * 1000;
+
+  final AnimeService _animeService;
+
+  AniListDiscoveryService({AnimeService? animeService})
+      : _animeService = animeService ?? AnimeService();
 
   static (String season, int year) currentSeason([DateTime? now]) {
     final dt = now ?? DateTime.now();
@@ -76,6 +155,173 @@ class AniListDiscoveryService {
     }
   }
 
+  /// Normalizes anime titles across AniList and YLnime by removing season suffixes,
+  /// subtitle tags, and punctuation.
+  @visibleForTesting
+  static String normalizeTitleForMatch(String raw) {
+    var s = raw.toLowerCase();
+    s = s.replaceAll(RegExp(r'\b\d+(st|nd|rd|th)\s+season\b'), ' ');
+    s = s.replaceAll(RegExp(r'\b(season|part|cour)\s*\d+\b'), ' ');
+    s = s.replaceAll(RegExp(r'\b(the\s+animation|sub\s+indo|subtitle\s+indonesia)\b'), ' ');
+    s = s.replaceAll(RegExp(r'[^a-z0-9\s]'), ' ');
+    s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return s;
+  }
+
+  /// Builds short search queries for YLnime-API from a potentially long/romanized title.
+  static List<String> buildSearchQueries(String title, [List<String> alts = const []]) {
+    final seen = <String>{};
+    final out = <String>[];
+
+    void addCandidate(String raw) {
+      final beforeColon = raw.split(':').first.trim();
+      final clean = normalizeTitleForMatch(beforeColon);
+      if (clean.length >= 3 && seen.add(clean)) {
+        out.add(clean);
+      }
+      final fullClean = normalizeTitleForMatch(raw);
+      if (fullClean.length >= 3 && seen.add(fullClean)) {
+        out.add(fullClean);
+      }
+    }
+
+    addCandidate(title);
+    for (final alt in alts.take(2)) {
+      addCandidate(alt);
+    }
+    return out;
+  }
+
+  /// Scores similarity between two titles using exact match, substring containment,
+  /// and Dice token overlap.
+  @visibleForTesting
+  static double titleSimilarity(String a, String b) {
+    final na = normalizeTitleForMatch(a);
+    final nb = normalizeTitleForMatch(b);
+    if (na.isEmpty || nb.isEmpty) return 0.0;
+    if (na == nb) return 1.0;
+
+    if (na.length >= 6 && nb.length >= 6 && (na.contains(nb) || nb.contains(na))) {
+      return 0.88;
+    }
+
+    final tokA = na.split(' ').where((t) => t.length >= 2).toSet();
+    final tokB = nb.split(' ').where((t) => t.length >= 2).toSet();
+    if (tokA.isEmpty || tokB.isEmpty) return 0.0;
+
+    final overlap = tokA.intersection(tokB).length;
+    if (overlap == 0) return 0.0;
+    return (2.0 * overlap) / (tokA.length + tokB.length);
+  }
+
+  /// Finds the best matching item from a YLnime catalog list for a discovery item.
+  static ({String endpoint, String title, String thumb})? findBestCatalogMatch(
+    List<String> candidateTitles,
+    List<({String endpoint, String title, String thumb})> catalog,
+  ) {
+    ({String endpoint, String title, String thumb})? best;
+    double bestScore = 0.0;
+
+    for (final item in catalog) {
+      for (final cand in candidateTitles) {
+        final s = titleSimilarity(cand, item.title);
+        if (s > bestScore) {
+          bestScore = s;
+          best = item;
+        }
+      }
+    }
+    return bestScore >= 0.65 ? best : null;
+  }
+
+  Future<List<({String endpoint, String title, String thumb})>>
+      _loadYlnimeCatalog() async {
+    final seen = <String>{};
+    final catalog = <({String endpoint, String title, String thumb})>[];
+
+    void addItems(List<OngoingAnime> list) {
+      for (final a in list) {
+        final ep = a.endpoint.trim();
+        if (ep.isEmpty || a.title.trim().isEmpty || !seen.add(ep)) continue;
+        catalog.add((endpoint: ep, title: a.title.trim(), thumb: a.thumb));
+      }
+    }
+
+    final results = await Future.wait<List<OngoingAnime>>([
+      _animeService.fetchOngoingAnime(1).catchError((_) => <OngoingAnime>[]),
+      _animeService.fetchPopularAnime().catchError((_) => <OngoingAnime>[]),
+    ]);
+    addItems(results[0]);
+    addItems(results[1]);
+    return catalog;
+  }
+
+  Future<List<DiscoveryAnimeCard>> _matchCardsAgainstYlnime(
+    List<DiscoveryAnimeCard> cards, {
+    int maxRemoteLookups = 5,
+    int targetCount = 12,
+  }) async {
+    final catalog = await _loadYlnimeCatalog();
+    final matched = <DiscoveryAnimeCard>[];
+    final seenEndpoints = <String>{};
+    final unmatched = <DiscoveryAnimeCard>[];
+
+    for (final card in cards) {
+      final titles = [card.title, ...card.altTitles];
+      final hit = findBestCatalogMatch(titles, catalog);
+      if (hit != null && seenEndpoints.add(hit.endpoint)) {
+        matched.add(
+          card.copyWith(
+            ylnimeEndpoint: hit.endpoint,
+            ylnimeTitle: hit.title,
+          ),
+        );
+      } else {
+        unmatched.add(card);
+      }
+    }
+
+    if (matched.length < targetCount && unmatched.isNotEmpty) {
+      final candidates = unmatched.take(maxRemoteLookups).toList();
+      final remoteHits = await Future.wait(
+        candidates.map((card) async {
+          final queries = buildSearchQueries(card.title, card.altTitles);
+          if (queries.isEmpty) return null;
+          try {
+            final res = await _animeService
+                .searchAnime(queries.first)
+                .timeout(const Duration(seconds: 4));
+            if (res.isEmpty) return null;
+            final miniCatalog = res
+                .map((s) => (endpoint: s.endpoint, title: s.title, thumb: s.thumb))
+                .toList();
+            final hit = findBestCatalogMatch(
+              [card.title, ...card.altTitles],
+              miniCatalog,
+            );
+            if (hit == null) return null;
+            return card.copyWith(
+              ylnimeEndpoint: hit.endpoint,
+              ylnimeTitle: hit.title,
+            );
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+
+      for (final hitCard in remoteHits) {
+        if (hitCard != null &&
+            hitCard.ylnimeEndpoint != null &&
+            seenEndpoints.add(hitCard.ylnimeEndpoint!)) {
+          matched.add(hitCard);
+        }
+      }
+    }
+
+    return matched;
+  }
+
   Future<List<DiscoveryAnimeCard>> fetchSeasonalAnime() async {
     if (Hive.isBoxOpen('api_cache')) {
       final raw = Hive.box('api_cache').get(_cacheKey);
@@ -83,20 +329,23 @@ class AniListDiscoveryService {
           DateTime.now().millisecondsSinceEpoch - (raw['ts'] as int? ?? 0) <
               _ttlMs &&
           raw['items'] is List) {
-        return (raw['items'] as List)
+        final cached = (raw['items'] as List)
             .whereType<Map>()
             .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
+            .where((c) => c.isPlayableOnYlnime)
             .toList();
+        if (cached.isNotEmpty) return cached;
       }
     }
 
     final (season, year) = currentSeason();
     const query = r'''
       query ($season: MediaSeason, $year: Int) {
-        Page(page: 1, perPage: 12) {
+        Page(page: 1, perPage: 25) {
           media(season: $season, seasonYear: $year, type: ANIME, sort: POPULARITY_DESC) {
             id
             title { romaji english }
+            synonyms
             bannerImage
             coverImage { extraLarge large }
             meanScore
@@ -108,6 +357,7 @@ class AniListDiscoveryService {
       }
     ''';
 
+    List<DiscoveryAnimeCard> rawCards = const [];
     try {
       final res = await http
           .post(
@@ -118,35 +368,66 @@ class AniListDiscoveryService {
               'variables': {'season': season, 'year': year},
             }),
           )
-          .timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return const [];
-      final decoded = jsonDecode(res.body);
-      final media = decoded?['data']?['Page']?['media'];
-      if (media is! List) return const [];
-
-      if (Hive.isBoxOpen('api_cache')) {
-        await Hive.box('api_cache').put(_cacheKey, {
-          'ts': DateTime.now().millisecondsSinceEpoch,
-          'items': media,
-        });
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        final media = decoded?['data']?['Page']?['media'];
+        if (media is List) {
+          rawCards = media
+              .whereType<Map>()
+              .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
+              .toList();
+        }
       }
-      return media
-          .whereType<Map>()
-          .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
-          .toList();
-    } catch (_) {
-      return const [];
+    } catch (_) {}
+
+    final matched = await _matchCardsAgainstYlnime(
+      rawCards,
+      maxRemoteLookups: 6,
+      targetCount: 12,
+    );
+
+    // Backfill with ongoing catalog items on YLnime so Seasonal never shows dead links.
+    if (matched.length < 8) {
+      try {
+        final ongoing = await _animeService.fetchOngoingAnime(1);
+        final seen = matched.map((c) => c.ylnimeEndpoint).toSet();
+        for (final a in ongoing) {
+          if (a.endpoint.isEmpty || seen.contains(a.endpoint)) continue;
+          seen.add(a.endpoint);
+          matched.add(
+            DiscoveryAnimeCard(
+              anilistId: 0,
+              title: a.title,
+              imageUrl: a.thumb,
+              seasonLabel: '$season $year',
+              ylnimeEndpoint: a.endpoint,
+              ylnimeTitle: a.title,
+            ),
+          );
+          if (matched.length >= 12) break;
+        }
+      } catch (_) {}
     }
+
+    if (matched.isNotEmpty && Hive.isBoxOpen('api_cache')) {
+      await Hive.box('api_cache').put(_cacheKey, {
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'items': matched.map((e) => e.toCacheMap()).toList(),
+      });
+    }
+    return matched;
   }
 
   Future<List<DiscoveryAnimeCard>> pickAnimatchByMood(String moodKey) async {
     final genres = genresForMood(moodKey);
     const query = r'''
       query ($genres: [String]) {
-        Page(page: 1, perPage: 15) {
+        Page(page: 1, perPage: 20) {
           media(genre_in: $genres, type: ANIME, sort: SCORE_DESC) {
             id
             title { romaji english }
+            synonyms
             bannerImage
             coverImage { extraLarge large }
             meanScore
@@ -157,6 +438,8 @@ class AniListDiscoveryService {
         }
       }
     ''';
+
+    List<DiscoveryAnimeCard> rawList = const [];
     try {
       final res = await http
           .post(
@@ -167,18 +450,49 @@ class AniListDiscoveryService {
               'variables': {'genres': genres},
             }),
           )
-          .timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return const [];
-      final media = jsonDecode(res.body)?['data']?['Page']?['media'];
-      if (media is! List) return const [];
-      final list = media
-          .whereType<Map>()
-          .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
-          .toList()
-        ..shuffle();
-      return list.take(3).toList();
-    } catch (_) {
-      return const [];
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final media = jsonDecode(res.body)?['data']?['Page']?['media'];
+        if (media is List) {
+          rawList = media
+              .whereType<Map>()
+              .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
+              .toList()
+            ..shuffle();
+        }
+      }
+    } catch (_) {}
+
+    final playable = await _matchCardsAgainstYlnime(
+      rawList,
+      maxRemoteLookups: 5,
+      targetCount: 3,
+    );
+
+    if (playable.length < 3) {
+      try {
+        final fallbackCatalog = List<OngoingAnime>.from(
+          await _animeService.fetchOngoingAnime(1),
+        )..shuffle();
+        final seen = playable.map((c) => c.ylnimeEndpoint).toSet();
+        for (final a in fallbackCatalog) {
+          if (a.endpoint.isEmpty || seen.contains(a.endpoint)) continue;
+          seen.add(a.endpoint);
+          playable.add(
+            DiscoveryAnimeCard(
+              anilistId: 0,
+              title: a.title,
+              imageUrl: a.thumb,
+              genres: genres,
+              ylnimeEndpoint: a.endpoint,
+              ylnimeTitle: a.title,
+            ),
+          );
+          if (playable.length >= 3) break;
+        }
+      } catch (_) {}
     }
+
+    return playable.take(3).toList();
   }
 }

@@ -202,27 +202,13 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 4,
-              height: 16,
-              decoration: BoxDecoration(
-                color: primaryOrange,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'DAFTAR EPISODE',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ],
+        const Text(
+          'Daftar Episode',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
         GestureDetector(
           onTap: () {
@@ -336,15 +322,6 @@ class _ModernEpisodeListState extends State<ModernEpisodeList> {
               border: Border.all(
                 color: isCurrentEpisode ? primaryOrange.withOpacity(0.5) : Colors.white.withOpacity(0.05),
               ),
-              boxShadow: isCurrentEpisode
-                  ? [
-                      BoxShadow(
-                        color: primaryOrange.withOpacity(0.2),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      )
-                    ]
-                  : [],
             ),
             child: Row(
               children: [

@@ -53,14 +53,12 @@ class _WatchPartySheet extends StatefulWidget {
 }
 
 class _WatchPartySheetState extends State<_WatchPartySheet> {
-  final TextEditingController _codeController = TextEditingController();
   final TextEditingController _chatController = TextEditingController();
   bool _busy = false;
   String? _statusMsg;
 
   @override
   void dispose() {
-    _codeController.dispose();
     _chatController.dispose();
     super.dispose();
   }
@@ -81,25 +79,7 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
         _busy = false;
         _statusMsg = code == null
             ? 'Login terlebih dahulu untuk membuat room Nonton Bareng.'
-            : 'Room $code dibuat! Bagikan kode ke teman.';
-      });
-    }
-  }
-
-  Future<void> _joinRoom() async {
-    final code = _codeController.text.trim();
-    if (code.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _statusMsg = null;
-    });
-    final state = await WatchPartyService.instance.joinRoom(code);
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _statusMsg = state == null
-            ? 'Room tidak ditemukan atau kamu belum login.'
-            : 'Tersambung ke room ${state.roomId}!';
+            : 'Room $code dibuat! Undang teman dari Obrolan atau bagikan kode.';
       });
     }
   }
@@ -159,16 +139,16 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                 ],
                 if (room == null) ...[
                   Text(
-                    'Buat room baru untuk ${widget.animeTitle} (${widget.episodeTitle}) atau masukkan kode room teman.',
+                    'Mulai room untuk menonton ${widget.animeTitle} (${widget.episodeTitle}) secara bersamaan dan kirim undangannya lewat obrolan.',
                     style: TextStyle(color: Colors.grey[400], fontSize: 12.5),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: _busy ? null : _createRoom,
                       icon: const Icon(Icons.add_circle_outline_rounded),
-                      label: const Text('Buat Room Baru & Sinkronkan'),
+                      label: const Text('Mulai Room Nobar Sekarang'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: NimexxColors.accentBright,
                         foregroundColor: Colors.white,
@@ -176,38 +156,22 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _codeController,
-                          textCapitalization: TextCapitalization.characters,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: InputDecoration(
-                            hintText: 'Kode Room (misal: NIME7K)',
-                            hintStyle:
-                                TextStyle(color: Colors.grey[500], fontSize: 12),
-                            filled: true,
-                            fillColor: NimexxColors.surfaceElevated,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide.none,
-                            ),
-                            isDense: true,
-                          ),
-                        ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        Navigator.pushNamed(context, '/watch_party');
+                      },
+                      icon: const Icon(Icons.live_tv_rounded, size: 18),
+                      label: const Text('Lihat Room Aktif / Gabung Pakai Kode'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
                       ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: _busy ? null : _joinRoom,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: NimexxColors.surfaceElevated,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('Gabung'),
-                      ),
-                    ],
+                    ),
                   ),
                 ] else ...[
                   Container(
@@ -250,6 +214,15 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                           onPressed: () {
                             Clipboard.setData(ClipboardData(text: room.roomId));
                             setState(() => _statusMsg = 'Kode ${room.roomId} disalin!');
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Undang via Obrolan Teman',
+                          icon: const Icon(Icons.send_to_mobile_rounded,
+                              color: Colors.white70, size: 18),
+                          onPressed: () {
+                            Navigator.pop(context);
+                            Navigator.pushNamed(context, '/chat_history');
                           },
                         ),
                         IconButton(

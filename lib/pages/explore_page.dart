@@ -79,6 +79,12 @@ class _ExplorePageState extends State<ExplorePage> {
                   const SizedBox(width: 8),
                 ],
                 NimexxIconButton(
+                  icon: Icons.groups_rounded,
+                  tooltip: 'Nonton Bareng',
+                  onTap: () => Navigator.pushNamed(context, '/watch_party'),
+                ),
+                const SizedBox(width: 8),
+                NimexxIconButton(
                   icon: Icons.notifications_outlined,
                   tooltip: 'Notifikasi',
                   onTap: () => Navigator.pushNamed(context, '/notifications'),

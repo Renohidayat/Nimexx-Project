@@ -396,37 +396,25 @@ class _NotificationPageState extends State<NotificationPage> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: NimexxColors.surfaceElevated,
-                              borderRadius: BorderRadius.circular(
-                                NimexxTokens.radiusXs,
-                              ),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              style: NimexxTypography.caption(
-                                color: isRead
-                                    ? NimexxColors.textMuted
-                                    : NimexxColors.accentBright,
-                              ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w700),
-                            ),
-                          ),
                           if (!isRead) ...[
-                            const SizedBox(width: 6),
                             Container(
                               width: 7,
                               height: 7,
+                              margin: const EdgeInsets.only(right: 6),
                               decoration: const BoxDecoration(
                                 color: NimexxColors.accentBright,
                                 shape: BoxShape.circle,
                               ),
                             ),
                           ],
+                          Text(
+                            badgeLabel,
+                            style: NimexxTypography.caption(
+                              color: isRead
+                                  ? NimexxColors.textMuted
+                                  : NimexxColors.accentBright,
+                            ).copyWith(fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
                           const Spacer(),
                           if (timestamp != null)
                             Text(

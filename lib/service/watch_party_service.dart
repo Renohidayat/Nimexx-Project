@@ -45,6 +45,7 @@ class WatchPartyRoomState {
   final String episodeTitle;
   final bool isPlaying;
   final int positionSec;
+  final int updatedAtMs;
   final List<String> participants;
 
   const WatchPartyRoomState({
@@ -57,6 +58,7 @@ class WatchPartyRoomState {
     required this.episodeTitle,
     required this.isPlaying,
     required this.positionSec,
+    this.updatedAtMs = 0,
     required this.participants,
   });
 
@@ -74,6 +76,9 @@ class WatchPartyRoomState {
       positionSec: (d['positionSec'] is int)
           ? d['positionSec'] as int
           : int.tryParse((d['positionSec'] ?? 0).toString()) ?? 0,
+      updatedAtMs: (d['updatedAtMs'] is num)
+          ? (d['updatedAtMs'] as num).toInt()
+          : int.tryParse((d['updatedAtMs'] ?? 0).toString()) ?? 0,
       participants: (d['participants'] is List)
           ? (d['participants'] as List).map((e) => e.toString()).toList()
           : const [],

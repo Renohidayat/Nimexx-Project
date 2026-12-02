@@ -188,21 +188,11 @@ class _ModernQualitySectionState extends State<ModernQualitySection> {
                     ),
                   ),
                   if (isActiveQuality) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: primaryOrange.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: const Text(
-                        'Aktif',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: primaryOrange,
-                        ),
-                      ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      size: 14,
+                      color: primaryOrange,
                     ),
                   ],
                 ],

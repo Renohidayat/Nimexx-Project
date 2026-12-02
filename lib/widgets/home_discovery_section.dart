@@ -1,7 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../pages/anime_detail_page.dart';
 import '../pages/search_page.dart';
 import '../service/anilist_discovery_service.dart';
+import '../service/anime_service.dart';
 import '../theme/nimexx_theme.dart';
 import 'common/nimexx_components.dart';
 
@@ -19,10 +21,58 @@ class _HomeDiscoverySectionState extends State<HomeDiscoverySection> {
   late final Future<List<DiscoveryAnimeCard>> _seasonalFuture =
       _discovery.fetchSeasonalAnime();
 
-  void _openAnimeSearch(String title) {
+  Future<void> _openDiscoveryAnime(DiscoveryAnimeCard item) async {
+    final resolvedEp = (item.ylnimeEndpoint ?? '').trim();
+    if (resolvedEp.isNotEmpty) {
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AnimeDetailPage(
+            endpoint: resolvedEp,
+            title: item.ylnimeTitle ?? item.title,
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Attempt live YLnime search fallback before falling back to SearchPage.
+    final service = AnimeService();
+    final queries = AniListDiscoveryService.buildSearchQueries(
+      item.title,
+      item.altTitles,
+    );
+    for (final q in queries.take(2)) {
+      try {
+        final results = await service.searchAnime(q);
+        if (results.isNotEmpty && mounted) {
+          final catalog = results
+              .map((s) => (endpoint: s.endpoint, title: s.title, thumb: s.thumb))
+              .toList();
+          final best = AniListDiscoveryService.findBestCatalogMatch(
+            [item.title, ...item.altTitles],
+            catalog,
+          );
+          final pick = best ?? catalog.first;
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AnimeDetailPage(
+                endpoint: pick.endpoint,
+                title: pick.title,
+              ),
+            ),
+          );
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => SearchPage(initialQuery: title)),
+      MaterialPageRoute(builder: (_) => SearchPage(initialQuery: item.title)),
     );
   }
 
@@ -163,7 +213,7 @@ class _HomeDiscoverySectionState extends State<HomeDiscoverySection> {
                         ),
                         onTap: () {
                           Navigator.pop(ctx);
-                          _openAnimeSearch(item.title);
+                          _openDiscoveryAnime(item);
                         },
                       ),
                   ],
@@ -228,7 +278,7 @@ class _HomeDiscoverySectionState extends State<HomeDiscoverySection> {
                   itemBuilder: (_, idx) {
                     final item = items[idx];
                     return GestureDetector(
-                      onTap: () => _openAnimeSearch(item.title),
+                      onTap: () => _openDiscoveryAnime(item),
                       child: SizedBox(
                         width: 120,
                         child: Column(

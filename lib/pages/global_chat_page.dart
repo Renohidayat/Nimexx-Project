@@ -257,15 +257,17 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
             Text('Global Chat', style: NimexxTypography.title()),
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: NimexxColors.success.withOpacity(0.14),
-                borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: NimexxColors.success,
+                shape: BoxShape.circle,
               ),
-              child: Text(
-                'Live',
-                style: NimexxTypography.caption(color: NimexxColors.success),
-              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'Aktif',
+              style: NimexxTypography.caption(color: NimexxColors.textMuted),
             ),
           ],
         ),

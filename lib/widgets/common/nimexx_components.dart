@@ -205,7 +205,7 @@ class NimexxIconButton extends StatelessWidget {
   }
 }
 
-/// Consistent section header with Crimson accent bar and optional trailing action.
+/// Clean section header with optional muted count caption and trailing action.
 class NimexxSectionHeader extends StatelessWidget {
   final String title;
   final String? badgeText;
@@ -231,15 +231,6 @@ class NimexxSectionHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Container(
-            width: 4,
-            height: 22,
-            decoration: BoxDecoration(
-              color: NimexxColors.accentBright,
-              borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
             child: Row(
               children: [
@@ -253,26 +244,11 @@ class NimexxSectionHeader extends StatelessWidget {
                 ),
                 if (badgeText != null && badgeText!.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (badgeColor ?? NimexxColors.accentBright)
-                          .withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(NimexxTokens.radiusXs),
-                      border: Border.all(
-                        color: (badgeColor ?? NimexxColors.accentBright)
-                            .withValues(alpha: 0.45),
-                      ),
-                    ),
-                    child: Text(
-                      badgeText!,
-                      style: NimexxTypography.caption(
-                        color: badgeColor ?? NimexxColors.accentBright,
-                      ).copyWith(fontSize: 10, fontWeight: FontWeight.w700),
-                    ),
+                  Text(
+                    badgeText!,
+                    style: NimexxTypography.caption(
+                      color: badgeColor ?? NimexxColors.textMuted,
+                    ).copyWith(fontSize: 12, fontWeight: FontWeight.w500),
                   ),
                 ],
               ],

@@ -28,8 +28,6 @@ class NimexxPosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badgeBg = topBadgeColor ?? NimexxColors.accent;
-
     return NimexxAnimatedPress(
       onTap: onTap,
       child: SizedBox(
@@ -77,77 +75,35 @@ class NimexxPosterCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (topBadge != null && topBadge!.isNotEmpty)
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: badgeBg.withValues(alpha: 0.92),
-                            borderRadius: BorderRadius.circular(
-                              NimexxTokens.radiusXs,
-                            ),
-                          ),
-                          child: Text(
-                            topBadge!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NimexxTypography.caption(color: Colors.white)
-                                .copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        ),
-                      ),
                     if (bottomBadge != null && bottomBadge!.isNotEmpty)
                       Positioned(
-                        left: 8,
-                        right: 8,
+                        left: 10,
+                        right: 10,
                         bottom: 8,
                         child: Row(
                           children: [
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: NimexxColors.canvas
-                                      .withValues(alpha: 0.82),
-                                  borderRadius: BorderRadius.circular(
-                                    NimexxTokens.radiusXs,
-                                  ),
-                                  border: Border.all(
-                                    color: NimexxColors.borderSubtle,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (bottomIcon != null) ...[
-                                      Icon(
-                                        bottomIcon,
-                                        size: 11,
-                                        color: NimexxColors.accentBright,
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
-                                    Flexible(
-                                      child: Text(
-                                        bottomBadge!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: NimexxTypography.caption(
-                                          color: NimexxColors.textPrimary,
-                                        ).copyWith(fontSize: 11),
-                                      ),
+                            if (bottomIcon != null) ...[
+                              Icon(
+                                bottomIcon,
+                                size: 12,
+                                color: NimexxColors.textPrimary,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Expanded(
+                              child: Text(
+                                bottomBadge!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NimexxTypography.caption(
+                                  color: NimexxColors.textPrimary,
+                                ).copyWith(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Colors.black87,
+                                      blurRadius: 6,
                                     ),
                                   ],
                                 ),

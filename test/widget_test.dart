@@ -31,6 +31,7 @@ import 'package:nimexx/service/schedule_reminder_service.dart';
 import 'package:nimexx/service/watch_party_service.dart';
 import 'package:nimexx/service/remote_config_service.dart';
 import 'package:nimexx/theme/nimexx_theme.dart';
+import 'package:nimexx/widgets/chat/chat_message_bubble.dart';
 import 'package:nimexx/widgets/common/nimexx_components.dart';
 import 'package:nimexx/widgets/common/nimexx_state_view.dart';
 import 'package:nimexx/widgets/episode/cast_control_sheet.dart';
@@ -439,15 +440,14 @@ void main() {
     expect(svc.shouldShowFloatingMiniPlayer, isFalse);
   });
 
-  testWidgets('ModernEpisodeHeader renders Cast & Minimize actions and fires callbacks', (
+  testWidgets('ModernEpisodeHeader renders episode header cleanly without duplicate player icons', (
     tester,
   ) async {
     bool backPressed = false;
-    bool castPressed = false;
-    bool minimizePressed = false;
 
     final episode = EpisodeDetail(
-      title: 'Sousou no Frieren Episode 1',
+      title: 'Episode 1',
+      seriesTitle: 'Sousou no Frieren',
       baseUrl: 'https://ylnime.com',
       id: 'frieren-1',
       mirror360p: const [],
@@ -462,27 +462,22 @@ void main() {
           body: ModernEpisodeHeader(
             episode: episode,
             onBackPressed: () => backPressed = true,
-            onCastPressed: () => castPressed = true,
-            onMinimizePressed: () => minimizePressed = true,
-            canMinimize: true,
-            isCastActive: true,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Sousou no Frieren Episode 1'), findsOneWidget);
-    expect(find.byIcon(Icons.cast_connected_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.picture_in_picture_alt_rounded), findsOneWidget);
+    expect(find.text('Sousou no Frieren'), findsOneWidget);
+    expect(find.text('Episode 1'), findsOneWidget);
+    expect(find.text('STREAMING SEKARANG'), findsNothing);
+    expect(find.byIcon(Icons.cast_connected_rounded), findsNothing);
+    expect(find.byIcon(Icons.cast_rounded), findsNothing);
+    expect(find.byIcon(Icons.picture_in_picture_alt_rounded), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.cast_connected_rounded));
-    await tester.tap(find.byIcon(Icons.picture_in_picture_alt_rounded));
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
     await tester.pumpAndSettle();
 
-    expect(castPressed, isTrue);
-    expect(minimizePressed, isTrue);
     expect(backPressed, isTrue);
   });
 
@@ -1123,6 +1118,120 @@ void main() {
     expect(mp4Stream.isDownloadable, isTrue);
     expect(hlsStream.isDownloadable, isFalse);
     expect(episode.orderedPlayableStreams(mp4Only: true), [mp4Stream]);
+  });
+
+  test('AniListDiscoveryService matches seasonal Romaji titles directly to YLnime catalog', () {
+    expect(
+      AniListDiscoveryService.normalizeTitleForMatch('Sousou no Frieren 2nd Season'),
+      'sousou no frieren',
+    );
+    expect(
+      AniListDiscoveryService.normalizeTitleForMatch('Dandadan Part 2 (Sub Indo)'),
+      'dandadan',
+    );
+
+    final queries = AniListDiscoveryService.buildSearchQueries(
+      'Kaguya-sama wa Kokurasetai: Ultra Romantic',
+      ['Kaguya-sama: Love is War'],
+    );
+    expect(queries, contains('kaguya sama wa kokurasetai'));
+    expect(queries, contains('kaguya sama'));
+
+    final ylnimeCatalog = [
+      (
+        endpoint: 'frieren-beyond-journeys-end-sub-indo',
+        title: 'Sousou no Frieren',
+        thumb: 'https://ylnime.com/frieren.jpg',
+      ),
+      (
+        endpoint: 'dandadan-sub-indo',
+        title: 'Dandadan Season 2',
+        thumb: 'https://ylnime.com/dandadan.jpg',
+      ),
+      (
+        endpoint: 'one-piece-sub-indo',
+        title: 'One Piece',
+        thumb: 'https://ylnime.com/op.jpg',
+      ),
+    ];
+
+    final frierenHit = AniListDiscoveryService.findBestCatalogMatch(
+      ['Sousou no Frieren 2nd Season', "Frieren: Beyond Journey's End"],
+      ylnimeCatalog,
+    );
+    expect(frierenHit, isNotNull);
+    expect(frierenHit!.endpoint, 'frieren-beyond-journeys-end-sub-indo');
+
+    final noHit = AniListDiscoveryService.findBestCatalogMatch(
+      ['Completely Unknown Original OVA'],
+      ylnimeCatalog,
+    );
+    expect(noHit, isNull);
+
+    final card = DiscoveryAnimeCard.fromAniList({
+      'id': 154587,
+      'title': {'romaji': 'Sousou no Frieren 2nd Season'},
+      'synonyms': ['Frieren S2'],
+      'coverImage': {'extraLarge': 'https://s4.anilist.co/frieren.jpg'},
+      'meanScore': 91,
+      'season': 'WINTER',
+      'seasonYear': 2026,
+      'genres': ['Adventure', 'Fantasy'],
+      'ylnimeEndpoint': frierenHit.endpoint,
+      'ylnimeTitle': frierenHit.title,
+    });
+    expect(card.isPlayableOnYlnime, isTrue);
+    expect(card.ylnimeEndpoint, 'frieren-beyond-journeys-end-sub-indo');
+    final roundTrip = DiscoveryAnimeCard.fromAniList(card.toCacheMap());
+    expect(roundTrip.ylnimeEndpoint, 'frieren-beyond-journeys-end-sub-indo');
+    expect(roundTrip.score, 9.1);
+  });
+
+  test('DownloadService cancelDownload clears missing/active item without throwing', () async {
+    await DownloadService.instance.cancelDownload('non-existent-ep');
+    expect(DownloadService.instance.getItem('non-existent-ep'), isNull);
+  });
+
+  testWidgets('ChatMessageBubble renders Watch Party invite card with Join CTA and NimexxSectionHeader stays clean', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNimexxDarkTheme(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              const NimexxSectionHeader(
+                title: 'Obrolan Global',
+                badgeText: '12 Online',
+              ),
+              ChatMessageBubble(
+                messageId: 'm-party-1',
+                text: 'Yuk nonton bareng!',
+                timestamp: DateTime(2026, 12, 2, 12, 0),
+                isMe: false,
+                senderName: 'Budi',
+                tagData: const {
+                  'type': 'watch_party',
+                  'partyCode': 'NIME7K',
+                  'seriesTitle': 'Dandadan',
+                  'episodeTitle': 'Episode 5',
+                },
+                onSwipeReply: () {},
+                onLongPress: () {},
+                onReactEmoji: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Obrolan Global'), findsOneWidget);
+    expect(find.text('12 Online'), findsOneWidget);
+    expect(find.text('Nobar · Kode NIME7K'), findsOneWidget);
+    expect(find.text('Dandadan'), findsOneWidget);
+    expect(find.text('Gabung'), findsOneWidget);
   });
 }
 

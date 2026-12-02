@@ -1,11 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../pages/anime_detail_page.dart';
 import '../pages/collection_page.dart';
 import '../pages/episode_page.dart';
 import '../service/remote_config_service.dart';
-import '../theme/nimexx_theme.dart';
 import 'common/nimexx_components.dart';
 import 'common/nimexx_poster_card.dart';
 import 'common/nimexx_state_view.dart';
@@ -20,14 +18,7 @@ class HomePersonalSection extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildHistorySection(context, user.uid),
-        const SizedBox(height: 28),
-        _buildFavoriteSection(context, user.uid),
-      ],
-    );
+    return _buildHistorySection(context, user.uid);
   }
 
   Widget _buildHistorySection(BuildContext context, String uid) {
@@ -35,49 +26,56 @@ class HomePersonalSection extends StatelessWidget {
     final horizontalPadding = width < 600 ? 16.0 : 100.0;
     final cardWidth = width < 600 ? 164.0 : 220.0;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          NimexxSectionHeader(
-            title: 'Lanjutkan Menonton',
-            actionLabel: 'Riwayat',
-            onActionTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const CollectionPage(initialTab: 1),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('watch_history')
-                .doc(uid)
-                .collection('history')
-                .orderBy('watchedAt', descending: true)
-                .limit(10)
-                .snapshots(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return NimexxStateViews.horizontalRailSkeleton(
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('watch_history')
+          .doc(uid)
+          .collection('history')
+          .orderBy('watchedAt', descending: true)
+          .limit(10)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const NimexxSectionHeader(title: 'Lanjutkan Menonton'),
+                const SizedBox(height: 14),
+                NimexxStateViews.horizontalRailSkeleton(
                   landscape: true,
                   width: cardWidth,
-                );
-              }
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return _buildHintCard(
-                  icon: Icons.play_circle_outline_rounded,
-                  text: 'Belum ada riwayat tontonan. Pilih anime di bawah untuk mulai menonton.',
-                );
-              }
+                ),
+              ],
+            ),
+          );
+        }
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+          return const SizedBox.shrink();
+        }
 
-              final docs = snapshot.data!.docs;
+        final docs = snapshot.data!.docs;
 
-              return SingleChildScrollView(
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NimexxSectionHeader(
+                title: 'Lanjutkan Menonton',
+                actionLabel: 'Riwayat',
+                onActionTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CollectionPage(initialTab: 1),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,120 +122,11 @@ class HomePersonalSection extends StatelessWidget {
                     );
                   }).toList(),
                 ),
-              );
-            },
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFavoriteSection(BuildContext context, String uid) {
-    final width = MediaQuery.of(context).size.width;
-    final horizontalPadding = width < 600 ? 16.0 : 100.0;
-    final cardWidth = width < 600 ? 132.0 : 184.0;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          NimexxSectionHeader(
-            title: 'Koleksi Saya',
-            actionLabel: 'Lihat Semua',
-            onActionTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const CollectionPage(initialTab: 0),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('users')
-                .doc(uid)
-                .collection('favorites')
-                .limit(10)
-                .snapshots(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return NimexxStateViews.horizontalRailSkeleton(
-                  landscape: false,
-                  width: cardWidth,
-                );
-              }
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return _buildHintCard(
-                  icon: Icons.bookmark_border_rounded,
-                  text: 'Simpan anime favoritmu agar mudah diakses langsung dari sini.',
-                );
-              }
-
-              final docs = snapshot.data!.docs;
-
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: docs.map((doc) {
-                    final data = doc.data() as Map<String, dynamic>;
-                    final imageUrl =
-                        (data['thumb'] ?? data['imageUrl'] ?? '').toString();
-                    final fullImageUrl = imageUrl.startsWith('http')
-                        ? imageUrl
-                        : '${RemoteConfigService.baseUrl}/$imageUrl';
-
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: NimexxPosterCard(
-                        width: cardWidth,
-                        title: data['title'] ?? 'Anime',
-                        imageUrl: fullImageUrl,
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => AnimeDetailPage(endpoint: doc.id),
-                            ),
-                          );
-                        },
-                      ),
-                    );
-                  }).toList(),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHintCard({required IconData icon, required String text}) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      decoration: BoxDecoration(
-        color: NimexxColors.surface,
-        borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
-        border: Border.all(color: NimexxColors.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: NimexxColors.accentBright),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: NimexxTypography.body(color: NimexxColors.textSecondary)
-                  .copyWith(fontSize: 13),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
