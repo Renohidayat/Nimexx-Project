@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../pages/episode_page.dart';
 import '../../service/watch_party_service.dart';
 import '../../theme/nimexx_theme.dart';
 
@@ -267,6 +268,36 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                       ],
                     ),
                   ),
+                  if (room.episodeId.isNotEmpty &&
+                      room.episodeId != widget.episodeId) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => EpisodePage(
+                                endpoint: room.episodeId,
+                                episodeTitle: room.episodeTitle,
+                                animeTitle: room.animeTitle,
+                                thumbUrl: '',
+                                animeEndpoint: room.animeEndpoint,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.play_arrow_rounded,
+                            color: NimexxColors.accentBright),
+                        label: Text(
+                          'Buka Episode Room (${room.episodeTitle})',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 170,

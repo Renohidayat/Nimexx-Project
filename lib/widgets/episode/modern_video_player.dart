@@ -117,6 +117,8 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     super.initState();
     if (ActivePlayerService.instance.canAdopt(widget.episodeId)) {
       _adoptGlobalController();
+    } else if (widget.selectedStream != null) {
+      _handleManualStreamSelection(widget.selectedStream!);
     } else {
       _bootInitialPlayback();
     }
@@ -196,14 +198,23 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
   void didUpdateWidget(covariant ModernVideoPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.episodeId != oldWidget.episodeId) {
+      _autoNextTimer?.cancel();
+      _autoNextTimer = null;
       _failedUrls.clear();
       _onDemandStreams.clear();
       _autoDowngradeCount = 0;
       _lastKnownPosition = Duration.zero;
       _lastKnownDuration = Duration.zero;
       _resumedFrom = null;
+      _preloadedNext = false;
+      _skipIntroDismissed = false;
+      _showSkipIntroPill = false;
+      _autoNextCancelled = false;
+      _autoNextCountdownSec = null;
       if (ActivePlayerService.instance.canAdopt(widget.episodeId)) {
         _adoptGlobalController();
+      } else if (widget.selectedStream != null) {
+        _handleManualStreamSelection(widget.selectedStream!);
       } else {
         _bootInitialPlayback();
       }
@@ -719,7 +730,11 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
 
       // Auto-Next Episode Countdown inside final 6 seconds (#11)
       final remaining = v.duration - v.position;
-      if (widget.hasNextEpisode &&
+      if (remaining > const Duration(seconds: 7) && _autoNextTimer != null) {
+        _autoNextTimer?.cancel();
+        _autoNextTimer = null;
+        if (mounted) setState(() => _autoNextCountdownSec = null);
+      } else if (widget.hasNextEpisode &&
           widget.onNextEpisodeRequested != null &&
           SceneBookmarkService.instance.isAutoNextEnabled &&
           !_autoNextCancelled &&

@@ -105,93 +105,104 @@ class _AppLockGateState extends State<AppLockGate> {
     return ListenableBuilder(
       listenable: AppLockService.instance,
       builder: (context, _) {
-        if (!AppLockService.instance.isLocked) {
-          return widget.child;
-        }
-        if (!_promptedBiometric && AppLockService.instance.isBiometricPreferred) {
+        final locked = AppLockService.instance.isLocked;
+        if (!locked) {
+          _promptedBiometric = false;
+        } else if (!_promptedBiometric &&
+            AppLockService.instance.isBiometricPreferred) {
           _promptedBiometric = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) _tryBiometric();
           });
         }
-
-        return Scaffold(
-          backgroundColor: NimexxColors.canvas,
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 340),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock_rounded,
-                          size: 46, color: NimexxColors.accentBright),
-                      const SizedBox(height: 12),
-                      Text('Nimexx Terkunci',
-                          style: NimexxTypography.headline()),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Masukkan PIN atau gunakan Biometrik untuk melanjutkan',
-                        textAlign: TextAlign.center,
-                        style: NimexxTypography.caption(),
-                      ),
-                      const SizedBox(height: 18),
-                      TextField(
-                        controller: _pinCtrl,
-                        keyboardType: TextInputType.number,
-                        obscureText: true,
-                        maxLength: 6,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            letterSpacing: 6),
-                        decoration: InputDecoration(
-                          counterText: '',
-                          hintText: '••••',
-                          errorText: _errorText,
-                          filled: true,
-                          fillColor: NimexxColors.surfaceElevated,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
+        return Stack(
+          children: [
+            widget.child,
+            if (locked)
+              Positioned.fill(
+                child: Scaffold(
+                  backgroundColor: NimexxColors.canvas,
+                  body: SafeArea(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 340),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.lock_rounded,
+                                  size: 46, color: NimexxColors.accentBright),
+                              const SizedBox(height: 12),
+                              Text('Nimexx Terkunci',
+                                  style: NimexxTypography.headline()),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Masukkan PIN atau gunakan Biometrik untuk melanjutkan',
+                                textAlign: TextAlign.center,
+                                style: NimexxTypography.caption(),
+                              ),
+                              const SizedBox(height: 18),
+                              TextField(
+                                controller: _pinCtrl,
+                                keyboardType: TextInputType.number,
+                                obscureText: true,
+                                maxLength: 6,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    letterSpacing: 6),
+                                decoration: InputDecoration(
+                                  counterText: '',
+                                  hintText: '••••',
+                                  errorText: _errorText,
+                                  filled: true,
+                                  fillColor: NimexxColors.surfaceElevated,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton(
+                                      onPressed: () {
+                                        if (!AppLockService.instance
+                                            .verifyPin(_pinCtrl.text)) {
+                                          setState(
+                                              () => _errorText = 'PIN salah');
+                                        }
+                                      },
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            NimexxColors.accentBright,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      child: const Text('Buka Kunci'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  IconButton(
+                                    tooltip: 'Biometrik',
+                                    icon: const Icon(Icons.fingerprint_rounded,
+                                        size: 28,
+                                        color: NimexxColors.accentBright),
+                                    onPressed: _tryBiometric,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: () {
-                                if (!AppLockService.instance
-                                    .verifyPin(_pinCtrl.text)) {
-                                  setState(() => _errorText = 'PIN salah');
-                                }
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: NimexxColors.accentBright,
-                                foregroundColor: Colors.white,
-                              ),
-                              child: const Text('Buka Kunci'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: 'Biometrik',
-                            icon: const Icon(Icons.fingerprint_rounded,
-                                size: 28, color: NimexxColors.accentBright),
-                            onPressed: _tryBiometric,
-                          ),
-                        ],
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+          ],
         );
       },
     );

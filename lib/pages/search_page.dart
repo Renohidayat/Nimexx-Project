@@ -307,6 +307,27 @@ class _SearchPageState extends State<SearchPage> {
 
     final firstItems = lists.first;
     final intersection = <SearchAnimeItem>[];
+    final unionFallback = <SearchAnimeItem>[];
+    final seenUnion = <String>{};
+
+    for (final list in lists) {
+      for (final a in list) {
+        final normLink = a.link.trim().toLowerCase();
+        if (seenUnion.add(normLink)) {
+          unionFallback.add(
+            SearchAnimeItem(
+              title: a.title,
+              thumb: a.thumb,
+              endpoint: a.link,
+              status: const [],
+              genres: endpoints,
+              rating: '',
+            ),
+          );
+        }
+      }
+    }
+
     for (final a in firstItems) {
       final normLink = a.link.trim().toLowerCase();
       final matchesAll = lists.every(
@@ -325,11 +346,25 @@ class _SearchPageState extends State<SearchPage> {
         );
       }
     }
-    if (_statusFilter == 'all') return intersection;
-    return intersection.where((item) {
-      final st = item.status.join(' ').toLowerCase();
-      return st.contains(_statusFilter);
-    }).toList();
+
+    final baseResults = intersection.isNotEmpty ? intersection : unionFallback;
+    if (_statusFilter == 'all') return baseResults;
+
+    try {
+      final filterEndpoints = <String>{};
+      if (_statusFilter == 'ongoing') {
+        final ongoing = await AnimeService().fetchOngoingAnime(1);
+        filterEndpoints.addAll(ongoing.map((e) => e.endpoint.trim().toLowerCase()));
+      } else if (_statusFilter == 'tamat') {
+        final completed = await AnimeService().fetchCompletedAnime(1);
+        filterEndpoints.addAll(completed.map((e) => e.endpoint.trim().toLowerCase()));
+      }
+      final filtered = baseResults
+          .where((item) => filterEndpoints.contains(item.endpoint.trim().toLowerCase()))
+          .toList();
+      if (filtered.isNotEmpty) return filtered;
+    } catch (_) {}
+    return baseResults;
   }
 
   Widget _buildDiscoveryState() {
