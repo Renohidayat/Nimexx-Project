@@ -29,6 +29,7 @@ class CommentService {
     required String episodeTitle,
     required String animeTitle,
     required String thumbUrl,
+    String? animeEndpoint,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception("User belum login");
@@ -129,6 +130,7 @@ class CommentService {
           episodeTitle: episodeTitle,
           animeTitle: animeTitle,
           thumbUrl: thumbUrl,
+          animeEndpoint: animeEndpoint,
         );
         print('✅ Notifikasi berhasil dikirim ke $targetUid');
       } else {

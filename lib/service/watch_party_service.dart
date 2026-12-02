@@ -224,6 +224,31 @@ class WatchPartyService extends ChangeNotifier {
     }
   }
 
+  Future<void> switchHostEpisode({
+    required String episodeId,
+    required String episodeTitle,
+    String? animeTitle,
+    String? animeEndpoint,
+  }) async {
+    final current = _room;
+    if (current == null || !isHost || episodeId.isEmpty) return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('watch_parties')
+          .doc(current.roomId)
+          .update({
+        'episodeId': episodeId,
+        'episodeTitle': episodeTitle,
+        if (animeTitle != null && animeTitle.isNotEmpty) 'animeTitle': animeTitle,
+        if (animeEndpoint != null && animeEndpoint.isNotEmpty)
+          'animeEndpoint': animeEndpoint,
+        'positionSec': 0,
+        'isPlaying': true,
+        'updatedAtMs': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {}
+  }
+
   Future<void> sendMessage(String text) async {
     final current = _room;
     final user = FirebaseAuth.instance.currentUser;

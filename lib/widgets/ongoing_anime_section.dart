@@ -9,12 +9,24 @@ import 'common/nimexx_components.dart';
 import 'common/nimexx_poster_card.dart';
 import 'common/nimexx_state_view.dart';
 
-class OngoingAnimeSection extends StatelessWidget {
+class OngoingAnimeSection extends StatefulWidget {
   const OngoingAnimeSection({super.key});
 
   @override
+  State<OngoingAnimeSection> createState() => _OngoingAnimeSectionState();
+}
+
+class _OngoingAnimeSectionState extends State<OngoingAnimeSection> {
+  late final Future<List<OngoingAnime>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = AnimeService().fetchOngoingAnime(1);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final service = AnimeService();
     final width = MediaQuery.of(context).size.width;
     final horizontalPadding = width < 600 ? 16.0 : 100.0;
     final cardWidth = width < 600 ? 132.0 : 184.0;
@@ -38,7 +50,7 @@ class OngoingAnimeSection extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           FutureBuilder<List<OngoingAnime>>(
-            future: service.fetchOngoingAnime(1),
+            future: _future,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return NimexxStateViews.horizontalRailSkeleton(

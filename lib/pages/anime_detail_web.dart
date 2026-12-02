@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/nimexx_theme.dart';
 import '../model/anime_detail.dart';
+import '../model/anime_model.dart';
 import '../service/anime_service.dart';
 import '../service/history_service.dart';
 import '../service/favorite_service.dart';
@@ -27,6 +28,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
   bool _showFullSinopsis = false;
   bool _isAscending = true;
   bool _isSaved = false;
+  String? _watchStatus;
   List<String> _watchedEpisodes = [];
 
   @override
@@ -48,11 +50,43 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
   }
 
   Future<void> _checkIfSaved() async {
-    final saved = await FavoriteService.isSaved(widget.endpoint);
+    final status = await FavoriteService.getWatchlistStatus(widget.endpoint);
     if (mounted) {
       setState(() {
-        _isSaved = saved;
+        _isSaved = status != null;
+        _watchStatus = status;
       });
+    }
+  }
+
+  Future<void> _setWatchlistStatus({
+    required String status,
+    required String title,
+    required String imageUrl,
+    required int totalEpisodes,
+  }) async {
+    setState(() {
+      _isSaved = true;
+      _watchStatus = status;
+    });
+    await FavoriteService.setWatchlistStatus(
+      endpoint: widget.endpoint,
+      status: status,
+      title: title,
+      imageUrl: imageUrl,
+      totalEp: totalEpisodes > 0 ? totalEpisodes : null,
+      currentEp: status == 'completed' && totalEpisodes > 0
+          ? totalEpisodes
+          : (_watchedEpisodes.isNotEmpty ? _watchedEpisodes.length : null),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Status Watchlist: ${FavoriteService.watchlistLabel(status)}',
+          ),
+        ),
+      );
     }
   }
 
@@ -64,6 +98,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
     );
     setState(() {
       _isSaved = !_isSaved;
+      _watchStatus = _isSaved ? (_watchStatus ?? 'watching') : null;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -301,6 +336,45 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                           ),
                                         ],
                                       ),
+                                      const SizedBox(height: 12),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        alignment: WrapAlignment.center,
+                                        children: FavoriteService.watchlistStatuses
+                                            .map((st) {
+                                          final active = _isSaved &&
+                                              (_watchStatus ?? 'watching') == st;
+                                          return ChoiceChip(
+                                            label: Text(
+                                              FavoriteService.watchlistLabel(st),
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: active
+                                                    ? Colors.white
+                                                    : NimexxColors.textSecondary,
+                                              ),
+                                            ),
+                                            selected: active,
+                                            selectedColor: NimexxColors.accent,
+                                            backgroundColor:
+                                                NimexxColors.surfaceElevated,
+                                            side: BorderSide(
+                                              color: active
+                                                  ? NimexxColors.accent
+                                                  : NimexxColors.borderSubtle,
+                                            ),
+                                            onSelected: (_) =>
+                                                _setWatchlistStatus(
+                                              status: st,
+                                              title: anime.title,
+                                              imageUrl: imageUrl,
+                                              totalEpisodes:
+                                                  anime.episodes.length,
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -501,6 +575,9 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                       ),
                                     )
                                     .toList(),
+                                const SizedBox(height: 24),
+                                _buildWebSimilarCarousel(anime),
+                                const SizedBox(height: 32),
                               ],
                             ),
                           ),
@@ -514,6 +591,104 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildWebSimilarCarousel(AnimeDetail anime) {
+    final genreLine = anime.detail.firstWhere(
+      (line) => line.toLowerCase().contains('genre'),
+      orElse: () => '',
+    );
+    if (genreLine.isEmpty) return const SizedBox.shrink();
+    final parts = genreLine.split(':');
+    final rawGenres = parts.length > 1 ? parts.sublist(1).join(':') : genreLine;
+    final firstGenre = rawGenres
+        .split(RegExp(r'[,/|]'))
+        .first
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+    if (firstGenre.isEmpty) return const SizedBox.shrink();
+
+    return FutureBuilder<List<AnimeModel>>(
+      future: AnimeService().fetchAnimeByGenre(firstGenre, page: 1),
+      builder: (context, snap) {
+        final items = (snap.data ?? const <AnimeModel>[])
+            .where((a) => a.link.trim() != widget.endpoint.trim())
+            .take(10)
+            .toList();
+        if (items.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Mirip Anime Ini',
+              style: TextStyle(
+                color: NimexxColors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 210,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 14),
+                itemBuilder: (_, idx) {
+                  final item = items[idx];
+                  final img = item.proxyThumb(_baseUrl);
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AnimeDetailWeb(
+                          endpoint: item.link,
+                          title: item.title,
+                        ),
+                      ),
+                    ),
+                    child: SizedBox(
+                      width: 126,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: img.isNotEmpty
+                                  ? Image.network(
+                                      img,
+                                      fit: BoxFit.cover,
+                                      width: double.infinity,
+                                    )
+                                  : const ColoredBox(
+                                      color: NimexxColors.surfaceElevated,
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: NimexxColors.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

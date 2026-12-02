@@ -12,6 +12,7 @@ import '../service/analytics_service.dart';
 import '../service/anime_service.dart';
 import '../service/cast_relay_service.dart';
 import '../service/download_service.dart';
+import '../service/favorite_service.dart';
 import '../service/scene_bookmark_service.dart';
 import '../service/watch_party_service.dart';
 import '../widgets/web_app_bar.dart';
@@ -87,10 +88,40 @@ class _EpisodePageState extends State<EpisodePage>
 
   @override
   void dispose() {
+    WatchPartyService.instance.removeListener(_onWatchPartyChanged);
     _danmakuController.dispose();
     _scrollController.dispose();
     _animationController.dispose();
     super.dispose();
+  }
+
+  void _onWatchPartyChanged() {
+    final party = WatchPartyService.instance;
+    final room = party.room;
+    if (!mounted || room == null || party.isHost || _isSwitchingEpisode) return;
+    if (room.episodeId.isNotEmpty && room.episodeId != widget.endpoint) {
+      _isSwitchingEpisode = true;
+      ActivePlayerService.instance.cancelMinimizeOnDispose();
+      unawaited(ActivePlayerService.instance.stopAndDispose());
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EpisodePage(
+            endpoint: room.episodeId,
+            episodeTitle: room.episodeTitle.isNotEmpty
+                ? room.episodeTitle
+                : room.episodeId,
+            animeTitle: room.animeTitle.isNotEmpty
+                ? room.animeTitle
+                : widget.animeTitle,
+            thumbUrl: widget.thumbUrl,
+            animeEndpoint: room.animeEndpoint.isNotEmpty
+                ? room.animeEndpoint
+                : (_resolvedAnimeEndpoint ?? widget.animeEndpoint),
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -103,11 +134,10 @@ class _EpisodePageState extends State<EpisodePage>
     _episodeDetail = _loadEpisodeFuture();
     _commentService = CommentService(NotificationService());
     _danmakuController = EpisodeDanmakuController(widget.endpoint);
-    if (!kIsWeb) {
-      _danmakuController.startListening(() {
-        if (mounted) setState(() {});
-      });
-    }
+    _danmakuController.startListening(() {
+      if (mounted) setState(() {});
+    });
+    WatchPartyService.instance.addListener(_onWatchPartyChanged);
     _highlightCommentId = widget.highlightCommentId;
 
     _animationController = AnimationController(
@@ -483,7 +513,7 @@ class _EpisodePageState extends State<EpisodePage>
           _buildPrevNextBar(episode),
 
         if (!kIsWeb) _buildEpisodeQuickActionsBar(episode),
-        if (!kIsWeb) _buildBookmarksAndDanmakuRow(),
+        _buildBookmarksAndDanmakuRow(),
 
         // Content padding
         Padding(
@@ -718,6 +748,18 @@ class _EpisodePageState extends State<EpisodePage>
   void _navigateToEpisode(EpisodeDetail episode, String targetEpisodeId) {
     final activeSlug = _resolvedAnimeEndpoint ??
         (episode.seriesSlug.isNotEmpty ? episode.seriesSlug : null);
+    final nextTitle =
+        episode.seriesTitle.isNotEmpty ? episode.seriesTitle : widget.animeTitle;
+    if (WatchPartyService.instance.isHost) {
+      unawaited(
+        WatchPartyService.instance.switchHostEpisode(
+          episodeId: targetEpisodeId,
+          episodeTitle: targetEpisodeId,
+          animeTitle: nextTitle,
+          animeEndpoint: activeSlug,
+        ),
+      );
+    }
     _isSwitchingEpisode = true;
     ActivePlayerService.instance.cancelMinimizeOnDispose();
     unawaited(ActivePlayerService.instance.stopAndDispose());
@@ -727,8 +769,7 @@ class _EpisodePageState extends State<EpisodePage>
         builder: (_) => EpisodePage(
           endpoint: targetEpisodeId,
           episodeTitle: targetEpisodeId,
-          animeTitle:
-              episode.seriesTitle.isNotEmpty ? episode.seriesTitle : widget.animeTitle,
+          animeTitle: nextTitle,
           thumbUrl: widget.thumbUrl,
           animeEndpoint: activeSlug,
         ),
@@ -739,6 +780,7 @@ class _EpisodePageState extends State<EpisodePage>
   Future<void> _openOfflineDownloadSheet(EpisodeDetail episode) async {
     final candidates = episode.orderedPlayableStreams(
       qualityOrder: const ['480p', '720p', '360p', '1080p'],
+      mp4Only: true,
     );
     if (candidates.isEmpty) {
       ModernSnackBarHelper.showSnackBar(
@@ -1166,6 +1208,7 @@ class _EpisodePageState extends State<EpisodePage>
           thumbUrl: widget.thumbUrl,
           commentService: _commentService,
           highlightCommentId: _highlightCommentId,
+          animeEndpoint: effectiveAnimeEndpoint,
         );
       default:
         return const SizedBox.shrink();
@@ -1184,6 +1227,18 @@ class _EpisodePageState extends State<EpisodePage>
         thumbUrl: widget.thumbUrl,
         animeEndpoint: _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
       );
+
+      final effectiveSlug = _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '';
+      if (effectiveSlug.isNotEmpty) {
+        final detail = await _animeDetail;
+        unawaited(
+          FavoriteService.syncEpisodeProgress(
+            animeEndpoint: effectiveSlug,
+            episodeTitle: widget.episodeTitle,
+            totalEpisodes: detail?.episodes.length,
+          ),
+        );
+      }
 
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {

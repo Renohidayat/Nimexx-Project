@@ -260,7 +260,7 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                             SharePlus.instance.share(
                               ShareParams(
                                 text:
-                                    'Yuk nonton bareng ${room.animeTitle} (${room.episodeTitle}) di Nimexx! Masukkan kode room: ${room.roomId}',
+                                    'Yuk nonton bareng ${room.animeTitle} (${room.episodeTitle}) di Nimexx!\nLink: nimexx://party/${room.roomId}\nKode Room: ${room.roomId}',
                               ),
                             );
                           },

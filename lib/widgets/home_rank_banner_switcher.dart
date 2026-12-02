@@ -158,16 +158,21 @@ class _HomeRankBannerSwitcherState extends State<HomeRankBannerSwitcher>
                           alignment: Alignment.center,
                           children: [
                             // 🔹 Tampilan Elemen Aktif (Banner atau Leaderboard)
-                            ImageFiltered(
-                              imageFilter: ImageFilter.blur(
-                                sigmaX: blurSigma,
-                                sigmaY: blurSigma,
-                                tileMode: TileMode.clamp,
-                              ),
-                              child: _currentIndex == 0
+                            if (_isTransitioning && blurSigma > 0.05)
+                              ImageFiltered(
+                                imageFilter: ImageFilter.blur(
+                                  sigmaX: blurSigma,
+                                  sigmaY: blurSigma,
+                                  tileMode: TileMode.clamp,
+                                ),
+                                child: _currentIndex == 0
+                                    ? _buildQuoteBanner()
+                                    : _buildLeaderboardPreviewCard(),
+                              )
+                            else
+                              _currentIndex == 0
                                   ? _buildQuoteBanner()
                                   : _buildLeaderboardPreviewCard(),
-                            ),
 
                             // 🔹 Overlay Redup / Vignette Gelap Saat Terbakar
                             if (_isTransitioning)

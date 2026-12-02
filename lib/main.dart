@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -77,6 +79,9 @@ Future<void> main() async {
   await Hive.openBox('api_cache');
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
   await RemoteConfigService.init(waitForFetch: false);
 
   timeago.setLocaleMessages('id', timeago.IdMessages());
@@ -91,7 +96,6 @@ Future<void> main() async {
 Future<void> _initPostLaunchServices() async {
   await _setFirebasePersistence();
   unawaited(AnalyticsService.instance.trackDailyActive());
-  unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
   try {
     await MessagingService.init();
   } catch (e, st) {
@@ -99,6 +103,7 @@ Future<void> _initPostLaunchServices() async {
       TelemetryService.recordError(e, st, context: 'messaging_init'),
     );
   }
+  unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
 }
 
 Future<void> _setFirebasePersistence() async {
@@ -133,6 +138,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(RemoteConfigService.refreshInBackground());
+      unawaited(MessagingService.syncUserFcmToken());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      AppLockService.instance.lockSession();
     }
   }
 

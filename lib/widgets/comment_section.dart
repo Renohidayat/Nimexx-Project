@@ -17,6 +17,7 @@ class CommentSection extends StatefulWidget {
   final String episodeTitle;
   final String animeTitle;
   final String thumbUrl;
+  final String? animeEndpoint;
 
   const CommentSection({
     super.key,
@@ -25,6 +26,7 @@ class CommentSection extends StatefulWidget {
     required this.episodeTitle,
     required this.animeTitle,
     required this.thumbUrl,
+    this.animeEndpoint,
     this.highlightCommentId,
     this.onCommentCountChanged,
     this.isDescending = true,
@@ -326,6 +328,7 @@ class _CommentSectionState extends State<CommentSection>
           episodeTitle: widget.episodeTitle,
           animeTitle: widget.animeTitle,
           thumbUrl: widget.thumbUrl,
+          animeEndpoint: widget.animeEndpoint,
         );
         setState(() {
           replyingToId = null;

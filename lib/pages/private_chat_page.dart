@@ -1,12 +1,16 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:intl/intl.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import '../service/chat_service.dart';
+import '../service/messaging_service.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/chat/chat_message_bubble.dart';
 import '../widgets/chat/chat_tag_sheet.dart';
-import 'anime_detail_page.dart';
-import 'episode_page.dart';
+import '../widgets/common/nimexx_state_view.dart';
+import '../widgets/user_avatar_widget.dart';
 import 'public_profile_page.dart';
 
 class PrivateChatPage extends StatefulWidget {
@@ -16,12 +20,12 @@ class PrivateChatPage extends StatefulWidget {
   final Map<String, dynamic>? initialTagData;
 
   const PrivateChatPage({
-    Key? key,
+    super.key,
     required this.peerId,
     required this.peerName,
     required this.peerAvatar,
     this.initialTagData,
-  }) : super(key: key);
+  });
 
   @override
   State<PrivateChatPage> createState() => _PrivateChatPageState();
@@ -30,38 +34,101 @@ class PrivateChatPage extends StatefulWidget {
 class _PrivateChatPageState extends State<PrivateChatPage> {
   final _chatService = ChatService();
   final _messageCtrl = TextEditingController();
+  final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   final _currentUser = FirebaseAuth.instance.currentUser;
-  
+  final Map<String, GlobalKey> _messageKeys = {};
+
   Map<String, dynamic>? _currentTagData;
   String? _replyingToMessageId;
   String? _replyingToName;
   String? _replyingToText;
   String? _editingMessageId;
 
+  int _messageLimit = 60;
+  bool _isSearching = false;
+  String _searchQuery = '';
+  bool _wasTyping = false;
+  Timer? _typingIdleTimer;
+
   @override
   void initState() {
     super.initState();
     _currentTagData = widget.initialTagData;
+    final roomId = _chatService.getRoomId(widget.peerId);
+    if (roomId.isNotEmpty) {
+      MessagingService.activePrivateChatRoomId = roomId;
+    }
+    unawaited(_chatService.markRoomAsRead(widget.peerId));
+    unawaited(_chatService.touchMyPresence());
+    _messageCtrl.addListener(_onComposerChanged);
+  }
+
+  @override
+  void dispose() {
+    final roomId = _chatService.getRoomId(widget.peerId);
+    if (MessagingService.activePrivateChatRoomId == roomId) {
+      MessagingService.activePrivateChatRoomId = null;
+    }
+    _typingIdleTimer?.cancel();
+    if (_wasTyping) {
+      unawaited(_chatService.setTyping(widget.peerId, false));
+    }
+    _messageCtrl.removeListener(_onComposerChanged);
+    _messageCtrl.dispose();
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onComposerChanged() {
+    final hasText = _messageCtrl.text.trim().isNotEmpty;
+    if (hasText && !_wasTyping) {
+      _wasTyping = true;
+      unawaited(_chatService.setTyping(widget.peerId, true));
+    }
+    _typingIdleTimer?.cancel();
+    if (hasText) {
+      _typingIdleTimer = Timer(const Duration(seconds: 3), () {
+        if (_wasTyping) {
+          _wasTyping = false;
+          unawaited(_chatService.setTyping(widget.peerId, false));
+        }
+      });
+    } else if (_wasTyping) {
+      _wasTyping = false;
+      unawaited(_chatService.setTyping(widget.peerId, false));
+    }
   }
 
   void _sendMessage() {
     final text = _messageCtrl.text.trim();
     if (text.isEmpty && _currentTagData == null) return;
 
+    _typingIdleTimer?.cancel();
+    _wasTyping = false;
+
     if (_editingMessageId != null) {
       _chatService.editPrivateMessage(widget.peerId, _editingMessageId!, text);
-      setState(() {
-        _editingMessageId = null;
-      });
+      setState(() => _editingMessageId = null);
     } else {
+      Map<String, String>? replyPreview;
+      if (_replyingToMessageId != null) {
+        replyPreview = {
+          'senderName': _replyingToName ?? 'Pesan',
+          'text': _replyingToText ?? '',
+        };
+      }
       _chatService.sendPrivateMessage(
-        widget.peerId, 
-        text, 
+        widget.peerId,
+        text,
         replyToMessageId: _replyingToMessageId,
+        replyPreview: replyPreview,
         tagData: _currentTagData,
       );
-      // Hapus tag setelah dikirim
-      _currentTagData = null;
+      setState(() {
+        _currentTagData = null;
+      });
     }
 
     _messageCtrl.clear();
@@ -73,7 +140,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
       _replyingToMessageId = messageId;
       _replyingToName = name;
       _replyingToText = text;
-      _editingMessageId = null; // Batal edit jika pilih reply
+      _editingMessageId = null;
     });
   }
 
@@ -99,51 +166,136 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
       backgroundColor: Colors.transparent,
       builder: (_) => ChatTagSheet(
         onTagSelected: (tagData) {
-          setState(() {
-            _currentTagData = tagData;
-          });
+          setState(() => _currentTagData = tagData);
         },
       ),
     );
   }
 
-  void _showMessageOptions(BuildContext context, String messageId, bool isMe, String currentText) {
+  void _scrollToMessage(String messageId) {
+    final key = _messageKeys[messageId];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        alignment: 0.5,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Muat pesan lebih lama untuk melihat pesan asli.'),
+        ),
+      );
+    }
+  }
+
+  void _showMessageOptions(
+    BuildContext context,
+    String messageId,
+    bool isMe,
+    String currentText,
+    Map<String, dynamic> reactions,
+  ) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF131620),
+      backgroundColor: NimexxColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      builder: (_) {
+      builder: (sheetCtx) {
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: kChatQuickReactions.map((emoji) {
+                    final uid = _currentUser?.uid;
+                    final active = uid != null && reactions[uid] == emoji;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _chatService.togglePrivateReaction(
+                          widget.peerId,
+                          messageId,
+                          emoji,
+                          reactions,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? NimexxColors.accentSoft
+                              : NimexxColors.surfaceElevated,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: active
+                                ? NimexxColors.accentBorder
+                                : NimexxColors.borderSubtle,
+                          ),
+                        ),
+                        child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              const Divider(color: NimexxColors.borderSubtle),
               ListTile(
-                leading: const Icon(Icons.reply_rounded, color: Colors.white),
-                title: const Text('Balas Pesan', style: TextStyle(color: Colors.white)),
+                leading: const Icon(Icons.reply_rounded, color: NimexxColors.textPrimary),
+                title: Text('Balas Pesan', style: NimexxTypography.body()),
                 onTap: () {
-                  Navigator.pop(context);
-                  _setReply(messageId, isMe ? 'Anda' : widget.peerName, currentText);
+                  Navigator.pop(sheetCtx);
+                  _setReply(
+                    messageId,
+                    isMe ? 'Anda' : widget.peerName,
+                    currentText,
+                  );
                 },
               ),
-              if (isMe) ...[
+              if (currentText.isNotEmpty)
                 ListTile(
-                  leading: const Icon(Icons.edit_rounded, color: Colors.blueAccent),
-                  title: const Text('Edit Pesan', style: TextStyle(color: Colors.blueAccent)),
+                  leading: const Icon(Icons.copy_rounded, color: NimexxColors.textSecondary),
+                  title: Text('Salin Teks', style: NimexxTypography.body()),
                   onTap: () {
-                    Navigator.pop(context);
-                    setState(() {
-                      _editingMessageId = messageId;
-                      _messageCtrl.text = currentText;
-                    });
+                    Navigator.pop(sheetCtx);
+                    Clipboard.setData(ClipboardData(text: currentText));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Teks pesan disalin')),
+                    );
                   },
                 ),
+              if (isMe) ...[
+                if (currentText.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.edit_rounded, color: NimexxColors.info),
+                    title: Text(
+                      'Edit Pesan',
+                      style: NimexxTypography.body(color: NimexxColors.info),
+                    ),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      setState(() {
+                        _editingMessageId = messageId;
+                        _messageCtrl.text = currentText;
+                      });
+                    },
+                  ),
                 ListTile(
-                  leading: const Icon(Icons.delete_rounded, color: Colors.redAccent),
-                  title: const Text('Hapus Pesan', style: TextStyle(color: Colors.redAccent)),
+                  leading: const Icon(Icons.delete_rounded, color: NimexxColors.danger),
+                  title: Text(
+                    'Hapus Pesan',
+                    style: NimexxTypography.body(color: NimexxColors.danger),
+                  ),
                   onTap: () {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetCtx);
                     _chatService.deletePrivateMessage(widget.peerId, messageId);
                   },
                 ),
@@ -155,691 +307,525 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
     );
   }
 
-  void _openProfilePhoto(BuildContext context) {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        opaque: false,
-        barrierDismissible: true,
-        barrierColor: Colors.black.withOpacity(0.9),
-        pageBuilder: (BuildContext context, _, __) {
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            appBar: AppBar(
-              backgroundColor: Colors.black.withOpacity(0.4),
-              elevation: 0,
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                onPressed: () => Navigator.pop(context),
-              ),
-              title: Text(
-                widget.peerName,
-                style: GoogleFonts.outfit(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              actions: [
-                if (widget.peerId.isNotEmpty)
-                  IconButton(
-                    icon: const Icon(Icons.person_rounded, color: Color(0xFFE54B3C)),
-                    tooltip: 'Lihat Profil Lengkap',
-                    onPressed: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => PublicProfilePage(userId: widget.peerId)),
-                      );
-                    },
-                  ),
-              ],
-            ),
-            body: Center(
-              child: Hero(
-                tag: 'peer_avatar_${widget.peerId}',
-                child: widget.peerAvatar.isNotEmpty
-                    ? InteractiveViewer(
-                        panEnabled: true,
-                        minScale: 0.8,
-                        maxScale: 4.0,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.95,
-                            maxHeight: MediaQuery.of(context).size.height * 0.75,
-                          ),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.6),
-                                blurRadius: 24,
-                                spreadRadius: 4,
-                              ),
-                            ],
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Image.network(
-                            widget.peerAvatar,
-                            fit: BoxFit.contain,
-                            loadingBuilder: (context, child, loadingProgress) {
-                              if (loadingProgress == null) return child;
-                              return const Center(
-                                child: CircularProgressIndicator(color: Color(0xFFE54B3C)),
-                              );
-                            },
-                            errorBuilder: (_, __, ___) => const Center(
-                              child: Icon(
-                                Icons.broken_image_rounded,
-                                size: 80,
-                                color: Colors.white54,
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : Container(
-                        width: 180,
-                        height: 180,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1B202E),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0xFFE54B3C), width: 3),
-                        ),
-                        child: Center(
-                          child: Text(
-                            widget.peerName.isNotEmpty ? widget.peerName[0].toUpperCase() : '?',
-                            style: const TextStyle(fontSize: 72, color: Colors.white, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_currentUser == null) {
-      return const Scaffold(body: Center(child: Text("Harus login")));
+    final me = _currentUser;
+    if (me == null) {
+      return Scaffold(
+        backgroundColor: NimexxColors.canvas,
+        body: NimexxStateViews.emptyView(
+          icon: Icons.login_rounded,
+          title: 'Perlu Masuk Akun',
+          subtitle: 'Masuk terlebih dahulu untuk mengirim pesan ke teman.',
+        ),
+      );
     }
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0B0D13),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF131620),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Row(
-          children: [
-            GestureDetector(
-              onTap: () => _openProfilePhoto(context),
-              child: Hero(
-                tag: 'peer_avatar_${widget.peerId}',
-                child: CircleAvatar(
-                  radius: 18,
-                  backgroundImage: widget.peerAvatar.isNotEmpty ? NetworkImage(widget.peerAvatar) : null,
-                  backgroundColor: Colors.grey[800],
-                  child: widget.peerAvatar.isEmpty
-                      ? Text(widget.peerName.isNotEmpty ? widget.peerName[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 14))
-                      : null,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: GestureDetector(
-                onTap: () {
-                  if (widget.peerId.isNotEmpty) {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => PublicProfilePage(userId: widget.peerId)),
-                    );
-                  }
-                },
-                child: Text(
-                  widget.peerName, 
-                  style: GoogleFonts.outfit(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          if (widget.peerId.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.info_outline_rounded, color: Colors.white70),
-              tooltip: 'Info Profil',
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => PublicProfilePage(userId: widget.peerId)),
-                );
-              },
-            ),
-        ],
-      ),
-      body: Stack(
+      backgroundColor: NimexxColors.canvas,
+      appBar: _buildAppBar(),
+      body: Column(
         children: [
-          Positioned.fill(
-            child: Opacity(
-              opacity: 0.2,
-              child: Image.asset(
-                'assets/images/wibu.png',
-                fit: BoxFit.cover,
-                errorBuilder: (_,__,___) => const SizedBox(),
+          if (_isSearching)
+            Container(
+              color: NimexxColors.surface,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: TextField(
+                controller: _searchCtrl,
+                autofocus: true,
+                style: NimexxTypography.body(),
+                decoration: InputDecoration(
+                  hintText: 'Cari pesan dalam obrolan ini...',
+                  hintStyle: NimexxTypography.caption(color: NimexxColors.textMuted),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                  isDense: true,
+                  filled: true,
+                  fillColor: NimexxColors.surfaceElevated,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                    borderSide: const BorderSide(color: NimexxColors.borderSubtle),
+                  ),
+                ),
+                onChanged: (v) =>
+                    setState(() => _searchQuery = v.trim().toLowerCase()),
               ),
             ),
-          ),
-          Column(
-            children: [
-              Expanded(
-                child: StreamBuilder<QuerySnapshot>(
-                  stream: _chatService.getPrivateChatStream(widget.peerId),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator(color: Color(0xFFE54B3C)));
-                    }
+          Expanded(
+            child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: _chatService.getPrivateChatRoomStream(widget.peerId),
+              builder: (context, roomSnap) {
+                final roomData = roomSnap.data?.data() ?? const {};
+                final lastReadMap = roomData['lastReadAt'];
+                final peerReadTs = (lastReadMap is Map &&
+                        lastReadMap[widget.peerId] is Timestamp)
+                    ? (lastReadMap[widget.peerId] as Timestamp).toDate()
+                    : null;
 
-                    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                      return Center(
-                        child: Text('Belum ada pesan, sapa ${widget.peerName}!', style: TextStyle(color: Colors.grey[500])),
+                return StreamBuilder<QuerySnapshot>(
+                  stream: _chatService.getPrivateChatStream(
+                    widget.peerId,
+                    limit: _messageLimit,
+                  ),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: NimexxColors.accentBright,
+                        ),
                       );
                     }
 
-                    final messages = snapshot.data!.docs;
+                    final allDocs = snapshot.data?.docs ?? const [];
+                    if (allDocs.isEmpty) {
+                      return NimexxStateViews.emptyView(
+                        icon: Icons.waving_hand_rounded,
+                        title: 'Mulai Percakapan',
+                        subtitle: 'Sapa ${widget.peerName} atau bagikan tag anime favoritmu.',
+                      );
+                    }
+
+                    // Mark room read whenever peer sends while chat is visible
+                    final newestData = allDocs.first.data() as Map<String, dynamic>;
+                    if (newestData['senderId'] != me.uid) {
+                      unawaited(_chatService.markRoomAsRead(widget.peerId));
+                    }
+
+                    // Build O(1) lookup map once per snapshot
+                    final messageById = <String, Map<String, dynamic>>{};
+                    for (final d in allDocs) {
+                      messageById[d.id] = d.data() as Map<String, dynamic>;
+                    }
+
+                    final canLoadMore = allDocs.length >= _messageLimit;
+
                     return ListView.builder(
+                      controller: _scrollCtrl,
                       reverse: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                      itemCount: messages.length,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      itemCount: allDocs.length + (canLoadMore ? 1 : 0),
                       itemBuilder: (context, index) {
-                        final doc = messages[index];
+                        if (canLoadMore && index == allDocs.length) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Center(
+                              child: TextButton(
+                                onPressed: () =>
+                                    setState(() => _messageLimit += 50),
+                                child: Text(
+                                  'Muat pesan lebih lama',
+                                  style: NimexxTypography.caption(
+                                    color: NimexxColors.accentBright,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+
+                        final doc = allDocs[index];
                         final data = doc.data() as Map<String, dynamic>;
-                        
-                        return _PrivateChatBubble(
-                          messageId: doc.id,
-                          senderId: data['senderId'] ?? '',
-                          text: data['text'] ?? '',
-                          timestamp: data['timestamp'] as Timestamp?,
-                          tagData: data['tagData'],
-                          isMe: data['senderId'] == _currentUser!.uid,
-                          isEdited: data['isEdited'] ?? false,
-                          replyToMessageId: data['replyToMessageId'],
-                          allMessages: messages,
-                          onReply: () => _setReply(
-                            doc.id, 
-                            data['senderId'] == _currentUser!.uid ? 'Anda' : widget.peerName, 
-                            data['text'] ?? ''
-                          ),
-                          onLongPress: () => _showMessageOptions(
-                            context, doc.id, data['senderId'] == _currentUser!.uid, data['text'] ?? ''
-                          ),
+                        final text = (data['text'] ?? '').toString();
+                        final tagData = data['tagData'] as Map<String, dynamic>?;
+                        final isHighlighted = _searchQuery.isNotEmpty &&
+                            (text.toLowerCase().contains(_searchQuery) ||
+                                (tagData?['seriesTitle'] ?? '')
+                                    .toString()
+                                    .toLowerCase()
+                                    .contains(_searchQuery));
+
+                        final isMe = data['senderId'] == me.uid;
+                        final ts = (data['timestamp'] as Timestamp?)?.toDate();
+
+                        // Reverse list: show date header above earliest message of that day
+                        bool showDateDivider = false;
+                        if (ts != null) {
+                          if (index == allDocs.length - 1) {
+                            showDateDivider = true;
+                          } else {
+                            final olderData =
+                                allDocs[index + 1].data() as Map<String, dynamic>;
+                            final olderTs =
+                                (olderData['timestamp'] as Timestamp?)?.toDate();
+                            if (olderTs == null || !isSameCalendarDay(ts, olderTs)) {
+                              showDateDivider = true;
+                            }
+                          }
+                        }
+
+                        String? replySender;
+                        String? replyText;
+                        final replyId = data['replyToMessageId']?.toString();
+                        if (replyId != null && replyId.isNotEmpty) {
+                          final inlinePreview = data['replyPreview'];
+                          if (inlinePreview is Map) {
+                            replySender = inlinePreview['senderName']?.toString();
+                            replyText = inlinePreview['text']?.toString();
+                          } else {
+                            final target = messageById[replyId];
+                            if (target != null) {
+                              replySender = target['senderId'] == me.uid
+                                  ? 'Anda'
+                                  : widget.peerName;
+                              replyText = (target['text'] ?? '').toString();
+                            }
+                          }
+                        }
+
+                        final reactions = (data['reactions'] is Map)
+                            ? Map<String, dynamic>.from(data['reactions'] as Map)
+                            : const <String, dynamic>{};
+
+                        final bool? isReadByPeer = isMe
+                            ? (peerReadTs != null &&
+                                ts != null &&
+                                !peerReadTs.isBefore(ts))
+                            : null;
+
+                        final key = _messageKeys.putIfAbsent(
+                          doc.id,
+                          () => GlobalKey(),
+                        );
+
+                        return Column(
+                          key: key,
+                          children: [
+                            if (showDateDivider && ts != null)
+                              ChatDateDivider(date: ts),
+                            ChatMessageBubble(
+                              messageId: doc.id,
+                              text: text,
+                              timestamp: ts,
+                              isMe: isMe,
+                              isEdited: data['isEdited'] == true,
+                              replyToMessageId: replyId,
+                              replySenderName: replySender,
+                              replySnippet: replyText,
+                              onTapReplyQuote: (replyId != null)
+                                  ? () => _scrollToMessage(replyId)
+                                  : null,
+                              tagData: tagData,
+                              reactions: reactions,
+                              currentUserId: me.uid,
+                              isReadByPeer: isReadByPeer,
+                              isHighlighted: isHighlighted,
+                              onSwipeReply: () => _setReply(
+                                doc.id,
+                                isMe ? 'Anda' : widget.peerName,
+                                text,
+                              ),
+                              onLongPress: () => _showMessageOptions(
+                                context,
+                                doc.id,
+                                isMe,
+                                text,
+                                reactions,
+                              ),
+                              onReactEmoji: (emoji) => _chatService.togglePrivateReaction(
+                                widget.peerId,
+                                doc.id,
+                                emoji,
+                                reactions,
+                              ),
+                            ),
+                          ],
                         );
                       },
                     );
                   },
-                ),
-              ),
-              _buildInputContainer(),
-            ],
+                );
+              },
+            ),
           ),
+          _buildInputBar(),
         ],
       ),
     );
   }
 
-  Widget _buildInputContainer() {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF131620),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.5),
-            blurRadius: 10,
-            offset: const Offset(0, -5),
-          ),
-        ],
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      backgroundColor: NimexxColors.surface,
+      elevation: 0,
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back_rounded, color: NimexxColors.textPrimary),
+        onPressed: () => Navigator.pop(context),
       ),
-      child: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_replyingToMessageId != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.05),
-                  border: const Border(left: BorderSide(color: Color(0xFFE54B3C), width: 4)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.reply_rounded, color: Color(0xFFE54B3C), size: 20),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Membalas $_replyingToName', style: const TextStyle(color: Color(0xFFE54B3C), fontWeight: FontWeight.bold, fontSize: 12)),
-                          Text(_replyingToText ?? '', style: TextStyle(color: Colors.grey[400], fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.grey, size: 18),
-                      onPressed: _cancelReply,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-              ),
+      title: StreamBuilder<ChatUserProfile?>(
+        stream: _chatService.getPeerProfileStream(widget.peerId),
+        builder: (context, profileSnap) {
+          final profile = profileSnap.data;
+          final peerName = profile?.displayName ?? widget.peerName;
+          final peerAvatar =
+              (profile?.photoUrl.isNotEmpty == true) ? profile!.photoUrl : widget.peerAvatar;
 
-            if (_editingMessageId != null)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.blueAccent.withOpacity(0.05),
-                  border: const Border(left: BorderSide(color: Colors.blueAccent, width: 4)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.edit_rounded, color: Colors.blueAccent, size: 20),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text('Mengedit Pesan', style: TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 12)),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, color: Colors.grey, size: 18),
-                      onPressed: _cancelEdit,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-              ),
+          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: _chatService.getPrivateChatRoomStream(widget.peerId),
+            builder: (context, roomSnap) {
+              final roomData = roomSnap.data?.data() ?? const {};
+              final typingMap = roomData['typing'];
+              final isTyping =
+                  typingMap is Map && typingMap[widget.peerId] == true;
 
-            if (_currentTagData != null)
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 8, left: 16, right: 16, top: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1B202E),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE54B3C).withValues(alpha: 0.45)),
-                ),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: Image.network(
-                        _currentTagData!['seriesThumb'] ?? '',
-                        width: 44,
-                        height: 56,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_,__,___) => Container(
-                          width: 44,
-                          height: 56,
-                          color: Colors.grey[800],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_currentTagData!['episodeTitle'] != null)
-                            Text(
-                              _currentTagData!['episodeTitle'].toUpperCase(),
-                              style: const TextStyle(
-                                color: Color(0xFFE54B3C),
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                              ),
+              String statusText;
+              Color statusColor = NimexxColors.textMuted;
+              if (isTyping) {
+                statusText = 'Sedang mengetik...';
+                statusColor = NimexxColors.success;
+              } else if (profile?.isOnline == true) {
+                statusText = 'Online';
+                statusColor = NimexxColors.success;
+              } else if (profile?.lastSeen != null) {
+                statusText =
+                    'Aktif ${timeago.format(profile!.lastSeen!, locale: 'id')}';
+              } else {
+                statusText = 'Ketuk untuk lihat profil';
+              }
+
+              return Row(
+                children: [
+                  UserAvatarWidget(
+                    photoUrl: peerAvatar,
+                    displayName: peerName,
+                    radius: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        if (widget.peerId.isNotEmpty) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  PublicProfilePage(userId: widget.peerId),
                             ),
+                          );
+                        }
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            _currentTagData!['seriesTitle'] ?? '',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            peerName,
+                            style: NimexxTypography.subtitle().copyWith(fontSize: 15),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            'Tag dilampirkan',
-                            style: TextStyle(color: Colors.grey[500], fontSize: 11),
+                            statusText,
+                            style: NimexxTypography.caption(color: statusColor),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.close_rounded, color: Colors.grey[500], size: 24),
-                      onPressed: () => setState(() => _currentTagData = null),
-                    ),
-                  ],
-                ),
-              ),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.05),
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _messageCtrl,
-                              style: const TextStyle(color: Colors.white, fontSize: 15),
-                              textInputAction: TextInputAction.send,
-                              maxLines: 4,
-                              minLines: 1,
-                              decoration: const InputDecoration(
-                                hintText: 'Ketik pesan...',
-                                hintStyle: TextStyle(color: Colors.white30),
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              ),
-                              onSubmitted: (_) => _sendMessage(),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.movie_creation_outlined, color: Colors.white54),
-                            onPressed: _showAnimeTagPicker,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    onTap: _sendMessage,
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFD93829),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
+              );
+            },
+          );
+        },
+      ),
+      actions: [
+        IconButton(
+          tooltip: _isSearching ? 'Tutup pencarian' : 'Cari pesan',
+          icon: Icon(
+            _isSearching ? Icons.close_rounded : Icons.search_rounded,
+            color: NimexxColors.textSecondary,
+          ),
+          onPressed: () {
+            setState(() {
+              _isSearching = !_isSearching;
+              if (!_isSearching) {
+                _searchCtrl.clear();
+                _searchQuery = '';
+              }
+            });
+          },
         ),
+        IconButton(
+          tooltip: 'Profil teman',
+          icon: const Icon(
+            Icons.person_outline_rounded,
+            color: NimexxColors.textSecondary,
+          ),
+          onPressed: () {
+            if (widget.peerId.isNotEmpty) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PublicProfilePage(userId: widget.peerId),
+                ),
+              );
+            }
+          },
+        ),
+      ],
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, color: NimexxColors.borderSubtle),
       ),
     );
   }
-}
 
-class _PrivateChatBubble extends StatelessWidget {
-  final String messageId;
-  final String senderId;
-  final String text;
-  final Timestamp? timestamp;
-  final Map<String, dynamic>? tagData;
-  final bool isMe;
-  final bool isEdited;
-  final String? replyToMessageId;
-  final List<QueryDocumentSnapshot> allMessages;
-  final VoidCallback onReply;
-  final VoidCallback onLongPress;
-
-  const _PrivateChatBubble({
-    required this.messageId,
-    required this.senderId,
-    required this.text,
-    required this.timestamp,
-    this.tagData,
-    required this.isMe,
-    this.isEdited = false,
-    this.replyToMessageId,
-    required this.allMessages,
-    required this.onReply,
-    required this.onLongPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final time = timestamp != null
-        ? DateFormat('HH:mm').format(timestamp!.toDate())
-        : '';
-
-    // Resolve replied message
-    Map<String, dynamic>? repliedData;
-    if (replyToMessageId != null) {
-      try {
-        final repliedDoc = allMessages.firstWhere((d) => d.id == replyToMessageId);
-        repliedData = repliedDoc.data() as Map<String, dynamic>;
-      } catch (_) {}
-    }
-
-    final borderColor = isMe ? const Color(0xFFE54B3C) : const Color(0xFF60A5FA);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Dismissible(
-        key: Key(messageId),
-        direction: DismissDirection.startToEnd,
-        confirmDismiss: (direction) async {
-          onReply();
-          return false; // Never actually dismiss
-        },
-        background: Container(
-          alignment: Alignment.centerLeft,
-          padding: const EdgeInsets.only(left: 16),
-          child: const Icon(Icons.reply_rounded, color: Colors.white54),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-          children: [
-            Flexible(
-              child: GestureDetector(
-                onLongPress: onLongPress,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF131620),
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(20),
-                      topRight: const Radius.circular(20),
-                      bottomLeft: Radius.circular(isMe ? 20 : 4),
-                      bottomRight: Radius.circular(isMe ? 4 : 20),
-                    ),
-                    border: Border.all(
-                      color: borderColor.withOpacity(0.3), // Soft border glow emulation
-                      width: 1.5,
-                    ),
-                  ),
-                  child: IntrinsicWidth(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Replied preview
-                        if (repliedData != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.04),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border(
-                                left: BorderSide(
-                                  color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFE54B3C)),
-                                  width: 3,
-                                ),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  repliedData['senderId'] == FirebaseAuth.instance.currentUser?.uid ? 'Anda' : 'Teman Anda',
-                                  style: TextStyle(
-                                    color: repliedData['senderId'] == senderId ? borderColor : (isMe ? const Color(0xFF4FC3F7) : const Color(0xFFE54B3C)),
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  repliedData['text'] ?? '',
-                                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-
-                        // Tag Data Rendering
-                        if (tagData != null)
-                          _buildAnimeTagCard(context, tagData!),
-
-                        // Message Text
-                        if (text.isNotEmpty)
-                          Padding(
-                            padding: EdgeInsets.only(top: tagData != null ? 8.0 : 0),
-                            child: Text(
-                              text,
-                              style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4),
-                            ),
-                          ),
-
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.bottomRight,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isEdited)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 4),
-                                  child: Text(
-                                    '(diedit)',
-                                    style: TextStyle(color: Colors.grey[500], fontSize: 9, fontStyle: FontStyle.italic),
-                                  ),
-                                ),
-                              Text(
-                                time,
-                                style: TextStyle(color: Colors.grey[600], fontSize: 10),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ), // Column
-                  ), // IntrinsicWidth
-                ), // Container
-              ), // GestureDetector
-            ), // Flexible
-          ],
-        ), // Row
-      ), // Dismissible
-    );
-  }
-
-  Widget _buildAnimeTagCard(BuildContext context, Map<String, dynamic> data) {
-    return GestureDetector(
-      onTap: () {
-        if (data['episodeEndpoint'] != null) {
-           Navigator.push(context, MaterialPageRoute(
-             builder: (_) => EpisodePage(
-               endpoint: data['episodeEndpoint'],
-               episodeTitle: data['episodeTitle'] ?? '',
-               animeTitle: data['seriesTitle'] ?? '',
-               thumbUrl: data['seriesThumb'] ?? '',
-               animeEndpoint: data['seriesEndpoint'],
-             )
-           ));
-        } else if (data['seriesEndpoint'] != null) {
-           Navigator.push(context, MaterialPageRoute(
-             builder: (_) => AnimeDetailPage(endpoint: data['seriesEndpoint'])
-           ));
-        }
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1B202E),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                data['seriesThumb'] ?? '',
-                width: 50,
-                height: 64,
-                fit: BoxFit.cover,
-                errorBuilder: (_,__,___) => Container(
-                  width: 50,
-                  height: 64,
-                  color: Colors.grey[800],
+  Widget _buildInputBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: NimexxColors.surface,
+        border: Border(top: BorderSide(color: NimexxColors.borderSubtle)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        8,
+        12,
+        MediaQuery.of(context).padding.bottom + 10,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_replyingToMessageId != null || _editingMessageId != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: NimexxColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: const Border(
+                  left: BorderSide(color: NimexxColors.accentBright, width: 3),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Text(
-                    data['episodeTitle'] != null 
-                        ? data['episodeTitle'].toString().toUpperCase() 
-                        : 'ANIME SERIES',
-                    style: const TextStyle(
-                      color: Color(0xFFE54B3C),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.5,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _editingMessageId != null
+                              ? 'Mengedit Pesan'
+                              : 'Membalas $_replyingToName',
+                          style: NimexxTypography.caption(
+                            color: NimexxColors.accentBright,
+                          ),
+                        ),
+                        if (_replyingToText != null &&
+                            _replyingToText!.isNotEmpty)
+                          Text(
+                            _replyingToText!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NimexxTypography.caption(),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    data['seriesTitle'] ?? '',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                  IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: NimexxColors.textSecondary,
                     ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Text(
-                        'Ketuk untuk menonton',
-                        style: TextStyle(color: Colors.grey[500], fontSize: 11),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.play_circle_fill_rounded, color: Colors.white54, size: 14),
-                    ],
+                    onPressed:
+                        _editingMessageId != null ? _cancelEdit : _cancelReply,
                   ),
                 ],
               ),
             ),
-          ],
-        ),
+          if (_currentTagData != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: NimexxColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: Border.all(color: NimexxColors.accentBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.movie_filter_rounded,
+                    color: NimexxColors.accentBright,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${_currentTagData!['seriesTitle'] ?? 'Anime'}${_currentTagData!['episodeTitle'] != null ? ' • ${_currentTagData!['episodeTitle']}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: NimexxColors.textSecondary,
+                    ),
+                    onPressed: () => setState(() => _currentTagData = null),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Tag Anime / Episode',
+                icon: const Icon(
+                  Icons.movie_filter_rounded,
+                  color: NimexxColors.accentBright,
+                ),
+                onPressed: _showAnimeTagPicker,
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _messageCtrl,
+                  style: NimexxTypography.body(),
+                  maxLines: 4,
+                  minLines: 1,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _sendMessage(),
+                  decoration: InputDecoration(
+                    hintText: 'Tulis pesan...',
+                    hintStyle: NimexxTypography.body(color: NimexxColors.textMuted),
+                    filled: true,
+                    fillColor: NimexxColors.surfaceElevated,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(22),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                onPressed: _sendMessage,
+                style: IconButton.styleFrom(
+                  backgroundColor: NimexxColors.accent,
+                  foregroundColor: Colors.white,
+                ),
+                icon: Icon(
+                  _editingMessageId != null
+                      ? Icons.check_rounded
+                      : Icons.send_rounded,
+                  size: 20,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

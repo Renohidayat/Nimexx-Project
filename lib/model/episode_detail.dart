@@ -38,6 +38,12 @@ class StreamLink {
   /// True when the native app player (ExoPlayer) can play this source directly.
   bool get isNativelyPlayable => isDirect || pixeldrainDirectUrl != null;
 
+  /// True when source points to a directly downloadable file (excludes HLS .m3u8 playlists).
+  bool get isDownloadable =>
+      isNativelyPlayable &&
+      type != 'hls' &&
+      !playableUrl.toLowerCase().contains('.m3u8');
+
   /// Resolved media URI passed to the native video player.
   String get playableUrl => isDirect ? link : (pixeldrainDirectUrl ?? link);
 
@@ -180,14 +186,19 @@ class EpisodeDetail {
   /// first, followed by native Pixeldrain fallbacks.
   List<StreamLink> orderedPlayableStreams({
     List<String> qualityOrder = const ['720p', '480p', '360p', '1080p'],
+    bool mp4Only = false,
   }) {
-    final direct = orderedDirectStreams(qualityOrder: qualityOrder);
+    bool allowed(StreamLink s) =>
+        mp4Only ? s.isDownloadable : s.isNativelyPlayable;
+
+    final direct =
+        orderedDirectStreams(qualityOrder: qualityOrder).where(allowed);
     final result = List<StreamLink>.from(direct);
     final seen = result.map((s) => s.playableUrl).toSet();
 
     for (final q in qualityOrder) {
       for (final s in streamsForQuality(q)) {
-        if (s.isNativelyPlayable &&
+        if (allowed(s) &&
             s.playableUrl.isNotEmpty &&
             seen.add(s.playableUrl)) {
           result.add(s);

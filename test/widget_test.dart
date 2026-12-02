@@ -22,6 +22,7 @@ import 'package:nimexx/service/anime_service.dart';
 import 'package:nimexx/service/app_lock_service.dart';
 import 'package:nimexx/service/banner_artwork_service.dart';
 import 'package:nimexx/service/cast_relay_service.dart';
+import 'package:nimexx/service/chat_service.dart';
 import 'package:nimexx/service/download_service.dart';
 import 'package:nimexx/service/favorite_service.dart';
 import 'package:nimexx/service/messaging_service.dart';
@@ -33,6 +34,7 @@ import 'package:nimexx/theme/nimexx_theme.dart';
 import 'package:nimexx/widgets/common/nimexx_components.dart';
 import 'package:nimexx/widgets/common/nimexx_state_view.dart';
 import 'package:nimexx/widgets/episode/cast_control_sheet.dart';
+import 'package:nimexx/widgets/episode/danmaku_overlay.dart';
 import 'package:nimexx/widgets/episode/floating_mini_player.dart';
 import 'package:nimexx/widgets/episode/modern_episode_header.dart';
 import 'package:nimexx/widgets/hero_banner.dart';
@@ -1062,6 +1064,65 @@ void main() {
     expect(summary.dailySeries.last.estimatedAdImpressions, 12);
     expect(summary.stickinessPercent, closeTo(40.0, 0.01));
     expect(summary.avgPlaysPerActiveUser, closeTo(3.5, 0.01));
+  });
+
+  test('MessagingService sanitizes endpoints and blocks global_chat notifications', () {
+    expect(MessagingService.sanitizeEndpoint('/dandadan-sub-indo/'), 'dandadan-sub-indo');
+    expect(
+      MessagingService.sanitizeEndpoint('https://ylnime.com/?series=solo-leveling-s2'),
+      'solo-leveling-s2',
+    );
+    expect(MessagingService.sanitizeEndpoint('bad slug with space'), '');
+    expect(MessagingService.isAllowedNotificationType('private_chat'), isTrue);
+    expect(MessagingService.isAllowedNotificationType('new_episode'), isTrue);
+    expect(MessagingService.isAllowedNotificationType('reply'), isTrue);
+    expect(MessagingService.isAllowedNotificationType('schedule_reminder'), isTrue);
+    expect(MessagingService.isAllowedNotificationType('global_chat'), isFalse);
+  });
+
+  test('ChatService computes sorted room IDs and sums unread friend messages cleanly', () {
+    expect(ChatService.roomIdFor('uid_b', 'uid_a'), 'uid_a_uid_b');
+    expect(ChatService.roomIdFor('uid_a', 'uid_b'), 'uid_a_uid_b');
+    final unread = ChatService.countUnreadForUser([
+      {'unreadCounts': {'me': 3, 'peer': 1}},
+      {'unreadCounts': {'me': 2}},
+      {'unreadCounts': null},
+    ], 'me');
+    expect(unread, 5);
+  });
+
+  test('EpisodeDanmakuController sanitizes slashes and StreamLink excludes HLS from MP4 downloads', () {
+    expect(EpisodeDanmakuController.safeDocId('anime/ep-1'), 'anime__ep-1');
+
+    const mp4Stream = StreamLink(
+      driver: 'Server 1',
+      link: 'https://cdn.example.com/ep1.mp4',
+      index: 0,
+      quality: '720p',
+      type: 'mp4',
+      isDirect: true,
+    );
+    const hlsStream = StreamLink(
+      driver: 'HLS Server',
+      link: 'https://cdn.example.com/master.m3u8',
+      index: 1,
+      quality: '720p',
+      type: 'hls',
+      isDirect: true,
+    );
+
+    final episode = EpisodeDetail(
+      title: 'Ep 1',
+      baseUrl: 'https://ylnime-api.vercel.app',
+      id: 'ep-1',
+      mirror360p: const [],
+      mirror480p: const [],
+      mirror720p: [hlsStream, mp4Stream],
+    );
+
+    expect(mp4Stream.isDownloadable, isTrue);
+    expect(hlsStream.isDownloadable, isFalse);
+    expect(episode.orderedPlayableStreams(mp4Only: true), [mp4Stream]);
   });
 }
 

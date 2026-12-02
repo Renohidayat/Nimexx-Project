@@ -19,6 +19,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
 import android.provider.Settings
 import android.util.Rational
@@ -51,6 +52,65 @@ class MainActivity : FlutterFragmentActivity() {
     private var pipAspectWidth: Int = 16
     private var pipAspectHeight: Int = 9
     private var mediaReceiverRegistered: Boolean = false
+    private var pendingNotificationExtras: Map<String, String>? = null
+    private var pendingDeepLinkUri: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        captureLaunchIntent(intent, notifyLiveChannel = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureLaunchIntent(intent, notifyLiveChannel = true)
+    }
+
+    private fun captureLaunchIntent(launchIntent: Intent?, notifyLiveChannel: Boolean) {
+        if (launchIntent == null) return
+        val deepLink = launchIntent.dataString?.takeIf { it.startsWith("nimexx://") }
+        if (deepLink != null) {
+            if (notifyLiveChannel && platformChannel != null) {
+                platformChannel?.invokeMethod("onDeepLinkUri", deepLink)
+            } else {
+                pendingDeepLinkUri = deepLink
+            }
+        }
+
+        val extrasBundle = launchIntent.extras ?: return
+        val relevantKeys = listOf(
+            "type",
+            "openRoute",
+            "endpoint",
+            "animeEndpoint",
+            "animeTitle",
+            "episodeId",
+            "episodeTitle",
+            "thumbUrl",
+            "senderId",
+            "senderName",
+            "senderAvatar",
+            "peerId",
+            "roomId",
+            "fromUserId",
+            "commentId",
+            "partyCode",
+        )
+        val extracted = mutableMapOf<String, String>()
+        for (key in relevantKeys) {
+            val raw = extrasBundle.get(key)?.toString()?.trim()
+            if (!raw.isNullOrEmpty()) {
+                extracted[key] = raw
+            }
+        }
+        if (extracted.isNotEmpty()) {
+            if (notifyLiveChannel && platformChannel != null) {
+                platformChannel?.invokeMethod("onNotificationExtras", extracted)
+            } else {
+                pendingNotificationExtras = extracted
+            }
+        }
+    }
 
     private val mediaActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -190,6 +250,18 @@ class MainActivity : FlutterFragmentActivity() {
                     syncHomeScheduleWidget(title, body)
                     result.success(true)
                 }
+                "consumePendingLaunchPayload" -> {
+                    val payload = mutableMapOf<String, Any?>()
+                    if (pendingNotificationExtras != null) {
+                        payload["extras"] = pendingNotificationExtras
+                        pendingNotificationExtras = null
+                    }
+                    if (pendingDeepLinkUri != null) {
+                        payload["deepLink"] = pendingDeepLinkUri
+                        pendingDeepLinkUri = null
+                    }
+                    result.success(payload)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -318,7 +390,7 @@ class MainActivity : FlutterFragmentActivity() {
             val openPending = PendingIntent.getActivity(this, 100, openIntent, flags)
 
             val builder = Notification.Builder(this, MEDIA_CHANNEL_ID)
-                .setSmallIcon(applicationInfo.icon)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(subtitle)
                 .setContentIntent(openPending)

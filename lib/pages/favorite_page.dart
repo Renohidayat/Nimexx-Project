@@ -29,12 +29,7 @@ class _FavoritePageState extends State<FavoritePage> {
     if (user == null) return;
 
     try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('favorites')
-          .doc(endpoint.replaceAll('/', '__'))
-          .delete();
+      await FavoriteService.removeFavorite(endpoint);
 
       if (mounted) {
         _showSnackBar('Anime dihapus dari favorit.', NimexxColors.success);
@@ -53,17 +48,7 @@ class _FavoritePageState extends State<FavoritePage> {
     setState(() => _isDeleting = true);
 
     try {
-      final favs = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .collection('favorites')
-          .get();
-
-      final batch = FirebaseFirestore.instance.batch();
-      for (var doc in favs.docs) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
+      await FavoriteService.removeAllFavorites();
 
       if (mounted) {
         _showSnackBar('Semua anime favorit berhasil dihapus.', NimexxColors.success);

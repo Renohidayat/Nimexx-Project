@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'device_platform_service.dart';
@@ -262,6 +263,7 @@ class DownloadService extends ChangeNotifier {
       sink = fileSink;
 
       int lastNotifyMs = 0;
+      int lastNotifPct = -1;
       await for (final chunk in response.stream) {
         if (_pausedIds.contains(epId)) {
           await fileSink.flush();
@@ -275,6 +277,7 @@ class DownloadService extends ChangeNotifier {
           );
           _saveToHive();
           notifyListeners();
+          unawaited(_cancelDownloadNotification(epId));
           return;
         }
         fileSink.add(chunk);
@@ -290,6 +293,20 @@ class DownloadService extends ChangeNotifier {
             updatedAtMs: now,
           );
           notifyListeners();
+
+          final pct = totalBytes > 0
+              ? ((downloaded / totalBytes) * 100).round().clamp(0, 100)
+              : -1;
+          if (pct != lastNotifPct) {
+            lastNotifPct = pct;
+            unawaited(
+              _showDownloadProgressNotification(
+                seed,
+                progressPct: pct >= 0 ? pct : 0,
+                indeterminate: pct < 0,
+              ),
+            );
+          }
         }
       }
 
@@ -309,6 +326,7 @@ class DownloadService extends ChangeNotifier {
       );
       _saveToHive();
       notifyListeners();
+      unawaited(_showDownloadCompleteNotification(seed, success: true));
     } catch (_) {
       try {
         await sink?.close();
@@ -318,11 +336,13 @@ class DownloadService extends ChangeNotifier {
           status: OfflineDownloadStatus.paused,
           updatedAtMs: DateTime.now().millisecondsSinceEpoch,
         );
+        unawaited(_cancelDownloadNotification(epId));
       } else {
         _items[epId] = (_items[epId] ?? seed).copyWith(
           status: OfflineDownloadStatus.failed,
           updatedAtMs: DateTime.now().millisecondsSinceEpoch,
         );
+        unawaited(_showDownloadCompleteNotification(seed, success: false));
       }
       _saveToHive();
       notifyListeners();
@@ -331,9 +351,106 @@ class DownloadService extends ChangeNotifier {
     }
   }
 
+  static const String _downloadChannelId = 'nimexx_channel_download_v1';
+  static final FlutterLocalNotificationsPlugin _notifPlugin =
+      FlutterLocalNotificationsPlugin();
+  static bool _downloadChannelCreated = false;
+
+  int _notifIdFor(String episodeId) => 880000 + (episodeId.hashCode.abs() % 100000);
+
+  Future<void> _ensureDownloadChannel() async {
+    if (kIsWeb || _downloadChannelCreated) return;
+    _downloadChannelCreated = true;
+    try {
+      final androidImpl = _notifPlugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          _downloadChannelId,
+          'Unduhan Offline',
+          description: 'Progres pengunduhan episode offline Nimexx',
+          importance: Importance.low,
+          playSound: false,
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _showDownloadProgressNotification(
+    OfflineEpisodeItem item, {
+    required int progressPct,
+    required bool indeterminate,
+  }) async {
+    if (kIsWeb) return;
+    await _ensureDownloadChannel();
+    try {
+      final title = item.animeTitle.isNotEmpty
+          ? '${item.animeTitle} (${item.quality.toUpperCase()})'
+          : 'Mengunduh Episode';
+      final body = indeterminate
+          ? '${item.episodeTitle} • Memulai...'
+          : '${item.episodeTitle} • $progressPct%';
+      await _notifPlugin.show(
+        id: _notifIdFor(item.episodeId),
+        title: title,
+        body: body,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _downloadChannelId,
+            'Unduhan Offline',
+            icon: '@drawable/ic_notification',
+            importance: Importance.low,
+            priority: Priority.low,
+            onlyAlertOnce: true,
+            ongoing: true,
+            showProgress: true,
+            maxProgress: 100,
+            progress: progressPct,
+            indeterminate: indeterminate,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _showDownloadCompleteNotification(
+    OfflineEpisodeItem item, {
+    required bool success,
+  }) async {
+    if (kIsWeb) return;
+    await _ensureDownloadChannel();
+    try {
+      await _notifPlugin.show(
+        id: _notifIdFor(item.episodeId),
+        title: success ? 'Unduhan Selesai' : 'Unduhan Gagal',
+        body: success
+            ? '${item.animeTitle} - ${item.episodeTitle} siap ditonton offline.'
+            : 'Gagal mengunduh ${item.episodeTitle}. Ketuk Coba Lagi di Koleksi.',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _downloadChannelId,
+            'Unduhan Offline',
+            icon: '@drawable/ic_notification',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            autoCancel: true,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _cancelDownloadNotification(String episodeId) async {
+    if (kIsWeb) return;
+    try {
+      await _notifPlugin.cancel(id: _notifIdFor(episodeId));
+    } catch (_) {}
+  }
+
   void pauseDownload(String episodeId) {
     _pausedIds.add(episodeId);
     _activeClients.remove(episodeId)?.close();
+    unawaited(_cancelDownloadNotification(episodeId));
     final cur = _items[episodeId];
     if (cur != null && cur.status == OfflineDownloadStatus.downloading) {
       _items[episodeId] = cur.copyWith(
@@ -362,6 +479,7 @@ class DownloadService extends ChangeNotifier {
   Future<void> deleteDownload(String episodeId) async {
     _pausedIds.add(episodeId);
     _activeClients.remove(episodeId)?.close();
+    unawaited(_cancelDownloadNotification(episodeId));
     final item = _items.remove(episodeId);
     if (item != null && item.filePath.isNotEmpty) {
       try {

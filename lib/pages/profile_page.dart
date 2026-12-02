@@ -1353,29 +1353,68 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _openAppLockSettingsDialog() async {
     final svc = AppLockService.instance;
     if (svc.isLockEnabled) {
-      final disable = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: NimexxColors.surface,
-          title: Text('Kunci Aplikasi', style: NimexxTypography.title()),
-          content: Text(
-            'Nonaktifkan Kunci Aplikasi (PIN / Biometrik)?',
-            style: NimexxTypography.body(),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: NimexxColors.accent),
-              child: const Text('Nonaktifkan'),
-            ),
-          ],
-        ),
-      );
-      if (disable == true) await svc.disableLock();
+      // Verify identity (biometric or current PIN) before turning off App Lock
+      bool verified = false;
+      if (svc.isBiometricPreferred) {
+        verified = await svc.unlockWithBiometric();
+      }
+      if (!verified && mounted) {
+        final verifyPinCtrl = TextEditingController();
+        String? errMsg;
+        verified = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => StatefulBuilder(
+                builder: (ctx, setDialogState) => AlertDialog(
+                  backgroundColor: NimexxColors.surface,
+                  title: Text(
+                    'Verifikasi Nonaktifkan Kunci',
+                    style: NimexxTypography.title(),
+                  ),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Masukkan PIN Anda saat ini untuk menonaktifkan Kunci Aplikasi.',
+                        style: NimexxTypography.body(),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: verifyPinCtrl,
+                        keyboardType: TextInputType.number,
+                        obscureText: true,
+                        maxLength: 6,
+                        decoration: InputDecoration(
+                          hintText: 'PIN saat ini',
+                          errorText: errMsg,
+                        ),
+                      ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Batal'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () {
+                        if (svc.verifyPin(verifyPinCtrl.text)) {
+                          Navigator.pop(ctx, true);
+                        } else {
+                          setDialogState(() => errMsg = 'PIN salah.');
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: NimexxColors.accent,
+                      ),
+                      child: const Text('Nonaktifkan'),
+                    ),
+                  ],
+                ),
+              ),
+            ) ??
+            false;
+      }
+      if (verified) await svc.disableLock();
       return;
     }
 

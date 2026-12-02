@@ -13,6 +13,8 @@ class DevicePlatformService {
 
   VoidCallback? onMediaPlayPauseAction;
   VoidCallback? onMediaNextAction;
+  void Function(Map<String, dynamic> extras)? onNotificationExtrasReceived;
+  void Function(String deepLink)? onDeepLinkReceived;
 
   Future<void> _handleNativeMethod(MethodCall call) async {
     if (call.method == 'onMediaAction') {
@@ -22,6 +24,39 @@ class DevicePlatformService {
       } else if (action == 'next') {
         onMediaNextAction?.call();
       }
+    } else if (call.method == 'onNotificationExtras') {
+      final raw = call.arguments;
+      if (raw is Map) {
+        final normalized = <String, dynamic>{};
+        raw.forEach((k, v) {
+          if (k != null && v != null) normalized[k.toString()] = v;
+        });
+        onNotificationExtrasReceived?.call(normalized);
+      }
+    } else if (call.method == 'onDeepLinkUri') {
+      final uri = call.arguments?.toString() ?? '';
+      if (uri.isNotEmpty) {
+        onDeepLinkReceived?.call(uri);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> consumePendingLaunchPayload() async {
+    if (kIsWeb) return const {};
+    try {
+      final res = await _channel.invokeMethod<dynamic>(
+        'consumePendingLaunchPayload',
+      );
+      if (res is Map) {
+        final out = <String, dynamic>{};
+        res.forEach((k, v) {
+          if (k != null && v != null) out[k.toString()] = v;
+        });
+        return out;
+      }
+      return const {};
+    } catch (_) {
+      return const {};
     }
   }
 

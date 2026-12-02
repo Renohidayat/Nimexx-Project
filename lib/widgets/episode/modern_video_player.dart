@@ -15,6 +15,7 @@ import '../../service/history_service.dart';
 import '../../service/local_video_proxy.dart';
 import '../../service/scene_bookmark_service.dart';
 import '../../service/telemetry_service.dart';
+import '../../service/watch_party_service.dart';
 import 'cast_control_sheet.dart';
 
 class ModernVideoPlayer extends StatefulWidget {
@@ -1668,6 +1669,70 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                     );
                   },
                 ),
+              ListenableBuilder(
+                listenable: WatchPartyService.instance,
+                builder: (ctx, _) {
+                  final party = WatchPartyService.instance.room;
+                  final msgs = WatchPartyService.instance.messages;
+                  if (party == null) return const SizedBox.shrink();
+                  final recent =
+                      msgs.length > 3 ? msgs.sublist(msgs.length - 3) : msgs;
+                  return Positioned(
+                    left: 10,
+                    bottom: 48,
+                    child: IgnorePointer(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 250),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: primaryOrange.withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Party ${party.roomId} • ${party.participants.length} penonton',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            for (final m in recent)
+                              Container(
+                                margin: const EdgeInsets.only(top: 3),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.56),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '${m.senderName}: ${m.text}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: _videoController!,
                 builder: (_, value, __) {

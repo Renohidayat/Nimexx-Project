@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
@@ -96,10 +97,15 @@ class ScheduleReminderService {
               android: AndroidNotificationDetails(
                 'nimexx_channel_premium_v1',
                 'Anime Updates',
+                icon: '@drawable/ic_notification',
                 importance: Importance.high,
                 priority: Priority.high,
               ),
             ),
+            payload: jsonEncode({
+              'type': 'schedule_reminder',
+              'openRoute': '/schedule',
+            }),
           );
         }
       }

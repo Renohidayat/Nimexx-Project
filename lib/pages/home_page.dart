@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../service/chat_service.dart';
 import '../service/favorite_service.dart';
 import '../service/messaging_service.dart';
 import '../service/rank_service.dart';
@@ -15,6 +16,7 @@ import '../widgets/frosted_glass_bottom_bar.dart';
 import '../widgets/global_chat_preview.dart';
 import '../widgets/hero_banner.dart';
 import '../widgets/home_discovery_section.dart';
+import '../widgets/home_personal_section.dart';
 import '../widgets/home_rank_banner_switcher.dart';
 import '../widgets/ongoing_anime_section.dart';
 import '../widgets/user_avatar_widget.dart';
@@ -247,6 +249,8 @@ class _BerandaTabMobile extends StatelessWidget {
               const SizedBox(height: 20),
               const HomeRankBannerSwitcher(),
               const SizedBox(height: 24),
+              const HomePersonalSection(),
+              const SizedBox(height: 24),
               const GlobalChatPreview(),
               const SizedBox(height: 20),
               const OngoingAnimeSection(),
@@ -385,16 +389,56 @@ class _MobileHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                NimexxIconButton(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  size: 40,
-                  iconSize: 19,
-                  iconColor: NimexxColors.accentBright,
-                  tooltip: 'Obrolan',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ChatHistoryPage()),
-                  ),
+                StreamBuilder<int>(
+                  stream: ChatService().getTotalUnreadFriendMessagesStream(),
+                  builder: (context, unreadChatSnap) {
+                    final unreadChats = unreadChatSnap.data ?? 0;
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        NimexxIconButton(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          size: 40,
+                          iconSize: 19,
+                          iconColor: NimexxColors.accentBright,
+                          tooltip: 'Obrolan',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ChatHistoryPage(),
+                            ),
+                          ),
+                        ),
+                        if (unreadChats > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: NimexxColors.accent,
+                                border: Border.all(
+                                  color: NimexxColors.surface,
+                                  width: 1.5,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                unreadChats > 9 ? '9+' : '$unreadChats',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(width: 6),
                 StreamBuilder<QuerySnapshot>(

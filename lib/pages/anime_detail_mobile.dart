@@ -33,6 +33,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
 
   Set<String> _watchedEpisodes = {};
   bool _isSaved = false;
+  String? _watchStatus;
   bool _isSavingFav = false;
   bool _isAscending = false;
   bool _showFullSinopsis = false;
@@ -71,9 +72,44 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
   }
 
   Future<void> _checkIfSaved() async {
-    final saved = await FavoriteService.isSaved(widget.endpoint);
+    final status = await FavoriteService.getWatchlistStatus(widget.endpoint);
     if (mounted) {
-      setState(() => _isSaved = saved);
+      setState(() {
+        _isSaved = status != null;
+        _watchStatus = status;
+      });
+    }
+  }
+
+  Future<void> _setWatchlistStatus({
+    required String status,
+    required String title,
+    required String imageUrl,
+    required int totalEpisodes,
+  }) async {
+    setState(() {
+      _isSaved = true;
+      _watchStatus = status;
+    });
+    await FavoriteService.setWatchlistStatus(
+      endpoint: widget.endpoint,
+      status: status,
+      title: title,
+      imageUrl: imageUrl,
+      totalEp: totalEpisodes > 0 ? totalEpisodes : null,
+      currentEp: status == 'completed' && totalEpisodes > 0
+          ? totalEpisodes
+          : (_watchedEpisodes.isNotEmpty ? _watchedEpisodes.length : null),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Status Watchlist: ${FavoriteService.watchlistLabel(status)}',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -87,7 +123,10 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
         imageUrl: imageUrl,
       );
       if (mounted) {
-        setState(() => _isSaved = !_isSaved);
+        setState(() {
+          _isSaved = !_isSaved;
+          _watchStatus = _isSaved ? (_watchStatus ?? 'watching') : null;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -667,6 +706,42 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: FavoriteService.watchlistStatuses.map((st) {
+                      final active = _isSaved && (_watchStatus ?? 'watching') == st;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(
+                            FavoriteService.watchlistLabel(st),
+                            style: NimexxTypography.caption(
+                              color: active
+                                  ? Colors.white
+                                  : NimexxColors.textSecondary,
+                            ),
+                          ),
+                          selected: active,
+                          selectedColor: NimexxColors.accent,
+                          backgroundColor: NimexxColors.surfaceElevated,
+                          side: BorderSide(
+                            color: active
+                                ? NimexxColors.accent
+                                : NimexxColors.borderSubtle,
+                          ),
+                          onSelected: (_) => _setWatchlistStatus(
+                            status: st,
+                            title: anime.title,
+                            imageUrl: imageUrl,
+                            totalEpisodes: anime.episodes.length,
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
                 ),
               ],
             ),

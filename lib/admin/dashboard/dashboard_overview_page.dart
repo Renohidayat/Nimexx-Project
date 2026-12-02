@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../../service/analytics_service.dart';
+import '../../service/messaging_service.dart';
 import '../../theme/nimexx_theme.dart';
 import '../../widgets/common/nimexx_state_view.dart';
 import '../../widgets/sidebar_admin.dart';
@@ -21,6 +22,9 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
   void initState() {
     super.initState();
     _metricsFuture = AnalyticsService.instance.fetchAdsMetricsSummary();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MessagingService.markHomeReady();
+    });
   }
 
   void _refresh() {
@@ -116,7 +120,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                 children: [
                   Text(
                     '${summary.dauToday}',
-                    style: NimexxTypography.display(
+                    style: NimexxTypography.displayLarge(
                       color: NimexxColors.textPrimary,
                     ).copyWith(fontSize: 34),
                   ),
