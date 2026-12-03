@@ -140,11 +140,7 @@ class MessagingService {
     }
 
     if (!kIsWeb) {
-      try {
-        await _firebaseMessaging.subscribeToTopic('anime_updates');
-      } catch (e) {
-        debugPrint('Subscribe anime_updates failed: $e');
-      }
+      await ensureAnimeUpdatesSubscription();
     }
 
     const initializationSettingsAndroid =
@@ -295,8 +291,19 @@ class MessagingService {
     return merged;
   }
 
+  /// Ensures this device is subscribed to the global `anime_updates` FCM topic.
+  static Future<void> ensureAnimeUpdatesSubscription() async {
+    if (kIsWeb) return;
+    try {
+      await _firebaseMessaging.subscribeToTopic('anime_updates');
+    } catch (e) {
+      debugPrint('Subscribe anime_updates failed: $e');
+    }
+  }
+
   static Future<void> syncUserFcmToken() async {
     if (kIsWeb) return;
+    await ensureAnimeUpdatesSubscription();
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
@@ -506,6 +513,7 @@ class MessagingService {
     }
 
     if (type == 'new_episode' ||
+        type == 'new_series' ||
         data.containsKey('animeEndpoint') ||
         data.containsKey('endpoint')) {
       final raw = (data['animeEndpoint'] ?? data['endpoint'] ?? '').toString();

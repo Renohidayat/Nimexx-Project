@@ -59,10 +59,10 @@ class ScheduleReminderService {
       final todayFavs = <String>[];
 
       for (final item in schedule) {
-        final dayStr = (item.day ?? '').toString().toLowerCase();
+        final dayStr = item.updatedDay.toLowerCase();
         if (!dayStr.contains(todayName)) continue;
-        final title = (item.title ?? '').toString().trim();
-        final slug = (item.endpoint ?? '').toString().trim().toLowerCase();
+        final title = item.title.trim();
+        final slug = item.endpoint.trim().toLowerCase();
         if (title.isEmpty) continue;
         todayAll.add(title);
         if (favSlugs.contains(slug)) {

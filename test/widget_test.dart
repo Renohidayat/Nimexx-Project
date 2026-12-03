@@ -10,11 +10,13 @@ import 'package:nimexx/admin/config/admin_remote_config_page.dart';
 import 'package:nimexx/helper/stream_url_guard.dart';
 import 'package:nimexx/model/episode_detail.dart';
 import 'package:nimexx/model/ongoing_anime.dart';
+import 'package:nimexx/model/release_schedule.dart';
 import 'package:nimexx/pages/completed_anime_page.dart';
 import 'package:nimexx/pages/explore_page.dart';
 import 'package:nimexx/pages/genre_list_page.dart';
 import 'package:nimexx/pages/history_page.dart';
 import 'package:nimexx/pages/nimexx_award_page.dart';
+import 'package:nimexx/pages/notifications_page.dart';
 import 'package:nimexx/pages/ongoing_anime_page.dart';
 import 'package:nimexx/pages/privacy_policy_page.dart';
 import 'package:nimexx/pages/profile_page.dart';
@@ -1848,6 +1850,25 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Belum Masuk Akun'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final sched = ReleaseSchedule.fromJson({
+        'title': 'Dandadan',
+        'slug': 'dandadan-sub-indo',
+        'day': 'Kamis',
+        'date': '3 Desember 2026',
+      });
+      expect(sched.updatedDay, 'Kamis');
+      expect(sched.endpoint, 'dandadan-sub-indo');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: const NotificationPage(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Perlu Masuk Akun'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

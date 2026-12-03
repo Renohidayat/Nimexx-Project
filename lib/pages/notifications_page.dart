@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -22,6 +23,21 @@ class NotificationPage extends StatefulWidget {
 
 class _NotificationPageState extends State<NotificationPage> {
   bool _isBusy = false;
+  int _selectedTab = 0; // 0: Untuk Kamu, 1: Update Anime
+  String? _cachedUid;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _personalStream;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _globalAnimeStream =
+      FirebaseFirestore.instance
+          .collection('anime_notifications')
+          .orderBy('timestamp', descending: true)
+          .limit(30)
+          .snapshots();
+
+  void _ensurePersonalStream(String userId) {
+    if (_cachedUid == userId && _personalStream != null) return;
+    _cachedUid = userId;
+    _personalStream = _notificationsQuery(userId).snapshots();
+  }
 
   void _onWebNavSelected(int index, BuildContext context) {
     final routes = [
@@ -53,7 +69,7 @@ class _NotificationPageState extends State<NotificationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
     final screenWidth = MediaQuery.of(context).size.width;
 
     if (user == null) {
@@ -94,7 +110,15 @@ class _NotificationPageState extends State<NotificationPage> {
                     _buildWebHeader(context, user.uid),
                     const SizedBox(height: 16),
                   ],
-                  _buildNotificationsStream(user.uid, context),
+                  NimexxSegmentedPills(
+                    labels: const ['Untuk Kamu', 'Update Anime'],
+                    selectedIndex: _selectedTab,
+                    onChanged: (idx) => setState(() => _selectedTab = idx),
+                  ),
+                  const SizedBox(height: 14),
+                  _selectedTab == 0
+                      ? _buildNotificationsStream(user.uid, context)
+                      : _buildGlobalAnimeUpdatesStream(context),
                 ],
               ),
             ),
@@ -200,10 +224,12 @@ class _NotificationPageState extends State<NotificationPage> {
   }
 
   Widget _buildNotificationsStream(String userId, BuildContext context) {
+    _ensurePersonalStream(userId);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _notificationsQuery(userId).snapshots(),
+      stream: _personalStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return Column(
             children: List.generate(
               5,
@@ -219,7 +245,10 @@ class _NotificationPageState extends State<NotificationPage> {
           return NimexxStateViews.errorView(
             title: 'Gagal Memuat Notifikasi',
             message: 'Periksa koneksi internet kamu dan coba lagi.',
-            onRetry: () => setState(() {}),
+            onRetry: () => setState(() {
+              _cachedUid = null;
+              _ensurePersonalStream(userId);
+            }),
           );
         }
 
@@ -229,9 +258,9 @@ class _NotificationPageState extends State<NotificationPage> {
             padding: const EdgeInsets.only(top: 40),
             child: NimexxStateViews.emptyView(
               icon: Icons.notifications_none_rounded,
-              title: 'Belum Ada Notifikasi',
+              title: 'Belum Ada Notifikasi Pribadi',
               subtitle:
-                  'Episode baru anime favorit, pesan teman, dan balasan komentar akan muncul di sini.',
+                  'Notifikasi anime favorit, pesan teman, dan balasan komentar akan muncul di sini. Cek tab Update Anime untuk semua rilis terbaru.',
             ),
           );
         }
@@ -250,11 +279,171 @@ class _NotificationPageState extends State<NotificationPage> {
     );
   }
 
+  Widget _buildGlobalAnimeUpdatesStream(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _globalAnimeStream,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return Column(
+            children: List.generate(
+              5,
+              (_) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: NimexxStateViews.shimmerBox(height: 84, radius: 12),
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return NimexxStateViews.errorView(
+            title: 'Gagal Memuat Update Anime',
+            message: 'Periksa koneksi internet kamu dan coba lagi.',
+            onRetry: () => setState(() {}),
+          );
+        }
+
+        final docs = snapshot.data?.docs ?? [];
+        if (docs.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: NimexxStateViews.emptyView(
+              icon: Icons.live_tv_rounded,
+              title: 'Belum Ada Update Anime Terbaru',
+              subtitle:
+                  'Saat episode atau seri baru dirilis oleh server, daftar update akan tampil otomatis di sini.',
+            ),
+          );
+        }
+
+        return ListView.separated(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: docs.length,
+          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          itemBuilder: (context, index) {
+            final doc = docs[index];
+            final data = doc.data();
+            return _buildGlobalAnimeCard(data, context);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildGlobalAnimeCard(
+    Map<String, dynamic> data,
+    BuildContext context,
+  ) {
+    final type = (data['type'] ?? 'new_episode').toString();
+    final title = (data['animeTitle'] ?? 'Update Anime').toString();
+    final message = (data['message'] ?? '').toString();
+    final episodeTitle = (data['episodeTitle'] ?? '').toString();
+    final timestamp = (data['timestamp'] as Timestamp?)?.toDate();
+    final badgeLabel = type == 'new_series' ? 'Anime Baru' : 'Episode Baru';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: NimexxColors.surface,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+        border: Border.all(color: NimexxColors.borderSubtle),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            final rawEndpoint =
+                (data['animeEndpoint'] ?? data['endpoint'] ?? '').toString();
+            final animeEndpoint = MessagingService.sanitizeEndpoint(rawEndpoint);
+            if (animeEndpoint.isNotEmpty) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AnimeDetailPage(
+                    endpoint: animeEndpoint,
+                    title: title,
+                  ),
+                ),
+              );
+            }
+          },
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildLeadingVisual(data, false),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            badgeLabel,
+                            style: NimexxTypography.caption(
+                              color: NimexxColors.accentBright,
+                            ).copyWith(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (timestamp != null)
+                            Text(
+                              timeago.format(timestamp, locale: 'id'),
+                              style: NimexxTypography.caption(
+                                color: NimexxColors.textMuted,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: NimexxTypography.title().copyWith(fontSize: 14.5),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        message.isNotEmpty
+                            ? message
+                            : (episodeTitle.isNotEmpty
+                                ? episodeTitle
+                                : 'Tonton sekarang di Nimexx'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: NimexxTypography.body(
+                          color: NimexxColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: NimexxColors.textMuted,
+                  size: 20,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLeadingVisual(Map<String, dynamic> data, bool isRead) {
     final type = (data['type'] ?? '').toString();
     final thumbUrl = (data['thumbUrl'] ?? '').toString().trim();
 
-    if ((type == 'new_episode' || type == 'reply') && thumbUrl.isNotEmpty) {
+    if ((type == 'new_episode' || type == 'new_series' || type == 'reply') &&
+        thumbUrl.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
         child: SizedBox(
@@ -342,7 +531,7 @@ class _NotificationPageState extends State<NotificationPage> {
   ) {
     final notifId = doc.id;
     final notifType = (data['type'] ?? '').toString();
-    final isNewEpisode = notifType == 'new_episode';
+    final isNewEpisode = notifType == 'new_episode' || notifType == 'new_series';
     final prefixText = isNewEpisode
         ? (data['animeTitle'] ?? 'Update Anime').toString()
         : (data['fromUsername'] ?? 'Pengguna').toString();
@@ -352,7 +541,8 @@ class _NotificationPageState extends State<NotificationPage> {
     final isRead = data['read'] == true;
 
     String badgeLabel = 'Info';
-    if (notifType == 'new_episode') badgeLabel = 'Rilis Baru';
+    if (notifType == 'new_episode') badgeLabel = 'Episode Baru';
+    if (notifType == 'new_series') badgeLabel = 'Anime Baru';
     if (notifType == 'private_chat') badgeLabel = 'Pesan Teman';
     if (notifType == 'friend_request') badgeLabel = 'Pertemanan';
     if (notifType == 'reply') badgeLabel = 'Balasan';
@@ -556,7 +746,7 @@ class _NotificationPageState extends State<NotificationPage> {
         if (fromUserId.isNotEmpty && context.mounted) {
           Navigator.pushNamed(context, '/public_profile', arguments: fromUserId);
         }
-      } else if (type == 'new_episode') {
+      } else if (type == 'new_episode' || type == 'new_series') {
         final rawEndpoint =
             (data['animeEndpoint'] ?? data['endpoint'] ?? '').toString();
         final animeEndpoint = MessagingService.sanitizeEndpoint(rawEndpoint);
@@ -592,11 +782,10 @@ class _NotificationPageState extends State<NotificationPage> {
         }
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal membuka notifikasi: $e')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal membuka notifikasi: $e')),
+      );
     }
   }
 
@@ -611,17 +800,15 @@ class _NotificationPageState extends State<NotificationPage> {
     if (confirm != true) return;
     try {
       await _notificationsRef(userId).doc(notifId).delete();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Notifikasi dihapus')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notifikasi dihapus')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal menghapus notifikasi: $e')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal menghapus notifikasi: $e')),
+      );
     }
   }
 
@@ -641,17 +828,15 @@ class _NotificationPageState extends State<NotificationPage> {
         }
         await batch.commit();
       }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Semua notifikasi telah dihapus')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Semua notifikasi telah dihapus')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal membersihkan notifikasi: $e')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal membersihkan notifikasi: $e')),
+      );
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
