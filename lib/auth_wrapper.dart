@@ -7,6 +7,7 @@ import 'pages/home_page.dart';
 import 'pages/login_android_page.dart';
 import 'pages/login_web_page.dart';
 import 'service/auth_service.dart';
+import 'service/remote_config_service.dart';
 import 'theme/nimexx_theme.dart';
 
 class AuthWrapper extends StatelessWidget {
@@ -22,6 +23,13 @@ class AuthWrapper extends StatelessWidget {
     this.preResolvedRole,
     this.hasPreResolved = false,
   });
+
+  void _syncAdminGateBypass(bool isAdmin) {
+    if (RemoteConfigService.isAdminSession == isAdmin) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      RemoteConfigService.setAdminSession(isAdmin);
+    });
+  }
 
   Widget _loginPage() =>
       kIsWeb ? const WelcomeToLoginPage() : const WelcomeAndLoginAndroidPage();
@@ -50,6 +58,7 @@ class AuthWrapper extends StatelessWidget {
 
         final user = userSnapshot.data;
         if (user == null) {
+          _syncAdminGateBypass(false);
           return _loginPage();
         }
 
@@ -84,6 +93,7 @@ class AuthWrapper extends StatelessWidget {
             }
 
             if (waitingLiveBan && hasPreResolved) {
+              _syncAdminGateBypass(preResolvedRole == 'admin');
               return preResolvedRole == 'admin'
                   ? const DashboardOverviewPage()
                   : const HomePage();
@@ -102,6 +112,7 @@ class AuthWrapper extends StatelessWidget {
                 }
 
                 final role = roleSnapshot.data ?? preResolvedRole;
+                _syncAdminGateBypass(role == 'admin');
                 if (role == 'admin') {
                   return const DashboardOverviewPage();
                 }

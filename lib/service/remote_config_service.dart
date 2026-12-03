@@ -1,13 +1,34 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:hive/hive.dart';
 
 enum AppGateMode {
   none,
   maintenance,
   forceUpdate,
+}
+
+class AnnouncementState {
+  final bool enabled;
+  final String title;
+  final String message;
+
+  const AnnouncementState({
+    required this.enabled,
+    required this.title,
+    required this.message,
+  });
+
+  factory AnnouncementState.none() =>
+      const AnnouncementState(enabled: false, title: '', message: '');
+
+  bool get isVisible =>
+      enabled && (title.trim().isNotEmpty || message.trim().isNotEmpty);
 }
 
 class AppGateState {
@@ -114,6 +135,8 @@ class RemoteConfigService {
   static const String defaultShareAwardUrl = 'https://nimexxx-77c82.web.app/award';
   static const String fallbackAppVersion = '1.0.0';
   static const int fallbackBuildNumber = 1;
+  static const String _liveCacheKey = 'app_config_live_overrides_v1';
+  static const String _adminUidCacheKey = 'app_config_admin_uid_v1';
 
   static const MethodChannel _appInfoChannel =
       MethodChannel('com.rennv.nimexxv2/app_info');
@@ -122,15 +145,88 @@ class RemoteConfigService {
   static String _installedVersion = fallbackAppVersion;
   static int _installedBuildNumber = fallbackBuildNumber;
   static bool _isInitialized = false;
+  static bool _isAdminSession = false;
+
+  static Map<String, dynamic> _liveOverrides = <String, dynamic>{};
   static StreamSubscription<RemoteConfigUpdate>? _configUpdateSub;
+  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+      _liveConfigSub;
+  static StreamSubscription<User?>? _authWatchSub;
   static Future<void>? _launchSyncFuture;
 
   static final ValueNotifier<AppGateState> gateNotifier =
       ValueNotifier<AppGateState>(AppGateState.none());
 
+  static final ValueNotifier<AnnouncementState> announcementNotifier =
+      ValueNotifier<AnnouncementState>(AnnouncementState.none());
+
   static String get baseUrl => _baseUrl;
   static String get installedVersion => _installedVersion;
   static int get installedBuildNumber => _installedBuildNumber;
+  static bool get isAdminSession => _isAdminSession;
+  static bool get hasLiveOverrides => _liveOverrides.isNotEmpty;
+
+  static void setAdminSession(bool isAdmin) {
+    try {
+      if (Hive.isBoxOpen('api_cache')) {
+        final box = Hive.box('api_cache');
+        if (isAdmin) {
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid != null && uid.isNotEmpty) {
+            box.put(_adminUidCacheKey, uid);
+          }
+        } else {
+          box.delete(_adminUidCacheKey);
+        }
+      }
+    } catch (_) {}
+    if (_isAdminSession == isAdmin) return;
+    _isAdminSession = isAdmin;
+    _syncStateFromConfig();
+  }
+
+  static void _restoreCachedAdminSession() {
+    try {
+      if (!Hive.isBoxOpen('api_cache')) return;
+      final cachedUid = Hive.box('api_cache').get(_adminUidCacheKey)?.toString();
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
+      if (cachedUid != null && cachedUid.isNotEmpty && cachedUid == currentUid) {
+        _isAdminSession = true;
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _verifyAdminRoleForUser(User? user) async {
+    if (user == null) {
+      setAdminSession(false);
+      return;
+    }
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get()
+          .timeout(const Duration(seconds: 4));
+      final role = doc.data()?['role']?.toString().trim();
+      setAdminSession(role == 'admin');
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void applyLiveOverridesForTesting(Map<String, dynamic> overrides) {
+    _liveOverrides = Map<String, dynamic>.from(overrides);
+    _syncStateFromConfig();
+  }
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _liveOverrides = <String, dynamic>{};
+    _isAdminSession = false;
+    _isInitialized = false;
+    _baseUrl = _defaultApiUrl;
+    gateNotifier.value = AppGateState.none();
+    announcementNotifier.value = AnnouncementState.none();
+  }
 
   static String _normalizeBaseUrl(String raw) {
     final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -145,29 +241,22 @@ class RemoteConfigService {
   }) {
     final candidate = (rawUrl ?? '').trim();
     if (candidate.isEmpty) return fallback;
-
     final uri = Uri.tryParse(candidate);
-    if (uri == null || !uri.hasScheme) return fallback;
-
+    if (uri == null) return fallback;
     final scheme = uri.scheme.toLowerCase();
-    if (scheme == 'https' || scheme == 'http') {
-      return uri.host.isNotEmpty ? candidate : fallback;
+    if (scheme == 'https' && uri.host.isNotEmpty) {
+      return candidate;
     }
-    if (scheme == 'market') {
-      return uri.toString().startsWith('market://details')
-          ? candidate
-          : fallback;
+    if (scheme == 'market' && uri.queryParameters.containsKey('id')) {
+      return candidate;
     }
     return fallback;
   }
 
-  /// Parses SemVer strings such as `1.2.3`, `v1.2.3`, or `1.2.3+4` into integer parts.
   static List<int> _parseVersionParts(String raw) {
-    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first;
-    final core = cleaned.split('-').first;
-    if (core.isEmpty) return const [0, 0, 0];
-
-    return core.split('.').map((seg) {
+    final clean = raw.split('+').first.split('-').first.trim();
+    if (clean.isEmpty) return const [0];
+    return clean.split('.').map((seg) {
       final digits = RegExp(r'^\d+').stringMatch(seg.trim());
       return int.tryParse(digits ?? '') ?? 0;
     }).toList();
@@ -259,19 +348,17 @@ class RemoteConfigService {
       );
     }
 
-    final outdated = isVersionOutdated(
+    if (isVersionOutdated(
       currentVersion: currentVersion,
       currentBuildNumber: currentBuildNumber,
       minVersion: minVersion,
       minBuildNumber: minBuildNumber,
       latestVersion: latestVersion,
       forceUpdateFlag: forceUpdateFlag,
-    );
-
-    if (outdated) {
-      final resolvedMsg = (updateMessage ?? '').trim().isNotEmpty
+    )) {
+      final resolvedReason = (updateMessage ?? '').trim().isNotEmpty
           ? updateMessage!.trim()
-          : 'Versi aplikasi ini sudah tidak didukung demi keamanan akun dan stabilitas streaming. Silakan unduh versi terbaru untuk melanjutkan.';
+          : 'Demi keamanan akun dan kelancaran streaming, silakan perbarui Nimexx ke versi terbaru untuk melanjutkan.';
       return AppGateState(
         mode: AppGateMode.forceUpdate,
         currentVersion: currentVersion,
@@ -282,7 +369,7 @@ class RemoteConfigService {
         title: (updateTitle ?? '').trim().isNotEmpty
             ? updateTitle!.trim()
             : 'Pembaruan Wajib Tersedia',
-        reason: resolvedMsg,
+        reason: resolvedReason,
         downloadUrl: safeUrl,
         newFeatures: parsedFeatures,
         isChecking: isChecking,
@@ -295,46 +382,82 @@ class RemoteConfigService {
     ).copyWith(isChecking: isChecking);
   }
 
-  static bool get isMaintenance {
-    if (kIsWeb) return false;
-    final value = FirebaseRemoteConfig.instance.getBool('maintenance');
-    debugPrint('isMaintenance: $value');
-    return value;
+  static bool _readBool(String key, bool Function() rcFallback, bool def) {
+    if (_liveOverrides.containsKey(key)) {
+      final v = _liveOverrides[key];
+      if (v is bool) return v;
+      if (v is String) return v.toLowerCase() == 'true';
+    }
+    if (!kIsWeb && _isInitialized) {
+      try {
+        return rcFallback();
+      } catch (_) {}
+    }
+    return def;
   }
 
+  static int _readInt(String key, int Function() rcFallback, int def) {
+    if (_liveOverrides.containsKey(key)) {
+      final v = _liveOverrides[key];
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v.trim()) ?? def;
+    }
+    if (!kIsWeb && _isInitialized) {
+      try {
+        return rcFallback();
+      } catch (_) {}
+    }
+    return def;
+  }
+
+  static String _readString(String key, String Function() rcFallback, String def) {
+    if (_liveOverrides.containsKey(key)) {
+      final v = _liveOverrides[key];
+      if (v != null) return v.toString();
+    }
+    if (!kIsWeb && _isInitialized) {
+      try {
+        return rcFallback();
+      } catch (_) {}
+    }
+    return def;
+  }
+
+  static bool get isMaintenance => _readBool(
+        'maintenance',
+        () => FirebaseRemoteConfig.instance.getBool('maintenance'),
+        false,
+      );
+
   static String get updateLink {
-    if (kIsWeb) return '';
-    final value = FirebaseRemoteConfig.instance.getString('update_link');
+    final value = _readString(
+      'update_link',
+      () => FirebaseRemoteConfig.instance.getString('update_link'),
+      defaultUpdateLink,
+    );
     return sanitizeUpdateUrl(value);
   }
 
   static String get shareAwardUrl {
-    if (kIsWeb || !_isInitialized) return defaultShareAwardUrl;
-    try {
-      final value = FirebaseRemoteConfig.instance.getString('share_award_url');
-      return sanitizeUpdateUrl(value, fallback: defaultShareAwardUrl);
-    } catch (_) {
-      return defaultShareAwardUrl;
-    }
+    final value = _readString(
+      'share_award_url',
+      () => FirebaseRemoteConfig.instance.getString('share_award_url'),
+      defaultShareAwardUrl,
+    );
+    return sanitizeUpdateUrl(value, fallback: defaultShareAwardUrl);
   }
 
   /// Determines whether the special Year-End Award Event banner is active.
   ///
-  /// Supported Remote Config `award_event_mode` values:
-  /// - `'auto'` (default): active every year from Dec 1 through Jan 10.
-  /// - `'on'`: forced active at any time via Remote Config.
-  /// - `'off'`: hidden on Home (Profile Live Recap stays accessible daily).
+  /// Supported `award_event_mode` values: `'auto'` (Dec 1-Jan 10), `'on'`, `'off'`.
   static bool isAwardEventSeason({DateTime? now, String? modeOverride}) {
     String mode = (modeOverride ?? '').trim().toLowerCase();
     if (mode.isEmpty) {
-      if (!kIsWeb && _isInitialized) {
-        try {
-          mode = FirebaseRemoteConfig.instance
-              .getString('award_event_mode')
-              .trim()
-              .toLowerCase();
-        } catch (_) {}
-      }
+      mode = _readString(
+        'award_event_mode',
+        () => FirebaseRemoteConfig.instance.getString('award_event_mode'),
+        'auto',
+      ).trim().toLowerCase();
       if (mode.isEmpty) mode = 'auto';
     }
 
@@ -345,15 +468,14 @@ class RemoteConfigService {
     return current.month == 12 || (current.month == 1 && current.day <= 10);
   }
 
-  /// Resolves the target recap year (Jan 1-10 still celebrates previous year).
+  /// Resolves target recap year (Jan 1-10 still celebrates previous year).
   static int resolveAwardEventYear({DateTime? now, int? overrideYear}) {
-    int configuredYear = overrideYear ?? 0;
-    if (configuredYear <= 0 && !kIsWeb && _isInitialized) {
-      try {
-        configuredYear =
-            FirebaseRemoteConfig.instance.getInt('award_event_year');
-      } catch (_) {}
-    }
+    int configuredYear = overrideYear ??
+        _readInt(
+          'award_event_year',
+          () => FirebaseRemoteConfig.instance.getInt('award_event_year'),
+          0,
+        );
     if (configuredYear >= 2024) return configuredYear;
 
     final current = now ?? DateTime.now();
@@ -367,29 +489,58 @@ class RemoteConfigService {
   static int get awardEventYear => resolveAwardEventYear();
 
   static String? get maintenanceStartDate {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getString(
+    final value = _readString(
       'maintenance_start_date',
-    );
+      () => FirebaseRemoteConfig.instance.getString('maintenance_start_date'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
 
   static String? get maintenanceEndDate {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getString(
+    final value = _readString(
       'maintenance_end_date',
-    );
+      () => FirebaseRemoteConfig.instance.getString('maintenance_end_date'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
 
   static String? get maintenanceReason {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getString('maintenance_reason');
+    final value = _readString(
+      'maintenance_reason',
+      () => FirebaseRemoteConfig.instance.getString('maintenance_reason'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
 
   static List<String>? get newFeatures {
-    if (kIsWeb) return null;
+    if (_liveOverrides.containsKey('new_features')) {
+      final raw = _liveOverrides['new_features'];
+      if (raw is List) {
+        return raw
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
+      if (raw is String && raw.trim().isNotEmpty) {
+        try {
+          final parsed = json.decode(raw);
+          if (parsed is List) {
+            return parsed.map((e) => e.toString()).toList();
+          }
+        } catch (_) {
+          return raw
+              .split('\n')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+      }
+      return const [];
+    }
+    if (kIsWeb || !_isInitialized) return null;
     try {
       final value = FirebaseRemoteConfig.instance.getString('new_features');
       if (value.isEmpty) return null;
@@ -402,55 +553,98 @@ class RemoteConfigService {
   }
 
   static String? get maintenanceTitle {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getString('maintenance_title');
+    final value = _readString(
+      'maintenance_title',
+      () => FirebaseRemoteConfig.instance.getString('maintenance_title'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
 
   static int? get maintenanceDurationMinutes {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getInt(
+    final value = _readInt(
       'maintenance_duration_minutes',
+      () =>
+          FirebaseRemoteConfig.instance.getInt('maintenance_duration_minutes'),
+      0,
     );
-    return value == 0 ? null : value;
+    return value <= 0 ? null : value;
   }
 
   static String get minVersion {
-    if (kIsWeb) return _installedVersion;
-    final value = FirebaseRemoteConfig.instance.getString('min_version').trim();
+    final value = _readString(
+      'min_version',
+      () => FirebaseRemoteConfig.instance.getString('min_version'),
+      fallbackAppVersion,
+    ).trim();
     return value.isEmpty ? fallbackAppVersion : value;
   }
 
   static int get minBuildNumber {
-    if (kIsWeb) return _installedBuildNumber;
-    final value = FirebaseRemoteConfig.instance.getInt('min_build_number');
+    final value = _readInt(
+      'min_build_number',
+      () => FirebaseRemoteConfig.instance.getInt('min_build_number'),
+      fallbackBuildNumber,
+    );
     return value <= 0 ? fallbackBuildNumber : value;
   }
 
   static String get latestVersion {
-    if (kIsWeb) return _installedVersion;
-    final value =
-        FirebaseRemoteConfig.instance.getString('latest_version').trim();
+    final value = _readString(
+      'latest_version',
+      () => FirebaseRemoteConfig.instance.getString('latest_version'),
+      fallbackAppVersion,
+    ).trim();
     return value.isEmpty ? minVersion : value;
   }
 
-  static bool get forceUpdateFlag {
-    if (kIsWeb) return false;
-    return FirebaseRemoteConfig.instance.getBool('force_update');
-  }
+  static bool get forceUpdateFlag => _readBool(
+        'force_update',
+        () => FirebaseRemoteConfig.instance.getBool('force_update'),
+        false,
+      );
 
   static String? get updateTitle {
-    if (kIsWeb) return null;
-    final value = FirebaseRemoteConfig.instance.getString('update_title').trim();
+    final value = _readString(
+      'update_title',
+      () => FirebaseRemoteConfig.instance.getString('update_title'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
 
   static String? get updateMessage {
-    if (kIsWeb) return null;
-    final value =
-        FirebaseRemoteConfig.instance.getString('update_message').trim();
+    final value = _readString(
+      'update_message',
+      () => FirebaseRemoteConfig.instance.getString('update_message'),
+      '',
+    ).trim();
     return value.isEmpty ? null : value;
   }
+
+  static bool get isAnnouncementEnabled => _readBool(
+        'announcement_enabled',
+        () => false,
+        false,
+      );
+
+  static String get announcementTitle => _readString(
+        'announcement_title',
+        () => '',
+        '',
+      ).trim();
+
+  static String get announcementMessage => _readString(
+        'announcement_message',
+        () => '',
+        '',
+      ).trim();
+
+  static String get awardEventMode => _readString(
+        'award_event_mode',
+        () => FirebaseRemoteConfig.instance.getString('award_event_mode'),
+        'auto',
+      ).trim();
 
   static bool get isUpdateRequired => gateNotifier.value.isForceUpdate;
 
@@ -483,13 +677,63 @@ class RemoteConfigService {
     );
   }
 
-  static void _syncStateFromConfig({bool isChecking = false}) {
-    if (kIsWeb) return;
-    final remoteConfig = FirebaseRemoteConfig.instance;
-    final ylnimeRemoteUrl = remoteConfig.getString('ylnime_api_base_url');
-    if (ylnimeRemoteUrl.isNotEmpty) {
-      _baseUrl = _normalizeBaseUrl(ylnimeRemoteUrl);
+  static void _loadCachedLiveOverrides() {
+    try {
+      if (!Hive.isBoxOpen('api_cache')) return;
+      final raw = Hive.box('api_cache').get(_liveCacheKey);
+      if (raw is Map) {
+        _liveOverrides = Map<String, dynamic>.from(raw);
+      }
+    } catch (_) {}
+  }
+
+  static void _persistCachedLiveOverrides(Map<String, dynamic> rawMap) {
+    try {
+      if (!Hive.isBoxOpen('api_cache')) return;
+      final jsonSafe = <String, dynamic>{};
+      rawMap.forEach((k, v) {
+        if (v is Timestamp) {
+          jsonSafe[k] = v.toDate().toIso8601String();
+        } else if (v is FieldValue) {
+          // skip sentinel
+        } else {
+          jsonSafe[k] = v;
+        }
+      });
+      Hive.box('api_cache').put(_liveCacheKey, jsonSafe);
+    } catch (_) {}
+  }
+
+  static void _applyFirestoreDocData(Map<String, dynamic>? rawData) {
+    if (rawData == null) {
+      _liveOverrides = <String, dynamic>{};
+      try {
+        if (Hive.isBoxOpen('api_cache')) {
+          Hive.box('api_cache').delete(_liveCacheKey);
+        }
+      } catch (_) {}
+    } else {
+      final clean = <String, dynamic>{};
+      rawData.forEach((k, v) {
+        if (v is Timestamp) {
+          clean[k] = v.toDate().toIso8601String();
+        } else {
+          clean[k] = v;
+        }
+      });
+      _liveOverrides = clean;
+      _persistCachedLiveOverrides(clean);
     }
+    _syncStateFromConfig();
+  }
+
+  static void _syncStateFromConfig({bool isChecking = false}) {
+    final ylnimeUrl = _readString(
+      'ylnime_api_base_url',
+      () => FirebaseRemoteConfig.instance.getString('ylnime_api_base_url'),
+      _defaultApiUrl,
+    );
+    _baseUrl = _normalizeBaseUrl(ylnimeUrl);
 
     gateNotifier.value = evaluateGateState(
       maintenance: isMaintenance,
@@ -510,56 +754,101 @@ class RemoteConfigService {
       newFeatures: newFeatures,
       isChecking: isChecking,
     );
+
+    announcementNotifier.value = AnnouncementState(
+      enabled: isAnnouncementEnabled,
+      title: announcementTitle,
+      message: announcementMessage,
+    );
   }
 
   static Future<void> init({bool waitForFetch = true}) async {
     await _loadInstalledVersion();
+    _loadCachedLiveOverrides();
+    _restoreCachedAdminSession();
 
-    if (kIsWeb) {
-      debugPrint(
-        'Remote Config tidak tersedia di Web. Menggunakan default baseUrl.',
-      );
-      return;
-    }
+    if (!kIsWeb) {
+      try {
+        final remoteConfig = FirebaseRemoteConfig.instance;
+        await remoteConfig.setDefaults({
+          'ylnime_api_base_url': _defaultApiUrl,
+          'api_base_url': _defaultApiUrl,
+          'maintenance': false,
+          'update_link': defaultUpdateLink,
+          'share_award_url': defaultShareAwardUrl,
+          'award_event_mode': 'auto',
+          'award_event_year': 0,
+          'maintenance_start_date': '',
+          'maintenance_end_date': '',
+          'maintenance_reason':
+              'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan keamanan layanan.',
+          'new_features': '[]',
+          'maintenance_title': '',
+          'maintenance_duration_minutes': 0,
+          'min_version': fallbackAppVersion,
+          'min_build_number': fallbackBuildNumber,
+          'latest_version': fallbackAppVersion,
+          'force_update': false,
+          'update_title': 'Pembaruan Wajib Tersedia',
+          'update_message':
+              'Demi keamanan akun dan kelancaran streaming, silakan perbarui Nimexx ke versi terbaru untuk melanjutkan.',
+        });
 
-    try {
-      final remoteConfig = FirebaseRemoteConfig.instance;
-
-      await remoteConfig.setDefaults({
-        'ylnime_api_base_url': _defaultApiUrl,
-        'api_base_url': _defaultApiUrl,
-        'maintenance': false,
-        'update_link': defaultUpdateLink,
-        'share_award_url': defaultShareAwardUrl,
-        'award_event_mode': 'auto',
-        'award_event_year': 0,
-        'maintenance_start_date': '',
-        'maintenance_end_date': '',
-        'maintenance_reason':
-            'Aplikasi sedang dalam tahap pemeliharaan untuk meningkatkan performa dan keamanan layanan.',
-        'new_features': '[]',
-        'maintenance_title': '',
-        'maintenance_duration_minutes': 0,
-        'min_version': fallbackAppVersion,
-        'min_build_number': fallbackBuildNumber,
-        'latest_version': fallbackAppVersion,
-        'force_update': false,
-        'update_title': 'Pembaruan Wajib Tersedia',
-        'update_message':
-            'Demi keamanan akun dan kelancaran streaming, silakan perbarui Nimexx ke versi terbaru untuk melanjutkan.',
-      });
-
-      await remoteConfig.setConfigSettings(_defaultConfigSettings());
-      _isInitialized = true;
-      _syncStateFromConfig();
-      _attachRealtimeListener();
-
-      if (waitForFetch) {
-        await refreshInBackground();
+        await remoteConfig.setConfigSettings(_defaultConfigSettings());
+        _isInitialized = true;
+        _syncStateFromConfig();
+        _attachRealtimeListener();
+      } catch (e) {
+        debugPrint('Gagal inisialisasi Remote Config: $e');
       }
-    } catch (e) {
-      debugPrint('Gagal inisialisasi Remote Config: $e');
+    } else {
+      _syncStateFromConfig();
     }
+
+    _attachLiveFirestoreListener();
+
+    if (waitForFetch) {
+      await refreshInBackground();
+    }
+  }
+
+  static void _attachLiveFirestoreListener() {
+    try {
+      _authWatchSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+        if (user == null) {
+          setAdminSession(false);
+        } else {
+          _subscribeLiveDoc();
+          unawaited(_verifyAdminRoleForUser(user));
+        }
+      });
+      _subscribeLiveDoc();
+      final current = FirebaseAuth.instance.currentUser;
+      if (current != null) {
+        unawaited(_verifyAdminRoleForUser(current));
+      }
+    } catch (_) {}
+  }
+
+  static void _subscribeLiveDoc() {
+    try {
+      _liveConfigSub?.cancel();
+      _liveConfigSub = FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('global')
+          .snapshots()
+          .listen(
+        (snap) {
+          if (snap.exists) {
+            _applyFirestoreDocData(snap.data());
+          }
+        },
+        onError: (Object err) {
+          debugPrint('Live app_config listener skipped: $err');
+        },
+        cancelOnError: false,
+      );
+    } catch (_) {}
   }
 
   static void _attachRealtimeListener() {
@@ -571,9 +860,6 @@ class RemoteConfigService {
           try {
             await FirebaseRemoteConfig.instance.activate();
             _syncStateFromConfig();
-            debugPrint(
-              'Realtime Remote Config activated: ${gateNotifier.value.mode.name}',
-            );
           } catch (e) {
             debugPrint('Realtime activate error: $e');
           }
@@ -588,67 +874,94 @@ class RemoteConfigService {
     }
   }
 
-  static Future<void> refreshInBackground() async {
-    if (kIsWeb || !_isInitialized) return;
+  static Future<void> _fetchFirestoreLiveConfigOnce({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
     try {
-      final remoteConfig = FirebaseRemoteConfig.instance;
-      await remoteConfig.fetchAndActivate().timeout(const Duration(seconds: 6));
-      _syncStateFromConfig();
-      debugPrint(
-        'Remote Config synced ($_baseUrl, gate=${gateNotifier.value.mode.name}, app=v$_installedVersion+$_installedBuildNumber)',
-      );
-    } catch (e) {
-      debugPrint('Remote Config refresh skipped: $e');
-    }
+      final snap = await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('global')
+          .get()
+          .timeout(timeout);
+      if (snap.exists) {
+        _applyFirestoreDocData(snap.data());
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> refreshInBackground() async {
+    await Future.wait([
+      _fetchFirestoreLiveConfigOnce(),
+      () async {
+        if (kIsWeb || !_isInitialized) return;
+        try {
+          await FirebaseRemoteConfig.instance
+              .fetchAndActivate()
+              .timeout(const Duration(seconds: 6));
+          _syncStateFromConfig();
+        } catch (e) {
+          debugPrint('Remote Config refresh skipped: $e');
+        }
+      }(),
+    ]);
   }
 
   /// Syncs gate status right during startup splash with a tight timeout.
   static Future<void> syncGateOnLaunch({
     Duration timeout = const Duration(milliseconds: 1800),
   }) {
-    if (kIsWeb || !_isInitialized) return Future.value();
     if (_launchSyncFuture != null) return _launchSyncFuture!;
 
     _launchSyncFuture = () async {
       try {
-        final remoteConfig = FirebaseRemoteConfig.instance;
-        await remoteConfig.setConfigSettings(
-          RemoteConfigSettings(
-            fetchTimeout: timeout,
-            minimumFetchInterval: kDebugMode
-                ? const Duration(seconds: 10)
-                : const Duration(seconds: 30),
-          ),
-        );
-        await remoteConfig.fetchAndActivate().timeout(timeout);
+        await Future.wait([
+          _fetchFirestoreLiveConfigOnce(timeout: timeout),
+          () async {
+            if (kIsWeb || !_isInitialized) return;
+            final remoteConfig = FirebaseRemoteConfig.instance;
+            await remoteConfig.setConfigSettings(
+              RemoteConfigSettings(
+                fetchTimeout: timeout,
+                minimumFetchInterval: kDebugMode
+                    ? const Duration(seconds: 10)
+                    : const Duration(seconds: 30),
+              ),
+            );
+            await remoteConfig.fetchAndActivate().timeout(timeout);
+          }(),
+        ]);
         _syncStateFromConfig();
       } catch (e) {
         debugPrint('Launch gate sync fallback to cached/realtime: $e');
       } finally {
-        try {
-          await FirebaseRemoteConfig.instance.setConfigSettings(
-            _defaultConfigSettings(),
-          );
-        } catch (_) {}
+        if (!kIsWeb && _isInitialized) {
+          try {
+            await FirebaseRemoteConfig.instance.setConfigSettings(
+              _defaultConfigSettings(),
+            );
+          } catch (_) {}
+        }
         _launchSyncFuture = null;
       }
     }();
     return _launchSyncFuture!;
   }
 
-  /// Forces an immediate server fetch when the user checks update/maintenance status.
+  /// Forces an immediate server fetch when checking update/maintenance status.
   static Future<bool> forceCheckGate() async {
-    if (kIsWeb) return false;
     gateNotifier.value = gateNotifier.value.copyWith(isChecking: true);
     try {
-      final remoteConfig = FirebaseRemoteConfig.instance;
-      await remoteConfig.setConfigSettings(
-        RemoteConfigSettings(
-          fetchTimeout: const Duration(seconds: 6),
-          minimumFetchInterval: Duration.zero,
-        ),
-      );
-      await remoteConfig.fetchAndActivate().timeout(const Duration(seconds: 6));
+      await _fetchFirestoreLiveConfigOnce(timeout: const Duration(seconds: 5));
+      if (!kIsWeb && _isInitialized) {
+        final remoteConfig = FirebaseRemoteConfig.instance;
+        await remoteConfig.setConfigSettings(
+          RemoteConfigSettings(
+            fetchTimeout: const Duration(seconds: 6),
+            minimumFetchInterval: Duration.zero,
+          ),
+        );
+        await remoteConfig.fetchAndActivate().timeout(const Duration(seconds: 6));
+      }
       _syncStateFromConfig(isChecking: false);
       return true;
     } catch (e) {
@@ -656,19 +969,136 @@ class RemoteConfigService {
       _syncStateFromConfig(isChecking: false);
       return false;
     } finally {
-      try {
-        await FirebaseRemoteConfig.instance.setConfigSettings(
-          _defaultConfigSettings(),
-        );
-      } catch (_) {}
+      if (!kIsWeb && _isInitialized) {
+        try {
+          await FirebaseRemoteConfig.instance.setConfigSettings(
+            _defaultConfigSettings(),
+          );
+        } catch (_) {}
+      }
     }
   }
 
   static Future<void> forceRefresh() => forceCheckGate();
 
-  static Map<String, dynamic> get maintenanceData {
-    if (kIsWeb) return {};
+  /// Returns a complete editable snapshot of effective live configuration.
+  static Map<String, dynamic> get currentEffectiveSnapshot => {
+        'ylnime_api_base_url': _baseUrl,
+        'maintenance': isMaintenance,
+        'maintenance_title': maintenanceTitle ?? '',
+        'maintenance_reason': maintenanceReason ?? '',
+        'maintenance_start_date': maintenanceStartDate ?? '',
+        'maintenance_end_date': maintenanceEndDate ?? '',
+        'maintenance_duration_minutes': maintenanceDurationMinutes ?? 0,
+        'force_update': forceUpdateFlag,
+        'min_version': minVersion,
+        'min_build_number': minBuildNumber,
+        'latest_version': latestVersion,
+        'update_title': updateTitle ?? '',
+        'update_message': updateMessage ?? '',
+        'update_link': updateLink,
+        'new_features': newFeatures ?? const <String>[],
+        'award_event_mode': awardEventMode,
+        'award_event_year':
+            _liveOverrides['award_event_year'] is num
+                ? (_liveOverrides['award_event_year'] as num).toInt()
+                : 0,
+        'share_award_url': shareAwardUrl,
+        'announcement_enabled': isAnnouncementEnabled,
+        'announcement_title': announcementTitle,
+        'announcement_message': announcementMessage,
+        'updatedAt': (_liveOverrides['updatedAt'] ?? '').toString(),
+        'updatedBy': (_liveOverrides['updatedBy'] ?? '').toString(),
+      };
 
+  /// Persists live app settings from the Admin Panel to Firestore `app_config/global`,
+  /// propagating in real time to all connected clients without editing Firebase Console.
+  static Future<void> saveAdminConfig(Map<String, dynamic> input) async {
+    final user = FirebaseAuth.instance.currentUser;
+    final cleanUrl = _normalizeBaseUrl(
+      (input['ylnime_api_base_url'] ?? _defaultApiUrl).toString(),
+    );
+    final rawFeatures = input['new_features'];
+    final List<String> featuresList = rawFeatures is List
+        ? rawFeatures
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : rawFeatures is String
+            ? rawFeatures
+                .split('\n')
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+            : const <String>[];
+
+    final modeRaw =
+        (input['award_event_mode'] ?? 'auto').toString().trim().toLowerCase();
+    final safeAwardMode =
+        (modeRaw == 'on' || modeRaw == 'off') ? modeRaw : 'auto';
+
+    final payload = <String, dynamic>{
+      'ylnime_api_base_url': cleanUrl,
+      'maintenance': input['maintenance'] == true,
+      'maintenance_title': (input['maintenance_title'] ?? '').toString().trim(),
+      'maintenance_reason':
+          (input['maintenance_reason'] ?? '').toString().trim(),
+      'maintenance_start_date':
+          (input['maintenance_start_date'] ?? '').toString().trim(),
+      'maintenance_end_date':
+          (input['maintenance_end_date'] ?? '').toString().trim(),
+      'maintenance_duration_minutes':
+          (input['maintenance_duration_minutes'] as num?)?.toInt() ?? 0,
+      'force_update': input['force_update'] == true,
+      'min_version':
+          (input['min_version'] ?? fallbackAppVersion).toString().trim(),
+      'min_build_number':
+          (input['min_build_number'] as num?)?.toInt() ?? fallbackBuildNumber,
+      'latest_version':
+          (input['latest_version'] ?? fallbackAppVersion).toString().trim(),
+      'update_title': (input['update_title'] ?? '').toString().trim(),
+      'update_message': (input['update_message'] ?? '').toString().trim(),
+      'update_link': sanitizeUpdateUrl(
+        input['update_link']?.toString(),
+        fallback: defaultUpdateLink,
+      ),
+      'new_features': featuresList,
+      'award_event_mode': safeAwardMode,
+      'award_event_year':
+          (input['award_event_year'] as num?)?.toInt() ?? 0,
+      'share_award_url': sanitizeUpdateUrl(
+        input['share_award_url']?.toString(),
+        fallback: defaultShareAwardUrl,
+      ),
+      'announcement_enabled': input['announcement_enabled'] == true,
+      'announcement_title':
+          (input['announcement_title'] ?? '').toString().trim(),
+      'announcement_message':
+          (input['announcement_message'] ?? '').toString().trim(),
+      'updatedBy': user?.email ?? user?.uid ?? 'admin',
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+
+    await FirebaseFirestore.instance
+        .collection('app_config')
+        .doc('global')
+        .set(payload, SetOptions(merge: true));
+
+    final localCopy = Map<String, dynamic>.from(payload)
+      ..['updatedAt'] = DateTime.now().toIso8601String();
+    _applyFirestoreDocData(localCopy);
+  }
+
+  /// Clears live Firestore overrides so Firebase Remote Config / defaults take over.
+  static Future<void> resetAdminConfig() async {
+    await FirebaseFirestore.instance
+        .collection('app_config')
+        .doc('global')
+        .delete();
+    _applyFirestoreDocData(null);
+  }
+
+  static Map<String, dynamic> get maintenanceData {
     return {
       'is_maintenance': isMaintenance,
       'is_update_required': isUpdateRequired,

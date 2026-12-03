@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:nimexx/admin/config/admin_remote_config_page.dart';
 import 'package:nimexx/helper/stream_url_guard.dart';
 import 'package:nimexx/model/episode_detail.dart';
 import 'package:nimexx/model/ongoing_anime.dart';
@@ -42,6 +43,7 @@ import 'package:nimexx/widgets/episode/floating_mini_player.dart';
 import 'package:nimexx/widgets/episode/modern_episode_header.dart';
 import 'package:nimexx/widgets/hero_banner.dart';
 import 'package:nimexx/widgets/maintenance_dialog.dart';
+import 'package:nimexx/widgets/sidebar_admin.dart';
 import 'package:video_player/video_player.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -1567,6 +1569,142 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(seconds: 6));
   });
+
+  test('RemoteConfigService live admin overrides update state & admin bypass', () {
+    RemoteConfigService.resetForTesting();
+    try {
+      expect(RemoteConfigService.hasLiveOverrides, isFalse);
+      expect(RemoteConfigService.isAdminSession, isFalse);
+      expect(RemoteConfigService.announcementNotifier.value.isVisible, isFalse);
+      expect(RemoteConfigService.gateNotifier.value.isBlocked, isFalse);
+
+      RemoteConfigService.applyLiveOverridesForTesting({
+        'ylnime_api_base_url': 'https://custom-api.example.com',
+        'maintenance': true,
+        'maintenance_title': 'Server Upgrade',
+        'maintenance_reason': 'Migrasi database selesai sebentar lagi.',
+        'award_event_mode': 'on',
+        'award_event_year': 2027,
+        'share_award_url': 'https://nimexx.app/award',
+        'announcement_enabled': true,
+        'announcement_title': 'Info Rilis',
+        'announcement_message': 'Kualitas 1080p kini aktif di semua server.',
+      });
+
+      expect(RemoteConfigService.hasLiveOverrides, isTrue);
+      expect(
+        RemoteConfigService.baseUrl,
+        'https://custom-api.example.com/api/v1',
+      );
+      expect(RemoteConfigService.gateNotifier.value.isMaintenance, isTrue);
+      expect(RemoteConfigService.gateNotifier.value.title, 'Server Upgrade');
+      expect(RemoteConfigService.awardEventMode, 'on');
+      expect(RemoteConfigService.awardEventYear, 2027);
+      expect(RemoteConfigService.shareAwardUrl, 'https://nimexx.app/award');
+      expect(RemoteConfigService.announcementNotifier.value.isVisible, isTrue);
+      expect(RemoteConfigService.announcementNotifier.value.title, 'Info Rilis');
+
+      RemoteConfigService.setAdminSession(true);
+      expect(RemoteConfigService.isAdminSession, isTrue);
+      // Gate remains accurate so Admin Panel status badges & preview work.
+      expect(RemoteConfigService.gateNotifier.value.isMaintenance, isTrue);
+
+      final snap = RemoteConfigService.currentEffectiveSnapshot;
+      expect(snap['maintenance'], isTrue);
+      expect(snap['award_event_mode'], 'on');
+      expect(snap['announcement_enabled'], isTrue);
+    } finally {
+      RemoteConfigService.resetForTesting();
+    }
+
+    expect(RemoteConfigService.hasLiveOverrides, isFalse);
+    expect(RemoteConfigService.isAdminSession, isFalse);
+    expect(RemoteConfigService.announcementNotifier.value.isVisible, isFalse);
+  });
+
+  testWidgets(
+    'AdminRemoteConfigPage renders responsive layout & runs API probe',
+    (WidgetTester tester) async {
+      RemoteConfigService.resetForTesting();
+      RemoteConfigService.applyLiveOverridesForTesting({
+        'ylnime_api_base_url': 'https://ylnime-api.vercel.app/api/v1',
+        'maintenance': true,
+        'award_event_mode': 'auto',
+      });
+      RemoteConfigService.setAdminSession(true);
+      addTearDown(RemoteConfigService.resetForTesting);
+
+      // 1. Mobile layout (< 900px) with 5-tab NavigationBar
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: AdminRemoteConfigPage(
+            testHttpClient: _FakeAdminProbeHttpClient(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('Ringkasan'), findsOneWidget);
+      expect(find.text('Statistik'), findsOneWidget);
+      expect(find.text('Moderasi'), findsOneWidget);
+      expect(find.text('Pengguna'), findsOneWidget);
+      expect(find.text('Kontrol'), findsOneWidget);
+      expect(find.text('Kontrol App & Live Config'), findsOneWidget);
+      expect(
+        find.text('Sumber Aktif: Live Control Admin (Firestore)'),
+        findsOneWidget,
+      );
+      expect(find.text('Simpan & Terapkan Live'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final probeButton = find.text('Tes Koneksi API');
+      await tester.scrollUntilVisible(
+        probeButton,
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(probeButton),
+        alignment: 0.5,
+      );
+      await tester.pump();
+      await tester.tap(probeButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('HTTP 200'), findsOneWidget);
+
+      final aktifTerus = find.text('Aktif Terus');
+      await tester.scrollUntilVisible(
+        aktifTerus,
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(aktifTerus),
+        alignment: 0.5,
+      );
+      await tester.pump();
+      await tester.tap(aktifTerus);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // 2. Desktop layout (>= 900px) with permanent AdminSidebar
+      tester.view.physicalSize = const Size(1280, 820);
+      await tester.pump();
+      expect(find.byType(AdminSidebar), findsOneWidget);
+      expect(find.text('Nimexx Studio'), findsOneWidget);
+      expect(find.text('Maintenance Aktif (Bypass Admin)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _FakeRecoveryHttpClient extends http.BaseClient {
@@ -1638,6 +1776,17 @@ class _FakeArtworkHttpClient extends http.BaseClient {
     }
     final bytes = utf8.encode(body);
     return http.StreamedResponse(Stream<List<int>>.value(bytes), 200);
+  }
+}
+
+class _FakeAdminProbeHttpClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final payload = jsonEncode({'status': true, 'data': <dynamic>[]});
+    return http.StreamedResponse(
+      Stream<List<int>>.value(utf8.encode(payload)),
+      200,
+    );
   }
 }
 

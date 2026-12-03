@@ -10,6 +10,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'admin/admin_home.dart';
 import 'admin/comments/comments_management_page.dart';
+import 'admin/config/admin_remote_config_page.dart';
 import 'admin/dashboard/dashboard_overview_page.dart';
 import 'admin/statistics/statistics_page.dart';
 import 'admin/users/manajemen_users_page.dart';
@@ -159,7 +160,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         return ValueListenableBuilder<AppGateState>(
           valueListenable: RemoteConfigService.gateNotifier,
           builder: (context, gate, _) {
-            if (gate.isBlocked) {
+            if (gate.isBlocked && !RemoteConfigService.isAdminSession) {
               unawaited(ActivePlayerService.instance.controller?.pause());
               return ScaffoldMessenger(
                 child: AppGateScreen(gate: gate),
@@ -242,6 +243,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             return _guardedRoute(const StatisticsPage(), isLoggedIn);
           case '/admin/users':
             return _guardedRoute(const ManajemenUsersPage(), isLoggedIn);
+          case '/admin/config':
+            return _guardedRoute(const AdminRemoteConfigPage(), isLoggedIn);
           case '/list':
             return _guardedRoute(const AnimeListPage(), isLoggedIn);
           case '/schedule':

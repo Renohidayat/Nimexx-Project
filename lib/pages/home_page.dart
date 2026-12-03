@@ -8,6 +8,7 @@ import '../service/chat_service.dart';
 import '../service/favorite_service.dart';
 import '../service/messaging_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/completed_anime_section.dart';
@@ -188,6 +189,9 @@ class _BerandaTabWeb extends StatelessWidget {
               onSelected: (index) => _handleMenuSelected(context, index),
             ),
             const HeroBanner(),
+            const _AdminAnnouncementStrip(
+              padding: EdgeInsets.fromLTRB(60, 16, 60, 0),
+            ),
             const NimexxAwardHomeBanner(
               padding: EdgeInsets.fromLTRB(60, 20, 60, 0),
             ),
@@ -248,6 +252,9 @@ class _BerandaTabMobile extends StatelessWidget {
               _MobileHeader(onSwitchTab: onSwitchTab),
               const SizedBox(height: 12),
               const HeroBanner(),
+              const _AdminAnnouncementStrip(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+              ),
               const NimexxAwardHomeBanner(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
               ),
@@ -499,6 +506,109 @@ class _MobileHeader extends StatelessWidget {
                           ),
                       ],
                     );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AdminAnnouncementStrip extends StatefulWidget {
+  final EdgeInsetsGeometry padding;
+
+  const _AdminAnnouncementStrip({
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 0),
+  });
+
+  @override
+  State<_AdminAnnouncementStrip> createState() =>
+      _AdminAnnouncementStripState();
+}
+
+class _AdminAnnouncementStripState extends State<_AdminAnnouncementStrip> {
+  String? _dismissedKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AnnouncementState>(
+      valueListenable: RemoteConfigService.announcementNotifier,
+      builder: (context, state, _) {
+        if (!state.isVisible) return const SizedBox.shrink();
+        final signature = '${state.title}|${state.message}';
+        if (_dismissedKey == signature) return const SizedBox.shrink();
+
+        return Padding(
+          padding: widget.padding,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: NimexxColors.surface,
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+              border: Border.all(
+                color: NimexxColors.accent.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: NimexxColors.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.campaign_rounded,
+                    color: NimexxColors.accent,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (state.title.trim().isNotEmpty)
+                        Text(
+                          state.title.trim(),
+                          style: NimexxTypography.title().copyWith(
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      if (state.message.trim().isNotEmpty) ...[
+                        if (state.title.trim().isNotEmpty)
+                          const SizedBox(height: 2),
+                        Text(
+                          state.message.trim(),
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textSecondary,
+                          ).copyWith(fontSize: 12.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Tutup pengumuman',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: NimexxColors.textMuted,
+                  ),
+                  onPressed: () {
+                    setState(() => _dismissedKey = signature);
                   },
                 ),
               ],

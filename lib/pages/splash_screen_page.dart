@@ -74,6 +74,7 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
             ]);
             _resolvedBanned = results[0] as bool;
             _resolvedRole = results[1] as String?;
+            RemoteConfigService.setAdminSession(_resolvedRole == 'admin');
           }
         }(),
       ]);
@@ -131,7 +132,10 @@ class _SplashScreenPageState extends State<SplashScreenPage> {
   void _navigateToNext({bool force = false}) {
     if (_hasNavigated || !mounted) return;
     if (!force && !_sessionDone) return;
-    if (RemoteConfigService.gateNotifier.value.isBlocked) return;
+    if (RemoteConfigService.gateNotifier.value.isBlocked &&
+        !RemoteConfigService.isAdminSession) {
+      return;
+    }
     _hasNavigated = true;
     _fallbackTimer?.cancel();
 

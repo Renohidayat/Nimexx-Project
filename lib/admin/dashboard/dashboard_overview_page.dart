@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../../service/analytics_service.dart';
 import '../../service/messaging_service.dart';
+import '../../service/remote_config_service.dart';
 import '../../theme/nimexx_theme.dart';
 import '../../widgets/common/nimexx_state_view.dart';
 import '../../widgets/sidebar_admin.dart';
@@ -38,7 +39,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
     return AdminScaffold(
       currentRoute: '/admin/dashboard',
       title: 'Ringkasan & Trafik Harian',
-      subtitle: 'Pantau keaktifan pengunjung harian untuk kesiapan iklan',
+      subtitle: 'Pantau keaktifan pengunjung harian & kesehatan operasional',
       actions: [
         IconButton(
           tooltip: 'Muat ulang data',
@@ -50,8 +51,10 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
         color: NimexxColors.accentBright,
         onRefresh: () async => _refresh(),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
           children: [
+            _buildSystemConfigStrip(context),
+            const SizedBox(height: 16),
             FutureBuilder<AdsMetricsSummary>(
               future: _metricsFuture,
               builder: (context, snapshot) {
@@ -59,7 +62,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                   return Column(
                     children: [
                       NimexxStateViews.shimmerBox(height: 112, radius: 14),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                       NimexxStateViews.shimmerBox(height: 240, radius: 14),
                     ],
                   );
@@ -69,7 +72,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                   return NimexxStateViews.errorView(
                     title: 'Gagal memuat analitik harian',
                     message:
-                        'Periksa izin Firestore atau koneksi jaringan untuk membaca data analytics_daily.',
+                        'Periksa izin Firestore atau koneksi jaringan untuk membaca analytics_daily.',
                     onRetry: _refresh,
                   );
                 }
@@ -78,11 +81,11 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildPrimaryAdsMetricsRow(summary),
-                    const SizedBox(height: 20),
+                    _buildPrimaryAdsMetrics(summary),
+                    const SizedBox(height: 16),
                     _buildDailyTrendCard(summary),
-                    const SizedBox(height: 20),
-                    _buildOperationalActionsRow(context),
+                    const SizedBox(height: 16),
+                    _buildOperationalQueuesAndActions(context),
                   ],
                 );
               },
@@ -93,96 +96,214 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
     );
   }
 
-  Widget _buildPrimaryAdsMetricsRow(AdsMetricsSummary summary) {
+  Widget _buildSystemConfigStrip(BuildContext context) {
+    return ValueListenableBuilder<AppGateState>(
+      valueListenable: RemoteConfigService.gateNotifier,
+      builder: (_, gate, __) {
+        final apiUri = Uri.tryParse(RemoteConfigService.baseUrl);
+        final apiHost = (apiUri != null && apiUri.host.isNotEmpty)
+            ? apiUri.host
+            : RemoteConfigService.baseUrl;
+        final isMaint = gate.isMaintenance;
+        final isAward = RemoteConfigService.isAwardEventActive;
+        final isAnnounce = RemoteConfigService.isAnnouncementEnabled;
+
+        return InkWell(
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+          onTap: () => Navigator.pushReplacementNamed(context, '/admin/config'),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: NimexxColors.surface,
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+              border: Border.all(
+                color: isMaint
+                    ? NimexxColors.warning.withValues(alpha: 0.45)
+                    : NimexxColors.borderSubtle,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Status Konfigurasi Live',
+                      style: NimexxTypography.subtitle().copyWith(fontSize: 14),
+                    ),
+                    const Spacer(),
+                    Text(
+                      'Atur di Kontrol App',
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.accentBright,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: NimexxColors.accentBright,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _StatusPill(
+                      icon: isMaint
+                          ? Icons.construction_rounded
+                          : Icons.check_circle_outline_rounded,
+                      label: isMaint ? 'Maintenance ON' : 'Server Online',
+                      color: isMaint
+                          ? NimexxColors.warning
+                          : NimexxColors.success,
+                    ),
+                    _StatusPill(
+                      icon: Icons.dns_outlined,
+                      label: apiHost,
+                      color: NimexxColors.info,
+                    ),
+                    _StatusPill(
+                      icon: Icons.emoji_events_outlined,
+                      label:
+                          'Award Beranda: ${isAward ? "Aktif" : "Terjadwal"}',
+                      color: isAward
+                          ? NimexxColors.accentBright
+                          : NimexxColors.textSecondary,
+                    ),
+                    if (isAnnounce)
+                      const _StatusPill(
+                        icon: Icons.campaign_outlined,
+                        label: 'Pengumuman Aktif',
+                        color: NimexxColors.warning,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPrimaryAdsMetrics(AdsMetricsSummary summary) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 700;
-        final primaryCard = Container(
-          padding: const EdgeInsets.all(20),
+        final isWide = constraints.maxWidth >= 780;
+        final cols = isWide ? 4 : 2;
+        const spacing = 10.0;
+        final tileWidth = (constraints.maxWidth - (spacing * (cols - 1))) / cols;
+
+        final heroCard = Container(
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: NimexxColors.surface,
             borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
             border: Border.all(color: NimexxColors.borderSubtle),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Text(
-                'Pengunjung Aktif Hari Ini (DAU)',
-                style: NimexxTypography.caption(
-                  color: NimexxColors.textSecondary,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pengunjung Aktif Hari Ini (DAU)',
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          '${summary.dauToday}',
+                          style: NimexxTypography.displayLarge(
+                            color: NimexxColors.textPrimary,
+                          ).copyWith(fontSize: 34),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'pengguna unik',
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Est. impresi iklan hari ini: ${summary.todayAdImpressions} '
+                      '(${summary.todaySessions} sesi, ${summary.todayVideoPlays} play video)',
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    '${summary.dauToday}',
-                    style: NimexxTypography.displayLarge(
-                      color: NimexxColors.textPrimary,
-                    ).copyWith(fontSize: 34),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'pengguna unik',
-                    style: NimexxTypography.body(color: NimexxColors.textMuted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Estimasi impresi iklan hari ini: ${summary.todayAdImpressions} '
-                '(${summary.todaySessions} sesi + ${summary.todayVideoPlays} putar video)',
-                style: NimexxTypography.caption(
-                  color: NimexxColors.textSecondary,
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: NimexxColors.accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.trending_up_rounded,
+                  color: NimexxColors.accentBright,
                 ),
               ),
             ],
           ),
         );
 
-        final secondaryMetrics = Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            _MetricCell(
-              label: 'Aktif 7 Hari (WAU)',
-              value: '${summary.wau7Days}',
-            ),
-            _MetricCell(
-              label: 'Aktif 30 Hari (MAU)',
-              value: '${summary.mau30Days}',
-            ),
-            _MetricCell(
-              label: 'Stickiness (DAU/MAU)',
-              value: '${summary.stickinessPercent.toStringAsFixed(1)}%',
-            ),
-            _MetricCell(
-              label: 'Putar Video Hari Ini',
-              value: '${summary.todayVideoPlays}',
-            ),
-          ],
-        );
-
-        if (isWide) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 5, child: primaryCard),
-              const SizedBox(width: 14),
-              Expanded(flex: 6, child: secondaryMetrics),
-            ],
-          );
-        }
+        final kpis = [
+          (
+            'Aktif 7 Hari (WAU)',
+            '${summary.wau7Days}',
+            Icons.date_range_outlined,
+          ),
+          (
+            'Aktif 30 Hari (MAU)',
+            '${summary.mau30Days}',
+            Icons.calendar_month_outlined,
+          ),
+          (
+            'Stickiness (DAU/MAU)',
+            '${summary.stickinessPercent.toStringAsFixed(1)}%',
+            Icons.donut_large_outlined,
+          ),
+          (
+            'Putar Video Hari Ini',
+            '${summary.todayVideoPlays}',
+            Icons.play_circle_outline_rounded,
+          ),
+        ];
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            primaryCard,
+            heroCard,
             const SizedBox(height: 12),
-            secondaryMetrics,
+            Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                for (final item in kpis)
+                  _MetricCell(
+                    width: tileWidth,
+                    label: item.$1,
+                    value: item.$2,
+                    icon: item.$3,
+                  ),
+              ],
+            ),
           ],
         );
       },
@@ -196,7 +317,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
         : full;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: NimexxColors.surface,
         borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
@@ -212,12 +333,12 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Berapa pengunjung aktif & putar video harian ($_chartDays hari terakhir)?',
+                      'Pengunjung Aktif & Putar Video ($_chartDays Hari)',
                       style: NimexxTypography.subtitle(),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Sumber langsung koleksi analytics_daily untuk metrik iklan',
+                      'Sumber langsung analytics_daily untuk evaluasi impresi iklan',
                       style: NimexxTypography.caption(
                         color: NimexxColors.textMuted,
                       ),
@@ -229,6 +350,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                 segments: const [
                   ButtonSegment(value: 7, label: Text('7H')),
                   ButtonSegment(value: 14, label: Text('14H')),
+                  ButtonSegment(value: 30, label: Text('30H')),
                 ],
                 selected: {_chartDays},
                 onSelectionChanged: (sel) =>
@@ -236,7 +358,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
           if (series.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -253,6 +375,23 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
               height: 220,
               child: BarChart(
                 BarChartData(
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (_) => NimexxColors.surfaceElevated,
+                      getTooltipItem: (group, _, rod, rodIdx) {
+                        final pt = series[group.x];
+                        final kind = rodIdx == 0 ? 'DAU' : 'Play';
+                        return BarTooltipItem(
+                          '${pt.dateKey}\n$kind: ${rod.toY.toInt()}',
+                          const TextStyle(
+                            color: NimexxColors.textPrimary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                   gridData: FlGridData(
                     show: true,
                     drawVerticalLine: false,
@@ -290,6 +429,11 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                           if (idx < 0 || idx >= series.length) {
                             return const SizedBox.shrink();
                           }
+                          if (series.length > 10 &&
+                              idx % 3 != 0 &&
+                              idx != series.length - 1) {
+                            return const SizedBox.shrink();
+                          }
                           final rawDate = series[idx].dateKey;
                           final shortLabel = rawDate.length >= 10
                               ? rawDate.substring(5)
@@ -316,7 +460,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                       barRods: [
                         BarChartRodData(
                           toY: pt.dau.toDouble(),
-                          width: 10,
+                          width: series.length > 14 ? 6 : 9,
                           color: NimexxColors.accentBright,
                           borderRadius: const BorderRadius.vertical(
                             top: Radius.circular(4),
@@ -324,7 +468,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
                         ),
                         BarChartRodData(
                           toY: pt.videoPlays.toDouble(),
-                          width: 10,
+                          width: series.length > 14 ? 6 : 9,
                           color: NimexxColors.info,
                           borderRadius: const BorderRadius.vertical(
                             top: Radius.circular(4),
@@ -338,13 +482,14 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
             ),
           if (series.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Row(
+            const Wrap(
+              spacing: 16,
+              runSpacing: 6,
               children: [
                 _LegendDot(
                   color: NimexxColors.accentBright,
                   label: 'DAU (Pengunjung Unik)',
                 ),
-                const SizedBox(width: 16),
                 _LegendDot(
                   color: NimexxColors.info,
                   label: 'Pemutaran Video',
@@ -357,7 +502,7 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
     );
   }
 
-  Widget _buildOperationalActionsRow(BuildContext context) {
+  Widget _buildOperationalQueuesAndActions(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('stream_reports')
@@ -372,43 +517,107 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
               .snapshots(),
           builder: (context, commentSnap) {
             final commentReports = commentSnap.data?.docs.length ?? 0;
-            return Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: NimexxColors.surface,
-                borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
-                border: Border.all(color: NimexxColors.borderSubtle),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Antrean Operasional',
-                            style: NimexxTypography.subtitle()),
-                        const SizedBox(height: 4),
-                        Text(
-                          '$brokenCount laporan stream rusak • $commentReports laporan komentar menunggu peninjauan.',
-                          style: NimexxTypography.caption(
-                            color: NimexxColors.textSecondary,
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('telemetry_events')
+                  .limit(50)
+                  .snapshots(),
+              builder: (context, telSnap) {
+                final telCount = telSnap.data?.docs.length ?? 0;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: NimexxColors.surface,
+                        borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+                        border: Border.all(color: NimexxColors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Antrean Operasional',
+                                  style: NimexxTypography.subtitle(),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$brokenCount stream rusak • $commentReports komentar terlapor • $telCount log telemetri',
+                                  style: NimexxTypography.caption(
+                                    color: NimexxColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          ElevatedButton(
+                            onPressed: () => Navigator.pushReplacementNamed(
+                              context,
+                              '/admin/comments',
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: NimexxColors.accent,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: const Text('Tinjau'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: () =>
-                        Navigator.pushReplacementNamed(context, '/admin/comments'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: NimexxColors.accent,
-                      foregroundColor: Colors.white,
+                    const SizedBox(height: 12),
+                    LayoutBuilder(
+                      builder: (_, constraints) {
+                        final isWide = constraints.maxWidth >= 600;
+                        const spacing = 10.0;
+                        final w = isWide
+                            ? (constraints.maxWidth - spacing * 2) / 3
+                            : constraints.maxWidth;
+                        return Wrap(
+                          spacing: spacing,
+                          runSpacing: spacing,
+                          children: [
+                            _QuickActionCard(
+                              width: w,
+                              icon: Icons.tune_rounded,
+                              title: 'Kontrol App & Config',
+                              subtitle: 'Maintenance, Versi, API, & Award',
+                              onTap: () => Navigator.pushReplacementNamed(
+                                context,
+                                '/admin/config',
+                              ),
+                            ),
+                            _QuickActionCard(
+                              width: w,
+                              icon: Icons.bar_chart_rounded,
+                              title: 'Kesiapan Ads & Data',
+                              subtitle: 'Grafik impresi & log 30 hari',
+                              onTap: () => Navigator.pushReplacementNamed(
+                                context,
+                                '/admin/statistics',
+                              ),
+                            ),
+                            _QuickActionCard(
+                              width: w,
+                              icon: Icons.people_rounded,
+                              title: 'Manajemen Pengguna',
+                              subtitle: 'Kelola role admin & blokir akun',
+                              onTap: () => Navigator.pushReplacementNamed(
+                                context,
+                                '/admin/users',
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                    child: const Text('Buka Moderasi'),
-                  ),
-                ],
-              ),
+                  ],
+                );
+              },
             );
           },
         );
@@ -417,16 +626,62 @@ class _DashboardOverviewPageState extends State<DashboardOverviewPage> {
   }
 }
 
-class _MetricCell extends StatelessWidget {
+class _StatusPill extends StatelessWidget {
+  final IconData icon;
   final String label;
-  final String value;
+  final Color color;
 
-  const _MetricCell({required this.label, required this.value});
+  const _StatusPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 162,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.32)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MetricCell extends StatelessWidget {
+  final double width;
+  final String label;
+  final String value;
+  final IconData icon;
+
+  const _MetricCell({
+    required this.width,
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: NimexxColors.surface,
@@ -436,19 +691,102 @@ class _MetricCell extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: NimexxTypography.caption(color: NimexxColors.textSecondary),
+          Row(
+            children: [
+              Icon(icon, size: 15, color: NimexxColors.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NimexxTypography.caption(
+                    color: NimexxColors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             value,
             style: NimexxTypography.numeric(
-              fontSize: 20,
+              fontSize: 22,
               color: NimexxColors.textPrimary,
             ).copyWith(fontWeight: FontWeight.w700),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickActionCard extends StatelessWidget {
+  final double width;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _QuickActionCard({
+    required this.width,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: NimexxColors.surface,
+      borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+        child: Container(
+          width: width,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+            border: Border.all(color: NimexxColors.borderSubtle),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: NimexxColors.surfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: NimexxColors.accentBright),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NimexxTypography.subtitle().copyWith(fontSize: 13.5),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NimexxTypography.caption(
+                        color: NimexxColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
