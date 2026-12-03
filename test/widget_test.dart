@@ -2001,35 +2001,57 @@ void main() {
   );
 
   test(
-    'RecentlyCompletedService.mergeSources excludes active ongoing and deduplicates trailing slashes',
+    'RecentlyCompletedService.mergeSources excludes older-year archives and deduplicates trailing slashes',
     () {
-      OngoingAnime mk(String title, String ep) => OngoingAnime(
+      OngoingAnime mk(String title, String ep, {String year = '2026'}) =>
+          OngoingAnime(
             title: title,
             thumb: '',
             endpoint: ep,
             totalEpisode: 'Tamat · 12 Eps',
-            updatedOn: 'Baru Tamat',
+            updatedOn: year.isEmpty ? 'Baru Tamat' : 'Selesai $year',
           );
 
       final merged = RecentlyCompletedService.mergeSources(
         firestoreItems: [mk('Frieren S2', 'frieren-s2/')],
         apiItems: [
           mk('Frieren S2 Duplicate', 'frieren-s2'),
+          mk('Old 2022 Series', 'komisan-2022', year: '2022'),
+          mk('Old 2004 Classic', 'nanoha-2004', year: '2004'),
           mk('Still Airing', 'still-airing/'),
           mk('Nige Jouzu S2', 'nige-jouzu-s2'),
         ],
         anilistItems: [
-          mk('ReZero S4', 'rezero-s4'),
+          mk('Clevatess II', 'clevatess-s2'),
+          mk('Hell Mode S2', 'hell-mode-s2'),
+          mk('Seihantai S2', 'seihantai-s2'),
           mk('Nige Jouzu Dup', 'nige-jouzu-s2/'),
         ],
-        catalogBackfill: [mk('Backfill Anime', 'backfill-anime')],
+        catalogBackfill: [mk('Archive Filler', 'archive-filler', year: '2021')],
         ongoingNormalizedSlugs: {'still-airing'},
+        referenceYear: 2026,
       );
 
       expect(
         merged.map((e) => e.endpoint).toList(),
-        ['frieren-s2/', 'nige-jouzu-s2', 'rezero-s4', 'backfill-anime'],
+        [
+          'frieren-s2/',
+          'nige-jouzu-s2',
+          'clevatess-s2',
+          'hell-mode-s2',
+          'seihantai-s2',
+        ],
       );
+
+      // Season-number preference picks exact Season 2 over Season 1 when available
+      final sequelHit = AniListDiscoveryService.findBestCatalogMatch(
+        ['Hell Mode 2nd Season'],
+        [
+          (endpoint: 'hell-mode-s1', title: 'Hell Mode', thumb: ''),
+          (endpoint: 'hell-mode-s2', title: 'Hell Mode Season 2', thumb: ''),
+        ],
+      );
+      expect(sequelHit?.endpoint, 'hell-mode-s2');
     },
   );
 

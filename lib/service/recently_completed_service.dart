@@ -6,14 +6,14 @@ import '../model/ongoing_anime.dart';
 import 'anilist_discovery_service.dart';
 import 'anime_service.dart';
 
-/// Aggregates ex-ongoing anime that recently finished airing by combining
-/// live cron transitions (`recently_completed_anime` Firestore), YLnime's
-/// `/api/v1/recently-completed` endpoint, and AniList seasonal FINISHED matches.
+/// Aggregates current-year ex-ongoing series that recently finished airing by
+/// combining live `(End)` transitions (`recently_completed_anime` Firestore),
+/// YLnime `/api/v1/recently-completed`, and detail-verified AniList matches.
 class RecentlyCompletedService {
   RecentlyCompletedService._();
   static final RecentlyCompletedService instance = RecentlyCompletedService._();
 
-  static const String _cacheKey = 'recently_completed_anime_v1';
+  static const String _cacheKey = 'recently_completed_anime_v2';
   static const int _ttlMs = 3 * 60 * 60 * 1000;
 
   final AnimeService _animeService = AnimeService();
@@ -21,6 +21,11 @@ class RecentlyCompletedService {
 
   static String normalizeSlug(String raw) =>
       raw.replaceAll(RegExp(r'/+$'), '').trim().toLowerCase();
+
+  static int extractYear(String raw) {
+    final m = RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch(raw);
+    return m != null ? int.tryParse(m.group(1)!) ?? 0 : 0;
+  }
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -31,9 +36,12 @@ class RecentlyCompletedService {
     required List<OngoingAnime> anilistItems,
     List<OngoingAnime> catalogBackfill = const <OngoingAnime>[],
     Set<String> ongoingNormalizedSlugs = const <String>{},
+    int? referenceYear,
   }) {
+    final currentYear = referenceYear ?? DateTime.now().year;
+    final minAcceptableYear = currentYear - 1;
     final seen = <String>{};
-    final out = <OngoingAnime>[];
+    final collected = <({OngoingAnime item, int year})>[];
 
     void addAll(List<OngoingAnime> source) {
       for (final item in source) {
@@ -44,17 +52,25 @@ class RecentlyCompletedService {
             !seen.add(norm)) {
           continue;
         }
-        out.add(item);
+        final yr = extractYear(item.updatedOn);
+        if (yr > 0 && yr < minAcceptableYear) continue;
+        collected.add((item: item, year: yr));
       }
     }
 
     addAll(firestoreItems);
     addAll(apiItems);
     addAll(anilistItems);
-    if (out.length < 8) {
+    if (collected.isEmpty && catalogBackfill.isNotEmpty) {
       addAll(catalogBackfill);
     }
-    return out;
+
+    final currentYearOnly =
+        collected.where((e) => e.year >= currentYear).toList();
+    if (currentYearOnly.length >= 4) {
+      return currentYearOnly.map((e) => e.item).toList();
+    }
+    return collected.map((e) => e.item).toList();
   }
 
   Future<List<OngoingAnime>> _loadFromFirestore() async {
@@ -130,7 +146,7 @@ class RecentlyCompletedService {
     } catch (_) {}
   }
 
-  /// Fetches recently completed ex-ongoing series from cache or live sources.
+  /// Fetches current-year ex-ongoing recently completed series from cache or live sources.
   Future<List<OngoingAnime>> fetchRecentlyCompleted({
     bool forceRefresh = false,
   }) async {
@@ -139,19 +155,11 @@ class RecentlyCompletedService {
       if (cached != null) return cached;
     }
 
-    final ongoingList = await _animeService
-        .fetchOngoingAnime(1)
-        .catchError((_) => <OngoingAnime>[]);
-    final ongoingSlugs = ongoingList
-        .map((a) => normalizeSlug(a.endpoint))
-        .where((s) => s.isNotEmpty)
-        .toSet();
-
     final results = await Future.wait([
       _loadFromFirestore(),
       _animeService.fetchRecentlyCompletedAnime(forceRefresh: forceRefresh),
       _discoveryService
-          .fetchRecentlyFinishedTvAnime(excludeNormalizedSlugs: ongoingSlugs)
+          .fetchRecentlyFinishedTvAnime()
           .catchError((_) => <DiscoveryAnimeCard>[]),
     ]);
 
@@ -178,23 +186,10 @@ class RecentlyCompletedService {
         })
         .toList();
 
-    List<OngoingAnime> catalogBackfill = const [];
-    if (firestoreItems.length + apiItems.length + anilistItems.length < 8) {
-      try {
-        final rawCompleted = await _animeService.fetchCompletedAnime(1);
-        catalogBackfill = rawCompleted.where((a) {
-          final meta = a.totalEpisode.toLowerCase();
-          return !meta.contains(' 1 eps') && !meta.startsWith('1 eps');
-        }).toList();
-      } catch (_) {}
-    }
-
     final merged = mergeSources(
       firestoreItems: firestoreItems,
       apiItems: apiItems,
       anilistItems: anilistItems,
-      catalogBackfill: catalogBackfill,
-      ongoingNormalizedSlugs: ongoingSlugs,
     );
 
     if (merged.isNotEmpty) {

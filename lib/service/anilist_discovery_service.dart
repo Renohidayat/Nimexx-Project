@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
+import '../model/anime_detail.dart';
 import '../model/ongoing_anime.dart';
 import 'anime_service.dart';
 
@@ -237,6 +238,38 @@ class AniListDiscoveryService {
     return (2.0 * overlap) / (tokA.length + tokB.length);
   }
 
+  /// Extracts sequel/season number (`2nd Season`, `Season 2`, `II`, trailing `2`), defaulting to 1.
+  static int extractSeasonNumber(String raw) {
+    final lower = raw.toLowerCase();
+    final explicit = RegExp(
+      r'\b(?:season|part|cour)\s*(\d+)\b|\b(\d+)(?:st|nd|rd|th)\s+season\b|\bs(\d+)\b',
+    ).firstMatch(lower);
+    if (explicit != null) {
+      for (var g = 1; g <= explicit.groupCount; g++) {
+        final v = int.tryParse(explicit.group(g) ?? '');
+        if (v != null && v >= 1) return v;
+      }
+    }
+    final roman = RegExp(r'\b(ii|iii|iv|v)\b(?:\s*:|\s*$)').firstMatch(lower);
+    if (roman != null) {
+      switch (roman.group(1)) {
+        case 'ii':
+          return 2;
+        case 'iii':
+          return 3;
+        case 'iv':
+          return 4;
+        case 'v':
+          return 5;
+      }
+    }
+    final trailingNum = RegExp(r'\s([2-9])\s*$').firstMatch(lower);
+    if (trailingNum != null) {
+      return int.tryParse(trailingNum.group(1)!) ?? 1;
+    }
+    return 1;
+  }
+
   /// Finds the best matching item from a YLnime catalog list for a discovery item.
   static ({String endpoint, String title, String thumb})? findBestCatalogMatch(
     List<String> candidateTitles,
@@ -246,10 +279,19 @@ class AniListDiscoveryService {
     double bestScore = 0.0;
 
     for (final item in catalog) {
+      final itemSeason = extractSeasonNumber(item.title);
       for (final cand in candidateTitles) {
-        final s = titleSimilarity(cand, item.title);
-        if (s > bestScore) {
-          bestScore = s;
+        final base = titleSimilarity(cand, item.title);
+        if (base < 0.65) continue;
+        final candSeason = extractSeasonNumber(cand);
+        double adjusted = base;
+        if (candSeason > 1) {
+          adjusted += (candSeason == itemSeason) ? 0.12 : -0.10;
+        } else if (itemSeason > 1) {
+          adjusted -= 0.10;
+        }
+        if (adjusted > bestScore) {
+          bestScore = adjusted;
           best = item;
         }
       }
@@ -530,17 +572,46 @@ class AniListDiscoveryService {
     return playable.take(3).toList();
   }
 
-  /// Queries AniList for recently finished seasonal Japanese TV/ONA series and matches
-  /// them to playable YLnime entries, excluding any still-ongoing series.
+  static bool _isFinishedYlnimeDetail(AnimeDetail detail, int minYear) {
+    final statusLower = detail.detail
+        .firstWhere(
+          (r) => r.toLowerCase().startsWith('status:'),
+          orElse: () => '',
+        )
+        .toLowerCase();
+    final typeLower = detail.detail
+        .firstWhere(
+          (r) => r.toLowerCase().startsWith('tipe:'),
+          orElse: () => '',
+        )
+        .toLowerCase();
+    final yearRow = detail.detail.firstWhere(
+      (r) => r.toLowerCase().startsWith('tahun'),
+      orElse: () => '',
+    );
+    final yearMatch = RegExp(r'\b(19\d{2}|20\d{2})\b').firstMatch(yearRow);
+    final parsedYear =
+        yearMatch != null ? int.tryParse(yearMatch.group(1)!) ?? 0 : 0;
+
+    if (parsedYear < minYear || typeLower.contains('movie')) return false;
+    if (detail.episodes.length <= 1) return false;
+
+    final lastEpTitle = detail.episodes.first.title.toLowerCase();
+    final hasEndMarker =
+        RegExp(r'\((end|tamat)\)|\btamat\b').hasMatch(lastEpTitle);
+    return statusLower.contains('completed') || hasEndMarker;
+  }
+
+  /// Queries AniList for recently finished seasonal Japanese TV/ONA series and
+  /// verifies each matched YLnime detail page for current-year completion / `(End)`.
   Future<List<DiscoveryAnimeCard>> fetchRecentlyFinishedTvAnime({
     Set<String> excludeNormalizedSlugs = const <String>{},
     DateTime? now,
   }) async {
     final dt = now ?? DateTime.now();
+    final minYear = dt.month <= 2 ? dt.year - 1 : dt.year;
     final endFuzzy = dt.year * 10000 + dt.month * 100 + dt.day;
-    final startDt = dt.subtract(const Duration(days: 240));
-    final startFuzzy = startDt.year * 10000 + startDt.month * 100 + startDt.day;
-    final cacheKey = 'anilist_recently_finished_${dt.year}_${dt.month}_v1';
+    final cacheKey = 'anilist_recently_finished_${dt.year}_${dt.month}_v2';
 
     if (Hive.isBoxOpen('api_cache')) {
       final raw = Hive.box('api_cache').get(cacheKey);
@@ -551,30 +622,23 @@ class AniListDiscoveryService {
         final cached = (raw['items'] as List)
             .whereType<Map>()
             .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
-            .where((c) {
-              if (!c.isPlayableOnYlnime) return false;
-              final norm = (c.ylnimeEndpoint ?? '')
-                  .replaceAll(RegExp(r'/+$'), '')
-                  .trim()
-                  .toLowerCase();
-              return !excludeNormalizedSlugs.contains(norm);
-            })
+            .where((c) => c.isPlayableOnYlnime)
             .toList();
         if (cached.isNotEmpty) return cached;
       }
     }
 
     const query = r'''
-      query ($end: FuzzyDateInt, $start: FuzzyDateInt) {
-        Page(page: 1, perPage: 20) {
+      query ($end: FuzzyDateInt, $year: Int) {
+        Page(page: 1, perPage: 25) {
           media(
             type: ANIME,
             countryOfOrigin: "JP",
             status: FINISHED,
             format_in: [TV, TV_SHORT, ONA],
+            seasonYear: $year,
             episodes_greater: 4,
             endDate_lesser: $end,
-            endDate_greater: $start,
             sort: [END_DATE_DESC, POPULARITY_DESC]
           ) {
             id
@@ -601,7 +665,7 @@ class AniListDiscoveryService {
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
               'query': query,
-              'variables': {'end': endFuzzy, 'start': startFuzzy},
+              'variables': {'end': endFuzzy, 'year': dt.year},
             }),
           )
           .timeout(const Duration(seconds: 6));
@@ -618,17 +682,51 @@ class AniListDiscoveryService {
 
     final matched = await _matchCardsAgainstYlnime(
       rawCards,
-      maxRemoteLookups: 8,
-      targetCount: 16,
-      excludeNormalizedSlugs: excludeNormalizedSlugs,
+      maxRemoteLookups: 18,
+      targetCount: 18,
     );
 
-    if (matched.isNotEmpty && Hive.isBoxOpen('api_cache')) {
+    final verified = <DiscoveryAnimeCard>[];
+    if (matched.isNotEmpty) {
+      final checks = await Future.wait(
+        matched.take(16).map((card) async {
+          final ep = card.ylnimeEndpoint;
+          if (ep == null || ep.isEmpty) return null;
+          try {
+            final detail = await _animeService
+                .fetchAnimeDetail(ep)
+                .timeout(const Duration(seconds: 5));
+            if (!_isFinishedYlnimeDetail(detail, minYear)) return null;
+            return DiscoveryAnimeCard(
+              anilistId: card.anilistId,
+              title: card.title,
+              altTitles: card.altTitles,
+              imageUrl: detail.thumb.isNotEmpty ? detail.thumb : card.imageUrl,
+              bannerUrl: card.bannerUrl,
+              score: card.score,
+              seasonLabel: card.seasonLabel,
+              genres: card.genres,
+              episodeCount: detail.episodes.length,
+              endDateLabel: card.endDateLabel,
+              ylnimeEndpoint: detail.slug.isNotEmpty ? detail.slug : ep,
+              ylnimeTitle: detail.title.isNotEmpty ? detail.title : card.ylnimeTitle,
+            );
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (final item in checks) {
+        if (item != null) verified.add(item);
+      }
+    }
+
+    if (verified.isNotEmpty && Hive.isBoxOpen('api_cache')) {
       await Hive.box('api_cache').put(cacheKey, {
         'ts': DateTime.now().millisecondsSinceEpoch,
-        'items': matched.map((e) => e.toCacheMap()).toList(),
+        'items': verified.map((e) => e.toCacheMap()).toList(),
       });
     }
-    return matched;
+    return verified;
   }
 }
