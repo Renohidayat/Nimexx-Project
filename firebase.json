@@ -4,7 +4,7 @@
       "android": {
         "default": {
           "projectId": "nimexxx-77c82",
-          "appId": "1:853090632109:android:56c4228b579ff9ab556124",
+          "appId": "1:853090632109:android:f08bfb0081933907556124",
           "fileOutput": "android/app/google-services.json"
         }
       },
@@ -12,7 +12,7 @@
         "lib/firebase_options.dart": {
           "projectId": "nimexxx-77c82",
           "configurations": {
-            "android": "1:853090632109:android:56c4228b579ff9ab556124",
+            "android": "1:853090632109:android:f08bfb0081933907556124",
             "web": "1:853090632109:web:8e1b3a478aec82e8556124"
           }
         }

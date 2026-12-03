@@ -131,8 +131,8 @@ class AppGateState {
 class RemoteConfigService {
   static const String _defaultApiUrl = 'https://ylnime-api.vercel.app/api/v1';
   static const String defaultUpdateLink =
-      'https://play.google.com/store/apps/details?id=com.rennv.nimexxv2';
-  static const String defaultShareAwardUrl = 'https://nimexxx-77c82.web.app/award';
+      'https://apkpure.com/p/id.nimexx.app';
+  static const String defaultShareAwardUrl = 'https://nimexx.web.app/award';
   static const String fallbackAppVersion = '1.0.0';
   static const int fallbackBuildNumber = 1;
   static const String _liveCacheKey = 'app_config_live_overrides_v1';

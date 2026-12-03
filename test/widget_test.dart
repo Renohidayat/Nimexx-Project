@@ -1508,7 +1508,7 @@ void main() {
       shareUrl: RemoteConfigService.shareAwardUrl,
     );
     expect(shareText, contains('Nimexx Award 2026'));
-    expect(shareText, contains('https://nimexxx-77c82.web.app/award'));
+    expect(shareText, contains('https://nimexx.web.app/award'));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1883,8 +1883,11 @@ void main() {
     () {
       expect(
         DefaultFirebaseOptions.android.appId,
-        '1:853090632109:android:56c4228b579ff9ab556124',
+        '1:853090632109:android:f08bfb0081933907556124',
       );
+      final gradleKts =
+          File('android/app/build.gradle.kts').readAsStringSync();
+      expect(gradleKts, contains('applicationId = "id.nimexx.app"'));
       final manifest =
           File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
       expect(manifest, contains('android.permission.USE_BIOMETRIC'));

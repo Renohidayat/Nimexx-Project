@@ -34,7 +34,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.rennv.nimexxv2"
+        applicationId = "id.nimexx.app"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

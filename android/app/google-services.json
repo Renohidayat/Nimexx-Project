@@ -88,6 +88,59 @@
           }
         },
         {
+          "client_id": "853090632109-l2ag5ql60jtti07hf5s5b5v49o3fnaue.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.rennv.nimexxv2",
+            "certificate_hash": "3eb35c57fbcd0447ac7704c8ae280170742d9a20"
+          }
+        },
+        {
+          "client_id": "853090632109-ssnil1on3jmgnbh7cu5i7sj65dhmcahk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD8I7KJ9yyerIwQ-LxhPevRQt-XZ5MX7NE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "853090632109-ssnil1on3jmgnbh7cu5i7sj65dhmcahk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:853090632109:android:f08bfb0081933907556124",
+        "android_client_info": {
+          "package_name": "id.nimexx.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "853090632109-9fl6k3pcq92gvtrhkl2ea31540gugnr6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.nimexx.app",
+            "certificate_hash": "856a8e42f9f7cb38de751c05b3b59a551829772d"
+          }
+        },
+        {
+          "client_id": "853090632109-afa5hivljvf4vqt9mp4aodhfoinlfep6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.nimexx.app",
+            "certificate_hash": "3eb35c57fbcd0447ac7704c8ae280170742d9a20"
+          }
+        },
+        {
           "client_id": "853090632109-ssnil1on3jmgnbh7cu5i7sj65dhmcahk.apps.googleusercontent.com",
           "client_type": 3
         }
