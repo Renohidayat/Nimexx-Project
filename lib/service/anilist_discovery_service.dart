@@ -15,6 +15,8 @@ class DiscoveryAnimeCard {
   final double? score;
   final String seasonLabel;
   final List<String> genres;
+  final int? episodeCount;
+  final String endDateLabel;
   final String? ylnimeEndpoint;
   final String? ylnimeTitle;
 
@@ -27,6 +29,8 @@ class DiscoveryAnimeCard {
     this.score,
     this.seasonLabel = '',
     this.genres = const [],
+    this.episodeCount,
+    this.endDateLabel = '',
     this.ylnimeEndpoint,
     this.ylnimeTitle,
   });
@@ -47,6 +51,8 @@ class DiscoveryAnimeCard {
       score: score,
       seasonLabel: seasonLabel,
       genres: genres,
+      episodeCount: episodeCount,
+      endDateLabel: endDateLabel,
       ylnimeEndpoint: ylnimeEndpoint ?? this.ylnimeEndpoint,
       ylnimeTitle: ylnimeTitle ?? this.ylnimeTitle,
     );
@@ -68,6 +74,8 @@ class DiscoveryAnimeCard {
           ? seasonLabel.split(' ').last
           : '',
       'genres': genres,
+      if (episodeCount != null) 'episodes': episodeCount,
+      if (endDateLabel.isNotEmpty) 'endDateLabel': endDateLabel,
       if (ylnimeEndpoint != null) 'ylnimeEndpoint': ylnimeEndpoint,
       if (ylnimeTitle != null) 'ylnimeTitle': ylnimeTitle,
     };
@@ -79,6 +87,18 @@ class DiscoveryAnimeCard {
     final rawScore = m['meanScore'];
     final int? scoreInt =
         rawScore is int ? rawScore : int.tryParse((rawScore ?? '').toString());
+    final rawEps = m['episodes'];
+    final int? epCount =
+        rawEps is int ? rawEps : int.tryParse((rawEps ?? '').toString());
+    final endMap = m['endDate'] is Map ? m['endDate'] as Map : const {};
+    final endYear = endMap['year'];
+    final endMonth = endMap['month'];
+    final endDay = endMap['day'];
+    final computedEndDate = (m['endDateLabel'] ?? '').toString().trim().isNotEmpty
+        ? m['endDateLabel'].toString().trim()
+        : (endYear != null && endMonth != null && endDay != null
+            ? '$endDay/$endMonth/$endYear'
+            : '');
     final gList = m['genres'] is List
         ? (m['genres'] as List).map((e) => e.toString()).toList()
         : const <String>[];
@@ -111,6 +131,8 @@ class DiscoveryAnimeCard {
       seasonLabel:
           season.isNotEmpty && year.isNotEmpty ? '$season $year' : year,
       genres: gList,
+      episodeCount: epCount,
+      endDateLabel: computedEndDate,
       ylnimeEndpoint: rawEp.isNotEmpty ? rawEp : null,
       ylnimeTitle: rawYt.isNotEmpty ? rawYt : null,
     );
@@ -261,16 +283,22 @@ class AniListDiscoveryService {
     List<DiscoveryAnimeCard> cards, {
     int maxRemoteLookups = 5,
     int targetCount = 12,
+    Set<String> excludeNormalizedSlugs = const <String>{},
   }) async {
     final catalog = await _loadYlnimeCatalog();
     final matched = <DiscoveryAnimeCard>[];
     final seenEndpoints = <String>{};
     final unmatched = <DiscoveryAnimeCard>[];
 
+    String normSlug(String ep) => ep.replaceAll(RegExp(r'/+$'), '').trim().toLowerCase();
+
     for (final card in cards) {
       final titles = [card.title, ...card.altTitles];
       final hit = findBestCatalogMatch(titles, catalog);
-      if (hit != null && seenEndpoints.add(hit.endpoint)) {
+      final hitNorm = hit != null ? normSlug(hit.endpoint) : '';
+      if (hit != null &&
+          !excludeNormalizedSlugs.contains(hitNorm) &&
+          seenEndpoints.add(hit.endpoint)) {
         matched.add(
           card.copyWith(
             ylnimeEndpoint: hit.endpoint,
@@ -300,7 +328,10 @@ class AniListDiscoveryService {
               [card.title, ...card.altTitles],
               miniCatalog,
             );
-            if (hit == null) return null;
+            if (hit == null ||
+                excludeNormalizedSlugs.contains(normSlug(hit.endpoint))) {
+              return null;
+            }
             return card.copyWith(
               ylnimeEndpoint: hit.endpoint,
               ylnimeTitle: hit.title,
@@ -497,5 +528,107 @@ class AniListDiscoveryService {
     }
 
     return playable.take(3).toList();
+  }
+
+  /// Queries AniList for recently finished seasonal Japanese TV/ONA series and matches
+  /// them to playable YLnime entries, excluding any still-ongoing series.
+  Future<List<DiscoveryAnimeCard>> fetchRecentlyFinishedTvAnime({
+    Set<String> excludeNormalizedSlugs = const <String>{},
+    DateTime? now,
+  }) async {
+    final dt = now ?? DateTime.now();
+    final endFuzzy = dt.year * 10000 + dt.month * 100 + dt.day;
+    final startDt = dt.subtract(const Duration(days: 240));
+    final startFuzzy = startDt.year * 10000 + startDt.month * 100 + startDt.day;
+    final cacheKey = 'anilist_recently_finished_${dt.year}_${dt.month}_v1';
+
+    if (Hive.isBoxOpen('api_cache')) {
+      final raw = Hive.box('api_cache').get(cacheKey);
+      if (raw is Map &&
+          DateTime.now().millisecondsSinceEpoch - (raw['ts'] as int? ?? 0) <
+              _ttlMs &&
+          raw['items'] is List) {
+        final cached = (raw['items'] as List)
+            .whereType<Map>()
+            .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
+            .where((c) {
+              if (!c.isPlayableOnYlnime) return false;
+              final norm = (c.ylnimeEndpoint ?? '')
+                  .replaceAll(RegExp(r'/+$'), '')
+                  .trim()
+                  .toLowerCase();
+              return !excludeNormalizedSlugs.contains(norm);
+            })
+            .toList();
+        if (cached.isNotEmpty) return cached;
+      }
+    }
+
+    const query = r'''
+      query ($end: FuzzyDateInt, $start: FuzzyDateInt) {
+        Page(page: 1, perPage: 20) {
+          media(
+            type: ANIME,
+            countryOfOrigin: "JP",
+            status: FINISHED,
+            format_in: [TV, TV_SHORT, ONA],
+            episodes_greater: 4,
+            endDate_lesser: $end,
+            endDate_greater: $start,
+            sort: [END_DATE_DESC, POPULARITY_DESC]
+          ) {
+            id
+            title { romaji english }
+            synonyms
+            bannerImage
+            coverImage { extraLarge large }
+            meanScore
+            episodes
+            endDate { year month day }
+            season
+            seasonYear
+            genres
+          }
+        }
+      }
+    ''';
+
+    List<DiscoveryAnimeCard> rawCards = const [];
+    try {
+      final res = await http
+          .post(
+            Uri.parse(_endpoint),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'query': query,
+              'variables': {'end': endFuzzy, 'start': startFuzzy},
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final media = jsonDecode(res.body)?['data']?['Page']?['media'];
+        if (media is List) {
+          rawCards = media
+              .whereType<Map>()
+              .map((e) => DiscoveryAnimeCard.fromAniList(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
+    } catch (_) {}
+
+    final matched = await _matchCardsAgainstYlnime(
+      rawCards,
+      maxRemoteLookups: 8,
+      targetCount: 16,
+      excludeNormalizedSlugs: excludeNormalizedSlugs,
+    );
+
+    if (matched.isNotEmpty && Hive.isBoxOpen('api_cache')) {
+      await Hive.box('api_cache').put(cacheKey, {
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'items': matched.map((e) => e.toCacheMap()).toList(),
+      });
+    }
+    return matched;
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../model/ongoing_anime.dart';
 import '../service/anime_service.dart';
+import '../service/recently_completed_service.dart';
 import '../service/remote_config_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/anime_loading_screens.dart';
@@ -13,8 +14,13 @@ import 'anime_detail_page.dart';
 
 class CompletedAnimePage extends StatefulWidget {
   final bool embedded;
+  final int initialFilter;
 
-  const CompletedAnimePage({super.key, this.embedded = false});
+  const CompletedAnimePage({
+    super.key,
+    this.embedded = false,
+    this.initialFilter = 0,
+  });
 
   @override
   State<CompletedAnimePage> createState() => _CompletedAnimePageState();
@@ -23,6 +29,9 @@ class CompletedAnimePage extends StatefulWidget {
 class _CompletedAnimePageState extends State<CompletedAnimePage> {
   final Map<int, List<OngoingAnime>> _cache = {};
   final Map<int, bool> _hasNextCache = {};
+  List<OngoingAnime>? _recentCache;
+  List<OngoingAnime>? _movieCache;
+  late int _filterMode; // 0: Baru Tamat (Ex-Ongoing), 1: Semua Tamat, 2: Movie
   int _page = 1;
   bool _hasNext = true;
   bool _busy = false;
@@ -32,7 +41,79 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
   @override
   void initState() {
     super.initState();
-    _load(_page, notify: false);
+    _filterMode = widget.initialFilter.clamp(0, 2);
+    _loadFilterData(notify: false);
+  }
+
+  void _switchFilter(int mode) {
+    if (_filterMode == mode) return;
+    setState(() {
+      _filterMode = mode;
+    });
+    _loadFilterData(notify: true);
+  }
+
+  void _loadFilterData({bool notify = true, bool forceRefresh = false}) {
+    if (_filterMode == 0) {
+      if (!forceRefresh && _recentCache != null) {
+        if (notify) {
+          setState(() => _future = Future.value(_recentCache));
+        } else {
+          _future = Future.value(_recentCache);
+        }
+        return;
+      }
+      final req = RecentlyCompletedService.instance
+          .fetchRecentlyCompleted(forceRefresh: forceRefresh)
+          .then((items) {
+        _recentCache = items;
+        return items;
+      });
+      if (notify) {
+        setState(() {
+          _busy = true;
+          _future = req;
+        });
+      } else {
+        _busy = true;
+        _future = req;
+      }
+      req.whenComplete(() {
+        if (mounted) setState(() => _busy = false);
+      });
+      return;
+    }
+
+    if (_filterMode == 2) {
+      if (!forceRefresh && _movieCache != null) {
+        if (notify) {
+          setState(() => _future = Future.value(_movieCache));
+        } else {
+          _future = Future.value(_movieCache);
+        }
+        return;
+      }
+      final req = AnimeService().fetchMovieAnime().then((items) {
+        _movieCache = items;
+        return items;
+      });
+      if (notify) {
+        setState(() {
+          _busy = true;
+          _future = req;
+        });
+      } else {
+        _busy = true;
+        _future = req;
+      }
+      req.whenComplete(() {
+        if (mounted) setState(() => _busy = false);
+      });
+      return;
+    }
+
+    if (forceRefresh) _cache.remove(_page);
+    _load(_page, notify: notify);
   }
 
   void _load(int p, {bool notify = true}) {
@@ -130,28 +211,38 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
             snapshot.error.toString(),
             selectedIndex: _selectedIndex,
             onMenuSelected: widget.embedded ? null : _handleMenuSelected,
-            onRetry: () {
-              _cache.remove(_page);
-              _load(_page);
-            },
+            onRetry: () => _loadFilterData(notify: true, forceRefresh: true),
           );
         }
 
         final list = snapshot.data ?? [];
-        if (list.isEmpty) {
-          return ModernLoadingScreens.buildNoDataScreen(
-            selectedIndex: _selectedIndex,
-            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
-            onRetry: () => _load(_page),
-          );
-        }
+        final isCatalogMode = _filterMode == 1;
+        final headerTitle = switch (_filterMode) {
+          0 => 'Baru Tamat',
+          2 => 'Anime Movie',
+          _ => 'Anime Tamat',
+        };
+        final headerBadge = switch (_filterMode) {
+          0 => 'Eks Ongoing',
+          2 => '${list.length} Judul',
+          _ => 'Halaman $_page',
+        };
+        final cardBadge = switch (_filterMode) {
+          0 => 'BARU TAMAT',
+          2 => 'MOVIE',
+          _ => 'TAMAT',
+        };
+        final cardBadgeColor = switch (_filterMode) {
+          0 => NimexxColors.success,
+          2 => NimexxColors.info,
+          _ => const Color(0xFF15803D),
+        };
 
         return RefreshIndicator(
           color: NimexxColors.accentBright,
           backgroundColor: NimexxColors.surface,
           onRefresh: () async {
-            _cache.remove(_page);
-            _load(_page);
+            _loadFilterData(notify: true, forceRefresh: true);
           },
           child: CustomScrollView(
             slivers: [
@@ -167,59 +258,114 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
                   isMobile ? 16 : 60,
                   widget.embedded ? 12 : 20,
                   isMobile ? 16 : 60,
-                  14,
+                  10,
                 ),
                 sliver: SliverToBoxAdapter(
-                  child: NimexxSectionHeader(
-                    title: 'Anime Tamat',
-                    badgeText: 'Halaman $_page',
-                    badgeColor: NimexxColors.success,
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) {
-                      final anime = list[i];
-                      return NimexxPosterCard(
-                        title: anime.title,
-                        imageUrl: anime.proxyThumb(RemoteConfigService.baseUrl),
-                        topBadge: 'TAMAT',
-                        topBadgeColor: const Color(0xFF15803D),
-                        bottomBadge: anime.totalEpisode,
-                        bottomIcon: Icons.check_circle_outline_rounded,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                AnimeDetailPage(endpoint: anime.endpoint),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NimexxSectionHeader(
+                        title: headerTitle,
+                        badgeText: headerBadge,
+                        badgeColor: cardBadgeColor,
+                      ),
+                      const SizedBox(height: 12),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final opt in const [
+                                (0, 'Baru Tamat (Eks Ongoing)'),
+                                (1, 'Semua Tamat'),
+                                (2, 'Movie'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      opt.$2,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: _filterMode == opt.$1,
+                                    selectedColor: NimexxColors.accentBright,
+                                    backgroundColor: NimexxColors.surfaceElevated,
+                                    labelStyle: TextStyle(
+                                      color: _filterMode == opt.$1
+                                          ? Colors.white
+                                          : NimexxColors.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    onSelected: (_) => _switchFilter(opt.$1),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                      );
-                    },
-                    childCount: list.length,
-                  ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.56,
+                      ),
+                    ],
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: NimexxPagination(
-                    page: _page,
-                    max: _hasNext ? _page + 1 : _page,
-                    busy: _busy,
-                    onJump: _load,
+              if (list.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: ModernLoadingScreens.buildNoDataScreen(
+                    selectedIndex: _selectedIndex,
+                    onMenuSelected:
+                        widget.embedded ? null : _handleMenuSelected,
+                    onRetry: () =>
+                        _loadFilterData(notify: true, forceRefresh: true),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
+                  sliver: SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) {
+                        final anime = list[i];
+                        return NimexxPosterCard(
+                          title: anime.title,
+                          imageUrl:
+                              anime.proxyThumb(RemoteConfigService.baseUrl),
+                          topBadge: cardBadge,
+                          topBadgeColor: cardBadgeColor,
+                          bottomBadge: anime.totalEpisode,
+                          bottomIcon: Icons.check_circle_outline_rounded,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AnimeDetailPage(endpoint: anime.endpoint),
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: list.length,
+                    ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisSpacing: 16,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.56,
+                    ),
                   ),
                 ),
-              ),
+                if (isCatalogMode)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: NimexxPagination(
+                        page: _page,
+                        max: _hasNext ? _page + 1 : _page,
+                        busy: _busy,
+                        onJump: _load,
+                      ),
+                    ),
+                  ),
+              ],
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: widget.embedded ? NimexxTokens.bottomBarClearance : 28,

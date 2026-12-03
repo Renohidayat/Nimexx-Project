@@ -10,11 +10,13 @@ import 'release_schedule_page.dart';
 /// Unified Jelajah hub uniting Ongoing, Tamat, Jadwal, Genre, and A-Z List.
 class ExplorePage extends StatefulWidget {
   final int initialTab;
+  final int initialCompletedFilter;
   final bool embedded;
 
   const ExplorePage({
     super.key,
     this.initialTab = 0,
+    this.initialCompletedFilter = 0,
     this.embedded = false,
   });
 
@@ -105,12 +107,15 @@ class _ExplorePageState extends State<ExplorePage> {
           Expanded(
             child: IndexedStack(
               index: _currentTab,
-              children: const [
-                OngoingAnimePage(embedded: true),
-                CompletedAnimePage(embedded: true),
-                ReleaseSchedulePage(embedded: true),
-                GenreListPage(embedded: true),
-                AnimeListPage(embedded: true),
+              children: [
+                const OngoingAnimePage(embedded: true),
+                CompletedAnimePage(
+                  embedded: true,
+                  initialFilter: widget.initialCompletedFilter,
+                ),
+                const ReleaseSchedulePage(embedded: true),
+                const GenreListPage(embedded: true),
+                const AnimeListPage(embedded: true),
               ],
             ),
           ),

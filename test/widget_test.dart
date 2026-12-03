@@ -36,6 +36,7 @@ import 'package:nimexx/service/download_service.dart';
 import 'package:nimexx/service/favorite_service.dart';
 import 'package:nimexx/service/history_service.dart';
 import 'package:nimexx/service/messaging_service.dart';
+import 'package:nimexx/service/recently_completed_service.dart';
 import 'package:nimexx/service/scene_bookmark_service.dart';
 import 'package:nimexx/service/schedule_reminder_service.dart';
 import 'package:nimexx/service/user_moderation_service.dart';
@@ -51,6 +52,7 @@ import 'package:nimexx/widgets/episode/danmaku_overlay.dart';
 import 'package:nimexx/widgets/episode/floating_mini_player.dart';
 import 'package:nimexx/widgets/episode/modern_episode_header.dart';
 import 'package:nimexx/widgets/hero_banner.dart';
+import 'package:nimexx/widgets/completed_anime_section.dart';
 import 'package:nimexx/widgets/maintenance_dialog.dart';
 import 'package:nimexx/widgets/sidebar_admin.dart';
 import 'package:video_player/video_player.dart';
@@ -1995,6 +1997,74 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Secret Admin Panel'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'RecentlyCompletedService.mergeSources excludes active ongoing and deduplicates trailing slashes',
+    () {
+      OngoingAnime mk(String title, String ep) => OngoingAnime(
+            title: title,
+            thumb: '',
+            endpoint: ep,
+            totalEpisode: 'Tamat · 12 Eps',
+            updatedOn: 'Baru Tamat',
+          );
+
+      final merged = RecentlyCompletedService.mergeSources(
+        firestoreItems: [mk('Frieren S2', 'frieren-s2/')],
+        apiItems: [
+          mk('Frieren S2 Duplicate', 'frieren-s2'),
+          mk('Still Airing', 'still-airing/'),
+          mk('Nige Jouzu S2', 'nige-jouzu-s2'),
+        ],
+        anilistItems: [
+          mk('ReZero S4', 'rezero-s4'),
+          mk('Nige Jouzu Dup', 'nige-jouzu-s2/'),
+        ],
+        catalogBackfill: [mk('Backfill Anime', 'backfill-anime')],
+        ongoingNormalizedSlugs: {'still-airing'},
+      );
+
+      expect(
+        merged.map((e) => e.endpoint).toList(),
+        ['frieren-s2/', 'nige-jouzu-s2', 'rezero-s4', 'backfill-anime'],
+      );
+    },
+  );
+
+  testWidgets(
+    'RecentlyCompletedSection & CompletedAnimePage render Baru Tamat and filter chips without errors',
+    (WidgetTester tester) async {
+      await HttpOverrides.runZoned(
+        () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildNimexxDarkTheme(),
+              home: const Scaffold(
+                body: SingleChildScrollView(child: RecentlyCompletedSection()),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('BARU TAMAT'), findsOneWidget);
+          expect(find.text('Eks Ongoing'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildNimexxDarkTheme(),
+              home: const CompletedAnimePage(initialFilter: 0),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Baru Tamat (Eks Ongoing)'), findsOneWidget);
+          expect(find.text('Semua Tamat'), findsOneWidget);
+          expect(find.text('Movie'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+        createHttpClient: (_) => _InstantMockHttpClient(),
+      );
     },
   );
 }

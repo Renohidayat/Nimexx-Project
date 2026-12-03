@@ -472,6 +472,46 @@ class AnimeService {
     return res.items;
   }
 
+  /// Fetches TV/ONA series that recently completed airing (excluding movies & ongoing),
+  /// returning an empty list gracefully if the backend deployment hasn't added the route yet.
+  Future<List<OngoingAnime>> fetchRecentlyCompletedAnime({
+    bool forceRefresh = false,
+  }) async {
+    try {
+      final response = await _getWithRetry(
+        Uri.parse('$baseUrl/recently-completed'),
+        maxRetries: 1,
+        timeout: const Duration(seconds: 7),
+        forceRefresh: forceRefresh,
+      );
+      if (response.statusCode != 200) return const [];
+      final jsonData = jsonDecode(response.body) as Map<String, dynamic>;
+      if (jsonData['status'] != true) return const [];
+      final list = _extractList(jsonData, ['data']);
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map((anime) => OngoingAnime.fromJson(anime))
+          .where((a) => a.endpoint.isNotEmpty && a.title.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<OngoingAnime>> fetchMovieAnime() async {
+    final response = await _getWithRetry(Uri.parse('$baseUrl/movie'));
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load movie anime: ${response.statusCode}');
+    }
+    final jsonData = jsonDecode(response.body) as Map<String, dynamic>;
+    final animeList = _extractList(jsonData, ['data', 'movie']);
+    return animeList
+        .whereType<Map<String, dynamic>>()
+        .map((anime) => OngoingAnime.fromJson(anime))
+        .where((a) => a.endpoint.isNotEmpty && a.title.isNotEmpty)
+        .toList();
+  }
+
   // ---------------------------------------------------------------------------
   // Detail
   // ---------------------------------------------------------------------------
