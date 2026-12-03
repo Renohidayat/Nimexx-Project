@@ -18,6 +18,7 @@ import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_poster_card.dart';
 import '../widgets/common/nimexx_state_view.dart';
+import '../widgets/moderation/account_deletion_dialog.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'anime_detail_page.dart';
 import 'chat_history_page.dart';
@@ -1429,6 +1430,23 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   );
                 },
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: const Icon(
+                  Icons.delete_forever_outlined,
+                  size: 16,
+                  color: NimexxColors.danger,
+                ),
+                label: const Text(
+                  'Hapus Akun',
+                  style: TextStyle(color: NimexxColors.danger, fontSize: 12),
+                ),
+                backgroundColor: NimexxColors.surface,
+                side: BorderSide(
+                  color: NimexxColors.danger.withValues(alpha: 0.35),
+                ),
+                onPressed: () => AccountDeletionDialog.show(context),
               ),
             ],
           ),

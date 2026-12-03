@@ -22,6 +22,7 @@ import 'package:nimexx/pages/privacy_policy_page.dart';
 import 'package:nimexx/pages/profile_page.dart';
 import 'package:nimexx/pages/release_schedule_page.dart';
 import 'package:nimexx/service/achievement_service.dart';
+import 'package:nimexx/main.dart' show AdminRoleGuard;
 import 'package:nimexx/service/active_player_service.dart';
 import 'package:nimexx/service/analytics_service.dart';
 import 'package:nimexx/service/anilist_discovery_service.dart';
@@ -37,7 +38,9 @@ import 'package:nimexx/service/history_service.dart';
 import 'package:nimexx/service/messaging_service.dart';
 import 'package:nimexx/service/scene_bookmark_service.dart';
 import 'package:nimexx/service/schedule_reminder_service.dart';
+import 'package:nimexx/service/user_moderation_service.dart';
 import 'package:nimexx/service/watch_party_service.dart';
+import 'package:nimexx/firebase_options.dart';
 import 'package:nimexx/service/remote_config_service.dart';
 import 'package:nimexx/theme/nimexx_theme.dart';
 import 'package:nimexx/widgets/chat/chat_message_bubble.dart';
@@ -1869,6 +1872,128 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Perlu Masuk Akun'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'Batch 1 config: Android App ID & Manifest biometric permission are configured',
+    () {
+      expect(
+        DefaultFirebaseOptions.android.appId,
+        '1:853090632109:android:56c4228b579ff9ab556124',
+      );
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains('android.permission.USE_BIOMETRIC'));
+    },
+  );
+
+  test(
+    'UserModerationService blocks/unblocks target UIDs cleanly and notifies listeners',
+    () {
+      final svc = UserModerationService.instance;
+      svc.resetForTesting();
+      int notifyCount = 0;
+      void listener() => notifyCount++;
+      svc.addListener(listener);
+      try {
+        svc.setBlockedUidsForTesting(['  user_abc  ', '']);
+        expect(svc.isBlocked('user_abc'), isTrue);
+        expect(svc.isBlocked('user_other'), isFalse);
+        expect(svc.isBlocked(''), isFalse);
+        expect(svc.isBlocked(null), isFalse);
+        expect(notifyCount, 1);
+
+        svc.resetForTesting();
+        expect(svc.isBlocked('user_abc'), isFalse);
+        expect(notifyCount, 2);
+      } finally {
+        svc.removeListener(listener);
+        svc.resetForTesting();
+      }
+    },
+  );
+
+  test(
+    'DownloadService.deleteDownload cancels active transfer without saving paused state',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final tempDir = await Directory.systemTemp.createTemp('nimexx_dl_cancel_');
+      try {
+        Hive.init(tempDir.path);
+        await Hive.openBox('api_cache');
+
+        server.listen((HttpRequest req) async {
+          req.response.statusCode = 200;
+          req.response.headers.contentLength = 1024 * 1024;
+          req.response.add(List<int>.filled(4096, 65));
+          await req.response.flush();
+          await Future<void>.delayed(const Duration(seconds: 3));
+          try {
+            await req.response.close();
+          } catch (_) {}
+        });
+
+        const epId = 'cancel-test-ep-1';
+        await DownloadService.instance.startDownload(
+          episodeId: epId,
+          episodeTitle: 'Episode 1',
+          animeTitle: 'Test Anime',
+          animeEndpoint: 'test-anime',
+          thumbUrl: '',
+          quality: '720p',
+          sourceUrl: 'http://127.0.0.1:${server.port}/video.mp4',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(DownloadService.instance.getItem(epId), isNotNull);
+
+        await DownloadService.instance.deleteDownload(epId);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+
+        expect(DownloadService.instance.getItem(epId), isNull);
+      } finally {
+        await server.close(force: true);
+        if (Hive.isBoxOpen('api_cache')) {
+          await Hive.box('api_cache').close();
+        }
+        await Hive.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'AdminRoleGuard blocks non-admin users and allows admin users',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: AdminRoleGuard(
+            key: const ValueKey('non-admin'),
+            roleChecker: () async => false,
+            child: const Scaffold(body: Text('Secret Admin Panel')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Secret Admin Panel'), findsNothing);
+      expect(find.text('Akses Admin Ditolak'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: AdminRoleGuard(
+            key: const ValueKey('admin'),
+            roleChecker: () async => true,
+            child: const Scaffold(body: Text('Secret Admin Panel')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Secret Admin Panel'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

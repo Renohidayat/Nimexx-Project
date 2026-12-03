@@ -854,98 +854,106 @@ class _EpisodePageState extends State<EpisodePage>
       return;
     }
     final noteCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: surfaceColor,
-        title: const Text('Lapor Stream / Link Rusak',
-            style: TextStyle(color: Colors.white, fontSize: 15)),
-        content: TextField(
-          controller: noteCtrl,
-          style: const TextStyle(color: Colors.white, fontSize: 13),
-          decoration: InputDecoration(
-            hintText: 'Misal: Server 720p tidak berputar / error',
-            hintStyle: TextStyle(color: Colors.grey[500], fontSize: 12),
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: surfaceColor,
+          title: const Text('Lapor Stream / Link Rusak',
+              style: TextStyle(color: Colors.white, fontSize: 15)),
+          content: TextField(
+            controller: noteCtrl,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            decoration: InputDecoration(
+              hintText: 'Misal: Server 720p tidak berputar / error',
+              hintStyle: TextStyle(color: Colors.grey[500], fontSize: 12),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: ctaCrimson),
+              child: const Text('Kirim Laporan'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal', style: TextStyle(color: Colors.white70)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: ctaCrimson),
-            child: const Text('Kirim Laporan'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      try {
-        await FirebaseFirestore.instance.collection('stream_reports').add({
-          'uid': user.uid,
-          'episodeId': widget.endpoint,
-          'animeEndpoint': _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
-          'animeTitle': widget.animeTitle,
-          'activeDriver': _activeStream?.driver ?? '',
-          'quality': _activeStream?.quality ?? '',
-          'note': noteCtrl.text.trim(),
-          'createdAtMs': DateTime.now().millisecondsSinceEpoch,
-        });
-        if (mounted) {
-          ModernSnackBarHelper.showSnackBar(
-            context,
-            'Laporan terkirim! Terima kasih bantuannya.',
-          );
-        }
-      } catch (_) {}
+      );
+      if (ok == true) {
+        try {
+          await FirebaseFirestore.instance.collection('stream_reports').add({
+            'uid': user.uid,
+            'episodeId': widget.endpoint,
+            'animeEndpoint': _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+            'animeTitle': widget.animeTitle,
+            'activeDriver': _activeStream?.driver ?? '',
+            'quality': _activeStream?.quality ?? '',
+            'note': noteCtrl.text.trim(),
+            'createdAtMs': DateTime.now().millisecondsSinceEpoch,
+          });
+          if (mounted) {
+            ModernSnackBarHelper.showSnackBar(
+              context,
+              'Laporan terkirim! Terima kasih bantuannya.',
+            );
+          }
+        } catch (_) {}
+      }
+    } finally {
+      noteCtrl.dispose();
     }
   }
 
   Future<void> _promptPostDanmaku() async {
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: surfaceColor,
-        title: const Text('Kirim Danmaku Live',
-            style: TextStyle(color: Colors.white, fontSize: 15)),
-        content: TextField(
-          controller: ctrl,
-          maxLength: 80,
-          style: const TextStyle(color: Colors.white, fontSize: 13),
-          decoration: const InputDecoration(
-            hintText: 'Tulis reaksi singkat di detik ini...',
-            hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
+    try {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: surfaceColor,
+          title: const Text('Kirim Danmaku Live',
+              style: TextStyle(color: Colors.white, fontSize: 15)),
+          content: TextField(
+            controller: ctrl,
+            maxLength: 80,
+            style: const TextStyle(color: Colors.white, fontSize: 13),
+            decoration: const InputDecoration(
+              hintText: 'Tulis reaksi singkat di detik ini...',
+              hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: primaryOrange),
+              child: const Text('Kirim'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: primaryOrange),
-            child: const Text('Kirim'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) {
-      final sec = ActivePlayerService.instance.lastKnownPosition.inSeconds;
-      final sent = await _danmakuController.postDanmaku(
-        text: ctrl.text,
-        timestampSec: sec,
       );
-      if (!sent && mounted) {
-        ModernSnackBarHelper.showSnackBar(
-          context,
-          'Login dulu untuk mengirim Danmaku.',
-          isError: true,
+      if (ok == true) {
+        final sec = ActivePlayerService.instance.lastKnownPosition.inSeconds;
+        final sent = await _danmakuController.postDanmaku(
+          text: ctrl.text,
+          timestampSec: sec,
         );
+        if (!sent && mounted) {
+          ModernSnackBarHelper.showSnackBar(
+            context,
+            'Login dulu untuk mengirim Danmaku.',
+            isError: true,
+          );
+        }
       }
+    } finally {
+      ctrl.dispose();
     }
   }
 

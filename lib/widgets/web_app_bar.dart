@@ -461,9 +461,16 @@ class _WebAppBarState extends State<WebAppBar>
                   : Colors.grey[200],
           child: ClipOval(
             child:
-                _currentUser?.photoURL != null
+                (_currentUser?.photoURL != null &&
+                        _currentUser!.photoURL!.trim().isNotEmpty)
                     ? CachedNetworkImage(
-                      imageUrl: "${_currentUser!.photoURL}?sz=96",
+                      imageUrl:
+                          (_currentUser!.photoURL!.contains(
+                                    'googleusercontent.com',
+                                  ) &&
+                                  !_currentUser!.photoURL!.contains('?'))
+                              ? "${_currentUser!.photoURL!}?sz=96"
+                              : _currentUser!.photoURL!,
                       width: _avatarRadius * 2,
                       height: _avatarRadius * 2,
                       fit: BoxFit.cover,

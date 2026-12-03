@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'edit_profile_page.dart';
 
 import '../service/auth_service.dart';
+import '../widgets/moderation/account_deletion_dialog.dart';
 import '../widgets/web_app_bar.dart';
 
 class ProfileWebPage extends StatefulWidget {
@@ -52,7 +53,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
         Navigator.pushNamed(context, '/search');
         break;
       case 6:
-        Navigator.pushNamed(context, '/notification');
+        Navigator.pushNamed(context, '/notifications');
         break;
       case 7:
         Navigator.pushNamed(context, '/history');
@@ -116,10 +117,13 @@ class _ProfileWebPageState extends State<ProfileWebPage>
 
           final userData = snapshot.data!.data() ?? {};
           
-          String? photoUrl = userData['photoUrl'] ?? user.photoURL;
+          String? photoUrl = (userData['photoUrl'] ?? user.photoURL)?.toString().trim();
           String? optimizedPhotoUrl;
-          if (photoUrl != null) {
-            optimizedPhotoUrl = photoUrl.contains('?') ? photoUrl : "$photoUrl?sz=256";
+          if (photoUrl != null && photoUrl.isNotEmpty) {
+            final isGooglePhoto = photoUrl.contains('googleusercontent.com');
+            optimizedPhotoUrl = (isGooglePhoto && !photoUrl.contains('?'))
+                ? "$photoUrl?sz=256"
+                : photoUrl;
           }
 
           String displayName = userData['displayName'] ?? user.displayName ?? 'Otaku';
@@ -568,6 +572,35 @@ class _ProfileWebPageState extends State<ProfileWebPage>
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () => AccountDeletionDialog.show(context),
+            icon: const Icon(
+              Icons.delete_forever_outlined,
+              color: Color(0xFFFF6B6B),
+              size: 20,
+            ),
+            label: Text(
+              'Hapus Akun',
+              style: GoogleFonts.poppins(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFFF6B6B),
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(
+                color: const Color(0xFFD93829).withOpacity(0.55),
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -624,6 +657,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
               onPressed: () async {
                 Navigator.of(context).pop();
                 await AuthService().signOut();
+                if (!context.mounted) return;
                 Navigator.pushNamedAndRemoveUntil(
                   context,
                   '/',

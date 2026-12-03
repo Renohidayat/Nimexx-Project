@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/chat_service.dart';
 import '../service/messaging_service.dart';
+import '../service/user_moderation_service.dart';
 import '../service/watch_party_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/chat/chat_message_bubble.dart';
 import '../widgets/chat/chat_tag_sheet.dart';
 import '../widgets/common/nimexx_state_view.dart';
+import '../widgets/moderation/user_moderation_dialogs.dart';
 import '../widgets/user_avatar_widget.dart';
 import 'public_profile_page.dart';
 
@@ -62,6 +64,7 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
     }
     unawaited(_chatService.markRoomAsRead(widget.peerId));
     unawaited(_chatService.touchMyPresence());
+    unawaited(UserModerationService.instance.syncFromFirestore());
     _messageCtrl.addListener(_onComposerChanged);
   }
 
@@ -103,6 +106,14 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
   }
 
   void _sendMessage() {
+    if (UserModerationService.instance.isBlocked(widget.peerId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Buka blokir pengguna terlebih dahulu untuk mengirim pesan.'),
+        ),
+      );
+      return;
+    }
     final text = _messageCtrl.text.trim();
     if (text.isEmpty && _currentTagData == null) return;
 
@@ -353,6 +364,43 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                   },
                 ),
               ],
+              if (!isMe && widget.peerId.isNotEmpty) ...[
+                ListTile(
+                  leading: const Icon(Icons.flag_outlined, color: NimexxColors.warning),
+                  title: Text(
+                    'Laporkan Pesan',
+                    style: NimexxTypography.body(color: NimexxColors.warning),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    UserModerationDialogs.showReportDialog(
+                      context,
+                      targetUid: widget.peerId,
+                      type: 'private_chat',
+                      targetName: widget.peerName,
+                      contentId: messageId,
+                      contentSnippet: currentText,
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.block_rounded, color: NimexxColors.danger),
+                  title: Text(
+                    UserModerationService.instance.isBlocked(widget.peerId)
+                        ? 'Buka Blokir ${widget.peerName}'
+                        : 'Blokir ${widget.peerName}',
+                    style: NimexxTypography.body(color: NimexxColors.danger),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    UserModerationDialogs.confirmToggleBlock(
+                      context,
+                      targetUid: widget.peerId,
+                      targetName: widget.peerName,
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         );
@@ -404,7 +452,18 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
               ),
             ),
           Expanded(
-            child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            child: ListenableBuilder(
+              listenable: UserModerationService.instance,
+              builder: (context, _) {
+                if (UserModerationService.instance.isBlocked(widget.peerId)) {
+                  return NimexxStateViews.emptyView(
+                    icon: Icons.block_rounded,
+                    title: 'Pengguna Diblokir',
+                    subtitle:
+                        'Pesan dari ${widget.peerName} disembunyikan selama Anda memblokirnya.',
+                  );
+                }
+                return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: _chatService.getPrivateChatRoomStream(widget.peerId),
               builder: (context, roomSnap) {
                 final roomData = roomSnap.data?.data() ?? const {};
@@ -591,6 +650,8 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
                   },
                 );
               },
+                );
+              },
             ),
           ),
           _buildInputBar(),
@@ -727,6 +788,50 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
             }
           },
         ),
+        if (widget.peerId.isNotEmpty)
+          ListenableBuilder(
+            listenable: UserModerationService.instance,
+            builder: (context, _) {
+              final blocked =
+                  UserModerationService.instance.isBlocked(widget.peerId);
+              return PopupMenuButton<String>(
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  color: NimexxColors.textSecondary,
+                ),
+                color: NimexxColors.surface,
+                onSelected: (value) {
+                  if (value == 'report') {
+                    UserModerationDialogs.showReportDialog(
+                      context,
+                      targetUid: widget.peerId,
+                      type: 'private_chat',
+                      targetName: widget.peerName,
+                    );
+                  } else if (value == 'block') {
+                    UserModerationDialogs.confirmToggleBlock(
+                      context,
+                      targetUid: widget.peerId,
+                      targetName: widget.peerName,
+                    );
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'report',
+                    child: Text('Laporkan Pengguna'),
+                  ),
+                  PopupMenuItem(
+                    value: 'block',
+                    child: Text(
+                      blocked ? 'Buka Blokir Pengguna' : 'Blokir Pengguna',
+                      style: const TextStyle(color: NimexxColors.danger),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
       ],
       bottom: const PreferredSize(
         preferredSize: Size.fromHeight(1),
@@ -736,7 +841,52 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
   }
 
   Widget _buildInputBar() {
-    return Container(
+    return ListenableBuilder(
+      listenable: UserModerationService.instance,
+      builder: (context, _) {
+        if (UserModerationService.instance.isBlocked(widget.peerId)) {
+          return Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: NimexxColors.surface,
+              border: Border(top: BorderSide(color: NimexxColors.borderSubtle)),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              MediaQuery.of(context).padding.bottom + 12,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.block_rounded,
+                  color: NimexxColors.danger,
+                  size: 18,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Anda telah memblokir ${widget.peerName}.',
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.textSecondary,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => UserModerationDialogs.confirmToggleBlock(
+                    context,
+                    targetUid: widget.peerId,
+                    targetName: widget.peerName,
+                  ),
+                  child: const Text('Buka Blokir'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
       decoration: const BoxDecoration(
         color: NimexxColors.surface,
         border: Border(top: BorderSide(color: NimexxColors.borderSubtle)),
@@ -888,6 +1038,8 @@ class _PrivateChatPageState extends State<PrivateChatPage> {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }

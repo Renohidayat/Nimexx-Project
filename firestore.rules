@@ -106,7 +106,7 @@ service cloud.firestore {
         onlyTogglesSelf(resource.data.get('friends', []), request.resource.data.get('friends', [])) &&
         onlyTogglesSelf(resource.data.get('friendRequests', []), request.resource.data.get('friendRequests', []))
       );
-      allow delete: if isAdmin();
+      allow delete: if isOwner(userId) || isAdmin();
     }
 
     ////////////////////////////////////////////
@@ -167,7 +167,8 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
         (request.auth.uid == resource.data.senderId ||
          isAdmin() ||
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']));
+         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) &&
+          request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid])));
       allow delete: if isSignedIn() &&
         (request.auth.uid == resource.data.senderId || isAdmin());
     }
@@ -196,7 +197,8 @@ service cloud.firestore {
       allow update: if isChatParticipant(roomId) &&
         (resource.data.senderId == request.auth.uid ||
          isAdmin() ||
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']));
+         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) &&
+          request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid])));
       allow delete: if isChatParticipant(roomId) &&
         (resource.data.senderId == request.auth.uid || isAdmin());
     }
@@ -216,7 +218,8 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.hostUid == request.auth.uid;
       allow update: if isSignedIn() && (
-        resource.data.hostUid == request.auth.uid ||
+        (resource.data.hostUid == request.auth.uid &&
+         request.resource.data.hostUid == resource.data.hostUid) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participants']) &&
          onlyTogglesSelf(resource.data.get('participants', []), request.resource.data.get('participants', [])))
       );
@@ -226,7 +229,9 @@ service cloud.firestore {
     match /watch_parties/{roomId}/messages/{messageId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
-        request.resource.data.uid == request.auth.uid;
+        request.resource.data.uid == request.auth.uid &&
+        exists(/databases/$(database)/documents/watch_parties/$(roomId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/watch_parties/$(roomId)).data.get('participants', []);
     }
 
     match /episodes/{episodeId}/danmaku/{danmakuId} {
@@ -250,12 +255,22 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.keys().hasOnly([
           'date', 'dau', 'sessions', 'videoPlays', 'activeUids', 'updatedAt'
-        ]);
+        ]) &&
+        request.resource.data.date == dayId &&
+        request.resource.data.get('dau', 0) >= 0 &&
+        request.resource.data.get('sessions', 0) >= 0 &&
+        request.resource.data.get('videoPlays', 0) >= 0 &&
+        request.resource.data.get('activeUids', []).hasOnly([request.auth.uid]);
       allow update: if isSignedIn() &&
         request.resource.data.keys().hasOnly([
           'date', 'dau', 'sessions', 'videoPlays', 'activeUids', 'updatedAt'
         ]) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['date']);
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['date']) &&
+        request.resource.data.get('dau', 0) >= 0 &&
+        request.resource.data.get('sessions', 0) >= 0 &&
+        request.resource.data.get('videoPlays', 0) >= 0 &&
+        request.resource.data.get('activeUids', []).removeAll(resource.data.get('activeUids', [])).hasOnly([request.auth.uid]) &&
+        resource.data.get('activeUids', []).removeAll(request.resource.data.get('activeUids', [])).size() == 0;
     }
 
     match /app_config/{docId} {

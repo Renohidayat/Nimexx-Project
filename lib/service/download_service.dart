@@ -124,6 +124,7 @@ class DownloadService extends ChangeNotifier {
   final Map<String, OfflineEpisodeItem> _items = {};
   final Map<String, http.Client> _activeClients = {};
   final Set<String> _pausedIds = {};
+  final Set<String> _cancelledIds = {};
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -198,6 +199,7 @@ class DownloadService extends ChangeNotifier {
     }
 
     _pausedIds.remove(episodeId);
+    _cancelledIds.remove(episodeId);
     final filePath = await _resolveDownloadPath(episodeId, quality);
     final partFile = File('$filePath.part');
     int existingBytes = 0;
@@ -334,6 +336,13 @@ class DownloadService extends ChangeNotifier {
       try {
         await sink?.close();
       } catch (_) {}
+      if (_cancelledIds.remove(epId)) {
+        _items.remove(epId);
+        unawaited(_cancelDownloadNotification(epId));
+        _saveToHive();
+        notifyListeners();
+        return;
+      }
       if (_pausedIds.contains(epId)) {
         _items[epId] = (_items[epId] ?? seed).copyWith(
           status: OfflineDownloadStatus.paused,
@@ -350,6 +359,7 @@ class DownloadService extends ChangeNotifier {
       _saveToHive();
       notifyListeners();
     } finally {
+      _cancelledIds.remove(epId);
       _activeClients.remove(epId)?.close();
     }
   }
@@ -485,7 +495,8 @@ class DownloadService extends ChangeNotifier {
   }
 
   Future<void> deleteDownload(String episodeId) async {
-    _pausedIds.add(episodeId);
+    _cancelledIds.add(episodeId);
+    _pausedIds.remove(episodeId);
     _activeClients.remove(episodeId)?.close();
     unawaited(_cancelDownloadNotification(episodeId));
     final item = _items.remove(episodeId);

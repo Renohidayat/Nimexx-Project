@@ -3,11 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../service/chat_service.dart';
+import '../service/user_moderation_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/chat/chat_message_bubble.dart';
 import '../widgets/chat/chat_tag_sheet.dart';
 import '../widgets/common/nimexx_components.dart';
 import '../widgets/common/nimexx_state_view.dart';
+import '../widgets/moderation/user_moderation_dialogs.dart';
 import 'public_profile_page.dart';
 import 'user_search_page.dart';
 
@@ -35,6 +37,12 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
   int _messageLimit = 60;
   bool _isSearching = false;
   String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    UserModerationService.instance.syncFromFirestore();
+  }
 
   @override
   void dispose() {
@@ -122,6 +130,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
     String messageId,
     String currentText,
     String senderName,
+    String senderId,
     bool isMe,
     Map<String, dynamic> reactions,
   ) {
@@ -226,6 +235,43 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                   },
                 ),
               ],
+              if (!isMe && senderId.isNotEmpty) ...[
+                ListTile(
+                  leading: const Icon(Icons.flag_outlined, color: NimexxColors.warning),
+                  title: Text(
+                    'Laporkan Pesan',
+                    style: NimexxTypography.body(color: NimexxColors.warning),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    UserModerationDialogs.showReportDialog(
+                      context,
+                      targetUid: senderId,
+                      type: 'global_chat',
+                      targetName: senderName,
+                      contentId: messageId,
+                      contentSnippet: currentText,
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.block_rounded, color: NimexxColors.danger),
+                  title: Text(
+                    UserModerationService.instance.isBlocked(senderId)
+                        ? 'Buka Blokir $senderName'
+                        : 'Blokir $senderName',
+                    style: NimexxTypography.body(color: NimexxColors.danger),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    UserModerationDialogs.confirmToggleBlock(
+                      context,
+                      targetUid: senderId,
+                      targetName: senderName,
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         );
@@ -323,33 +369,43 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
               ),
             ),
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: _chatService.getGlobalChatStream(limit: _messageLimit),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    !snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: NimexxColors.accentBright,
-                    ),
-                  );
-                }
+            child: ListenableBuilder(
+              listenable: UserModerationService.instance,
+              builder: (context, _) {
+                return StreamBuilder<QuerySnapshot>(
+                  stream: _chatService.getGlobalChatStream(limit: _messageLimit),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: NimexxColors.accentBright,
+                        ),
+                      );
+                    }
 
-                final docs = snapshot.data?.docs ?? const [];
-                if (docs.isEmpty) {
-                  return NimexxStateViews.emptyView(
-                    icon: Icons.forum_outlined,
-                    title: 'Belum Ada Pesan',
-                    subtitle: 'Mulai obrolan santai bersama komunitas Nimexx.',
-                  );
-                }
+                    final rawDocs = snapshot.data?.docs ?? const [];
+                    final docs = rawDocs.where((doc) {
+                      final d = doc.data() as Map<String, dynamic>;
+                      final sid = (d['senderId'] ?? '').toString();
+                      return sid == me.uid ||
+                          !UserModerationService.instance.isBlocked(sid);
+                    }).toList();
 
-                final messageById = <String, Map<String, dynamic>>{};
-                for (final d in docs) {
-                  messageById[d.id] = d.data() as Map<String, dynamic>;
-                }
+                    if (docs.isEmpty) {
+                      return NimexxStateViews.emptyView(
+                        icon: Icons.forum_outlined,
+                        title: 'Belum Ada Pesan',
+                        subtitle: 'Mulai obrolan santai bersama komunitas Nimexx.',
+                      );
+                    }
 
-                final canLoadMore = docs.length >= _messageLimit;
+                    final messageById = <String, Map<String, dynamic>>{};
+                    for (final d in docs) {
+                      messageById[d.id] = d.data() as Map<String, dynamic>;
+                    }
+
+                    final canLoadMore = rawDocs.length >= _messageLimit;
 
                 return ListView.builder(
                   controller: _scrollCtrl,
@@ -469,6 +525,7 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                             msg.id,
                             text,
                             senderName,
+                            senderId,
                             isMe,
                             reactions,
                           ),
@@ -482,6 +539,8 @@ class _GlobalChatPageState extends State<GlobalChatPage> {
                       ],
                     );
                   },
+                );
+              },
                 );
               },
             ),

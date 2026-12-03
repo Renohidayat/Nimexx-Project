@@ -96,6 +96,8 @@ class AuthService {
       }
 
       return user;
+    } on FirebaseAuthException {
+      rethrow;
     } catch (e) {
       debugPrint('❌ Google Sign-In error: $e');
       return null;
@@ -181,6 +183,105 @@ class AuthService {
     final doc =
         await FirebaseFirestore.instance.collection('users').doc(uid).get();
     return doc.data()?['isBanned'] == true;
+  }
+
+  Future<void> _deleteCollectionDocs(
+    Query<Map<String, dynamic>> query,
+  ) async {
+    final db = FirebaseFirestore.instance;
+    while (true) {
+      final snap = await query.limit(400).get();
+      if (snap.docs.isEmpty) break;
+      final batch = db.batch();
+      for (final doc in snap.docs) {
+        batch.delete(doc.reference);
+      }
+      await batch.commit();
+      if (snap.docs.length < 400) break;
+    }
+  }
+
+  /// Menghapus permanen seluruh data akun di Firestore dan akun Firebase Auth.
+  /// Mengembalikan `null` jika sukses, `'requires-recent-login'` jika sesi
+  /// email/password terlalu lama dan perlu memasukkan ulang kata sandi,
+  /// atau pesan kesalahan bila gagal.
+  Future<String?> deleteCurrentAccount({String? password}) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      return 'Sesi pengguna tidak ditemukan. Silakan masuk kembali.';
+    }
+
+    try {
+      final providerIds = user.providerData.map((p) => p.providerId).toSet();
+      final lastSignIn = user.metadata.lastSignInTime;
+      final isSessionStale = lastSignIn == null ||
+          DateTime.now().difference(lastSignIn).inMinutes >= 4;
+
+      if (password != null && password.trim().isNotEmpty && user.email != null) {
+        final cred = EmailAuthProvider.credential(
+          email: user.email!,
+          password: password.trim(),
+        );
+        await user.reauthenticateWithCredential(cred);
+      } else if (isSessionStale) {
+        if (providerIds.contains('google.com')) {
+          if (kIsWeb) {
+            final googleProvider = GoogleAuthProvider();
+            googleProvider.setCustomParameters({'prompt': 'select_account'});
+            await user.reauthenticateWithPopup(googleProvider);
+          } else {
+            final googleUser = await _googleSignIn?.signIn();
+            if (googleUser == null) {
+              return 'Verifikasi ulang Google dibatalkan.';
+            }
+            final googleAuth = await googleUser.authentication;
+            final cred = GoogleAuthProvider.credential(
+              accessToken: googleAuth.accessToken,
+              idToken: googleAuth.idToken,
+            );
+            await user.reauthenticateWithCredential(cred);
+          }
+        } else {
+          return 'requires-recent-login';
+        }
+      }
+
+      final db = FirebaseFirestore.instance;
+      final userRef = db.collection('users').doc(user.uid);
+      final historyRootRef = db.collection('watch_history').doc(user.uid);
+
+      for (final sub in const ['favorites', 'notifications', 'user_comments']) {
+        try {
+          await _deleteCollectionDocs(userRef.collection(sub));
+        } catch (e) {
+          debugPrint('⚠️ Gagal membersihkan subkoleksi $sub: $e');
+        }
+      }
+
+      try {
+        await _deleteCollectionDocs(historyRootRef.collection('history'));
+        await historyRootRef.delete();
+      } catch (e) {
+        debugPrint('⚠️ Gagal membersihkan watch_history: $e');
+      }
+
+      await userRef.delete();
+      await user.delete();
+
+      if (!kIsWeb) {
+        try {
+          await _googleSignIn?.signOut();
+        } catch (_) {}
+      }
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'requires-recent-login') {
+        return 'requires-recent-login';
+      }
+      return _getFirebaseErrorMessage(e);
+    } catch (e) {
+      return 'Gagal menghapus akun: $e';
+    }
   }
 
   String _getFirebaseErrorMessage(FirebaseAuthException e) {

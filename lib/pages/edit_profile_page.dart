@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -20,7 +20,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _usernameController = TextEditingController();
   final _bioController = TextEditingController();
   
-  File? _imageFile;
+  Uint8List? _imageBytes;
+  String? _imageFilename;
   String? _currentPhotoUrl;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -29,6 +30,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void initState() {
     super.initState();
     _loadUserData();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _usernameController.dispose();
+    _bioController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadUserData() async {
@@ -46,6 +55,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _currentPhotoUrl = user.photoURL;
       }
     }
+    if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
@@ -54,10 +64,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<void> _pickImage() async {
     final picker = ImagePicker();
     final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-    
+
     if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _imageFile = File(pickedFile.path);
+        _imageBytes = bytes;
+        _imageFilename = pickedFile.name;
       });
     }
   }
@@ -70,11 +83,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
     });
 
     try {
-      final user = FirebaseAuth.instance.currentUser!;
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sesi login tidak ditemukan.', style: TextStyle(color: Colors.white)),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
       String? uploadedImageUrl = _currentPhotoUrl;
 
-      if (_imageFile != null) {
-        final url = await CloudinaryService.uploadImage(_imageFile!);
+      if (_imageBytes != null) {
+        final url = await CloudinaryService.uploadImageBytes(
+          _imageBytes!,
+          filename: _imageFilename ?? 'avatar.jpg',
+        );
         if (url != null) {
           uploadedImageUrl = url;
           // Update FirebaseAuth profile as well
@@ -84,18 +111,21 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('Gagal mengupload foto ke Cloudinary', style: TextStyle(color: Colors.white)), backgroundColor: Colors.red),
             );
+            setState(() { _isSaving = false; });
           }
-          setState(() { _isSaving = false; });
           return;
         }
       }
 
-      await user.updateDisplayName(_nameController.text);
+      final cleanName = _nameController.text.trim();
+      final cleanUsername =
+          _usernameController.text.trim().toLowerCase().replaceAll(' ', '_');
+      await user.updateDisplayName(cleanName);
 
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'displayName': _nameController.text,
-        'username': _usernameController.text,
-        'bio': _bioController.text,
+        'displayName': cleanName,
+        'username': cleanUsername,
+        'bio': _bioController.text.trim(),
         'photoUrl': uploadedImageUrl,
         'email': user.email,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -154,11 +184,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
                               shape: BoxShape.circle,
                               border: Border.all(color: const Color(0xFFE54B3C), width: 3),
                               image: DecorationImage(
-                                image: _imageFile != null
-                                    ? FileImage(_imageFile!) as ImageProvider
-                                    : (_currentPhotoUrl != null
+                                image: _imageBytes != null
+                                    ? MemoryImage(_imageBytes!) as ImageProvider
+                                    : (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty
                                         ? CachedNetworkImageProvider(_currentPhotoUrl!)
-                                        : const AssetImage('assets/images/default_avatar.png')),
+                                        : const AssetImage('assets/images/default_profile.png')),
                                 fit: BoxFit.cover,
                               ),
                             ),

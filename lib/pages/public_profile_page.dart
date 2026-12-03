@@ -12,8 +12,10 @@ import '../service/notification_service.dart';
 import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
 import '../service/remote_config_service.dart';
+import '../service/user_moderation_service.dart';
 import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_poster_card.dart';
+import '../widgets/moderation/user_moderation_dialogs.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
 import 'anime_detail_page.dart';
@@ -597,6 +599,50 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
               onPressed: () => Navigator.pop(context),
             ),
+            actions: [
+              if (_currentUser != null && _currentUser.uid != widget.userId)
+                ListenableBuilder(
+                  listenable: UserModerationService.instance,
+                  builder: (context, _) {
+                    final blocked = UserModerationService.instance.isBlocked(
+                      widget.userId,
+                    );
+                    return PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                      color: surfaceCard,
+                      onSelected: (value) async {
+                        if (value == 'report') {
+                          await UserModerationDialogs.showReportDialog(
+                            context,
+                            targetUid: widget.userId,
+                            type: 'user',
+                            targetName: displayName,
+                          );
+                        } else if (value == 'block') {
+                          await UserModerationDialogs.confirmToggleBlock(
+                            context,
+                            targetUid: widget.userId,
+                            targetName: displayName,
+                          );
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'report',
+                          child: Text('Laporkan Pengguna'),
+                        ),
+                        PopupMenuItem(
+                          value: 'block',
+                          child: Text(
+                            blocked ? 'Buka Blokir Pengguna' : 'Blokir Pengguna',
+                            style: const TextStyle(color: Colors.redAccent),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+            ],
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,

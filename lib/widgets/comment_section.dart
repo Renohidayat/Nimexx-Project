@@ -5,6 +5,8 @@ import 'package:timeago/timeago.dart' as timeago;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../service/comment_service.dart';
+import '../service/user_moderation_service.dart';
+import 'moderation/user_moderation_dialogs.dart';
 import 'rank_badge_widget.dart';
 import '../pages/public_profile_page.dart';
 import '../pages/profile_page.dart';
@@ -58,6 +60,7 @@ class _CommentSectionState extends State<CommentSection>
   @override
   void initState() {
     super.initState();
+    UserModerationService.instance.syncFromFirestore();
 
     _commentsStream = widget.commentService.getComments(
       widget.episodeId,
@@ -340,25 +343,40 @@ class _CommentSectionState extends State<CommentSection>
   }
 
   Widget _buildCommentsStream(User? currentUser, double screenWidth) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _commentsStream,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return Container(
-            padding: EdgeInsets.all(screenWidth < 360 ? 30 : 40),
-            child: const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFE54B3C),
-                strokeWidth: 2,
-              ),
-            ),
-          );
-        }
+    return ListenableBuilder(
+      listenable: UserModerationService.instance,
+      builder: (context, _) {
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: _commentsStream,
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return Container(
+                padding: EdgeInsets.all(screenWidth < 360 ? 30 : 40),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    color: Color(0xFFE54B3C),
+                    strokeWidth: 2,
+                  ),
+                ),
+              );
+            }
 
-        final allComments =
-            snapshot.data!.docs
-                .map((doc) => {'id': doc.id, 'data': doc.data()})
-                .toList();
+            final currentUid = currentUser?.uid ?? FirebaseAuth.instance.currentUser?.uid;
+            final allComments =
+                snapshot.data!.docs
+                    .map((doc) => {'id': doc.id, 'data': doc.data()})
+                    .where((c) {
+                      final authorUid =
+                          (c['data'] as Map<String, dynamic>)['uid']
+                              ?.toString();
+                      if (authorUid != null && authorUid == currentUid) {
+                        return true;
+                      }
+                      return !UserModerationService.instance.isBlocked(
+                        authorUid,
+                      );
+                    })
+                    .toList();
 
         final mainComments =
             allComments
@@ -452,6 +470,8 @@ class _CommentSectionState extends State<CommentSection>
             );
           },
         );
+      },
+    );
       },
     );
   }
@@ -756,6 +776,22 @@ class _CommentSectionState extends State<CommentSection>
               color: Colors.amber.withOpacity(0.8),
               onTap: () => _reportComment(commentId, data),
             ),
+            if (currentUser != null &&
+                data['uid'] != null &&
+                data['uid'].toString().isNotEmpty &&
+                currentUser.uid != data['uid']) ...[
+              const SizedBox(width: 16),
+              _buildActionButton(
+                icon: Icons.block_rounded,
+                label: 'Blokir',
+                color: Colors.redAccent.withOpacity(0.85),
+                onTap: () => UserModerationDialogs.confirmToggleBlock(
+                  context,
+                  targetUid: data['uid'].toString(),
+                  targetName: (data['username'] ?? 'Pengguna').toString(),
+                ),
+              ),
+            ],
           ],
         ),
         if (currentUser?.uid == data['uid'])
@@ -909,32 +945,25 @@ class _CommentSectionState extends State<CommentSection>
     String commentId,
     Map<String, dynamic> data,
   ) async {
-    await FirebaseFirestore.instance.collection('reports').add({
-      'uid': FirebaseAuth.instance.currentUser!.uid,
-      'commentId': commentId,
-      'commentContent': data['content'],
-      'reportedAt': FieldValue.serverTimestamp(),
-      'episodeId': widget.episodeId,
-      'reportedUserId': data['uid'],
-    });
-
-    if (context.mounted) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Komentar telah dilaporkan',
-            style: GoogleFonts.poppins(fontSize: 12),
-          ),
-          backgroundColor: const Color(0xFFD93829),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          margin: EdgeInsets.symmetric(
-            horizontal: MediaQuery.of(context).size.width < 360 ? 12 : 16,
-            vertical: 8,
-          ),
+        const SnackBar(
+          content: Text('Masuk terlebih dahulu untuk melaporkan komentar.'),
         ),
       );
+      return;
     }
+
+    await UserModerationDialogs.showReportDialog(
+      context,
+      targetUid: (data['uid'] ?? '').toString(),
+      type: 'comment',
+      targetName: (data['username'] ?? 'Komentar').toString(),
+      contentId: commentId,
+      episodeId: widget.episodeId,
+      contentSnippet: (data['content'] ?? '').toString(),
+    );
   }
 
   Future<void> _deleteComment(String commentId) async {

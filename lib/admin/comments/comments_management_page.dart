@@ -58,9 +58,10 @@ class _CommentsManagementPageState extends State<CommentsManagementPage> {
     required String commentId,
   }) async {
     if (episodeId.isNotEmpty && commentId.isNotEmpty) {
+      final safeEpisodeId = episodeId.replaceAll('/', '__');
       await FirebaseFirestore.instance
           .collection('episodes')
-          .doc(episodeId)
+          .doc(safeEpisodeId)
           .collection('comments')
           .doc(commentId)
           .delete();
@@ -284,10 +285,20 @@ class _CommentsManagementPageState extends State<CommentsManagementPage> {
           itemBuilder: (_, idx) {
             final doc = docs[idx];
             final d = doc.data();
+            final reportType = (d['type'] ?? 'comment').toString();
             final episodeId = (d['episodeId'] ?? '').toString();
             final commentId = (d['commentId'] ?? '').toString();
+            final targetName = (d['targetName'] ?? '').toString();
+            final commentContent = (d['commentContent'] ?? '').toString();
             final reason = (d['reason'] ?? 'Dilaporkan pengguna').toString();
-            final when = _formatWhen(d['createdAt'] ?? d['timestamp']);
+            final when = _formatWhen(d['createdAt'] ?? d['reportedAt'] ?? d['timestamp']);
+            final canDeleteComment =
+                episodeId.isNotEmpty && commentId.isNotEmpty && reportType == 'comment';
+            final headerTitle = episodeId.isNotEmpty
+                ? 'Episode: $episodeId'
+                : (targetName.isNotEmpty
+                    ? 'Laporan $reportType: $targetName'
+                    : 'Laporan $reportType');
 
             return Container(
               padding: const EdgeInsets.all(14),
@@ -303,7 +314,7 @@ class _CommentsManagementPageState extends State<CommentsManagementPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Episode: $episodeId',
+                          headerTitle,
                           style: NimexxTypography.subtitle(),
                         ),
                       ),
@@ -323,6 +334,26 @@ class _CommentsManagementPageState extends State<CommentsManagementPage> {
                       color: NimexxColors.textSecondary,
                     ),
                   ),
+                  if (commentContent.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: NimexxColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: NimexxColors.borderSubtle),
+                      ),
+                      child: Text(
+                        commentContent,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: NimexxTypography.caption(
+                          color: NimexxColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -331,19 +362,21 @@ class _CommentsManagementPageState extends State<CommentsManagementPage> {
                         onPressed: () => _dismissCommentReport(doc.id),
                         child: const Text('Abaikan'),
                       ),
-                      const SizedBox(width: 8),
-                      ElevatedButton(
-                        onPressed: () => _deleteReportedComment(
-                          reportId: doc.id,
-                          episodeId: episodeId,
-                          commentId: commentId,
+                      if (canDeleteComment) ...[
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: () => _deleteReportedComment(
+                            reportId: doc.id,
+                            episodeId: episodeId,
+                            commentId: commentId,
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: NimexxColors.accent,
+                            foregroundColor: Colors.white,
+                          ),
+                          child: const Text('Hapus Komentar'),
                         ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: NimexxColors.accent,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('Hapus Komentar'),
-                      ),
+                      ],
                     ],
                   ),
                 ],

@@ -1075,7 +1075,7 @@ class RemoteConfigService {
           (input['announcement_title'] ?? '').toString().trim(),
       'announcement_message':
           (input['announcement_message'] ?? '').toString().trim(),
-      'updatedBy': user?.email ?? user?.uid ?? 'admin',
+      'updatedBy': user?.uid ?? 'admin',
       'updatedAt': FieldValue.serverTimestamp(),
     };
 

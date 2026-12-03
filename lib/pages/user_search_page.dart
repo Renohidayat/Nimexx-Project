@@ -1,6 +1,8 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../service/user_service.dart';
+import 'public_profile_page.dart';
 
 class UserSearchPage extends StatefulWidget {
   const UserSearchPage({super.key});
@@ -14,6 +16,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
   final _userService = UserService();
   
   List<Map<String, dynamic>> _results = [];
+  final Set<String> _sentRequestUids = {};
   bool _isLoading = false;
 
   @override
@@ -32,13 +35,17 @@ class _UserSearchPageState extends State<UserSearchPage> {
     
     try {
       final results = await _userService.searchUsers(query);
+      if (!mounted) return;
       setState(() => _results = results);
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Gagal mencari user: $e')),
       );
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -130,9 +137,15 @@ class _UserSearchPageState extends State<UserSearchPage> {
       itemCount: _results.length,
       itemBuilder: (context, index) {
         final user = _results[index];
-        final name = user['displayName'] ?? 'Anonim';
-        final username = user['username'] ?? 'unknown';
-        final photo = user['photoUrl'] ?? '';
+        final uid = (user['uid'] ?? '').toString();
+        final rawName = (user['displayName'] ?? '').toString().trim();
+        final name = rawName.isEmpty ? 'Anonim' : rawName;
+        final initial = name[0].toUpperCase();
+        final username = (user['username'] ?? 'unknown').toString();
+        final photo = (user['photoUrl'] ?? '').toString();
+        final currentUid = FirebaseAuth.instance.currentUser?.uid;
+        final isSelf = uid.isNotEmpty && uid == currentUid;
+        final alreadySent = _sentRequestUids.contains(uid);
 
         return Card(
           color: const Color(0xFF131620),
@@ -143,13 +156,23 @@ class _UserSearchPageState extends State<UserSearchPage> {
           margin: const EdgeInsets.only(bottom: 12),
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            onTap: uid.isEmpty
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => PublicProfilePage(userId: uid),
+                      ),
+                    );
+                  },
             leading: CircleAvatar(
               radius: 24,
               backgroundColor: Colors.grey[800],
               backgroundImage: photo.isNotEmpty ? NetworkImage(photo) : null,
               child: photo.isEmpty
                   ? Text(
-                      name[0].toUpperCase(),
+                      initial,
                       style: const TextStyle(color: Colors.white, fontSize: 18),
                     )
                   : null,
@@ -165,15 +188,54 @@ class _UserSearchPageState extends State<UserSearchPage> {
               '@$username',
               style: TextStyle(color: Colors.grey[400]),
             ),
-            trailing: IconButton(
-              icon: const Icon(Icons.person_add_rounded, color: Color(0xFFE54B3C)),
-              onPressed: () {
-                // TODO: Implement Add Friend / View Profile
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Fitur tambah teman ke @$username akan datang!')),
-                );
-              },
-            ),
+            trailing: isSelf || uid.isEmpty
+                ? null
+                : IconButton(
+                    icon: Icon(
+                      alreadySent
+                          ? Icons.check_circle_rounded
+                          : Icons.person_add_rounded,
+                      color: alreadySent
+                          ? Colors.green
+                          : const Color(0xFFE54B3C),
+                    ),
+                    onPressed: alreadySent
+                        ? null
+                        : () async {
+                            if (currentUid == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Masuk terlebih dahulu untuk menambahkan teman.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            try {
+                              await _userService.sendFriendRequest(
+                                currentUid,
+                                uid,
+                              );
+                              if (!context.mounted) return;
+                              setState(() => _sentRequestUids.add(uid));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Permintaan teman dikirim ke @$username',
+                                  ),
+                                ),
+                              );
+                            } catch (e) {
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Gagal mengirim permintaan: $e'),
+                                ),
+                              );
+                            }
+                          },
+                  ),
           ),
         );
       },

@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/nimexx_theme.dart';
 import '../model/anime_detail.dart';
@@ -97,6 +98,14 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
     List<String> genres = const [],
     String animeType = '',
   }) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Masuk terlebih dahulu untuk menyimpan favorit.'),
+        ),
+      );
+      return;
+    }
     await FavoriteService.toggleFavorite(
       endpoint: widget.endpoint,
       title: title,
@@ -104,6 +113,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
       genres: genres,
       animeType: animeType,
     );
+    if (!mounted) return;
     setState(() {
       _isSaved = !_isSaved;
       _watchStatus = _isSaved ? (_watchStatus ?? 'watching') : null;
@@ -137,7 +147,7 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                   );
                   break;
                 case 1:
-                  Navigator.pushNamed(context, '/completed');
+                  Navigator.pushNamed(context, '/list');
                   break;
                 case 2:
                   Navigator.pushNamed(context, '/schedule');
@@ -163,7 +173,47 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return ModernLoadingScreens.buildLoadingScreen();
                 }
-                // Gunakan error screen yang sudah dioptimalkan
+                else if (snapshot.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.cloud_off_rounded,
+                            color: NimexxColors.danger,
+                            size: 44,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Gagal memuat detail anime.',
+                            style: TextStyle(
+                              color: NimexxColors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _animeDetail = AnimeService()
+                                    .fetchAnimeDetail(widget.endpoint);
+                              });
+                            },
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('Coba Lagi'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: NimexxColors.accent,
+                              foregroundColor: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
                 // Jika tidak ada data
                 else if (!snapshot.hasData) {
                   return ModernLoadingScreens.buildNoDataScreen();
@@ -185,7 +235,12 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.network(imageUrl, fit: BoxFit.cover),
+                          Image.network(
+                            imageUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const ColoredBox(color: NimexxColors.surface),
+                          ),
                           BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
                             child: Container(
@@ -259,6 +314,16 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                           imageUrl,
                                           height: 300,
                                           fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              Container(
+                                                width: 210,
+                                                height: 300,
+                                                color: NimexxColors.surfaceElevated,
+                                                child: const Icon(
+                                                  Icons.broken_image_rounded,
+                                                  color: NimexxColors.textMuted,
+                                                ),
+                                              ),
                                         ),
                                       ),
                                       const SizedBox(height: 12),
@@ -667,6 +732,10 @@ class _AnimeDetailWebState extends State<AnimeDetailWeb> {
                                       img,
                                       fit: BoxFit.cover,
                                       width: double.infinity,
+                                      errorBuilder: (_, __, ___) =>
+                                          const ColoredBox(
+                                            color: NimexxColors.surfaceElevated,
+                                          ),
                                     )
                                   : const ColoredBox(
                                       color: NimexxColors.surfaceElevated,

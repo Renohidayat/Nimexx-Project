@@ -157,7 +157,6 @@ class _FavoritePageState extends State<FavoritePage> {
         .collection('users')
         .doc(user.uid)
         .collection('favorites')
-        .orderBy('savedAt', descending: true)
         .snapshots();
 
     return CustomScrollView(
@@ -271,7 +270,17 @@ class _FavoritePageState extends State<FavoritePage> {
                   );
                 }
 
-                final allFavorites = snapshot.data?.docs ?? [];
+                final allFavorites =
+                    List<QueryDocumentSnapshot>.from(snapshot.data?.docs ?? [])
+                      ..sort(
+                        (a, b) => _extractFavoriteSortMs(
+                          b.data() as Map<String, dynamic>,
+                        ).compareTo(
+                          _extractFavoriteSortMs(
+                            a.data() as Map<String, dynamic>,
+                          ),
+                        ),
+                      );
                 final favorites = _selectedStatusFilter == 'all'
                     ? allFavorites
                     : allFavorites.where((doc) {
@@ -323,6 +332,15 @@ class _FavoritePageState extends State<FavoritePage> {
         ),
       ],
     );
+  }
+
+  int _extractFavoriteSortMs(Map<String, dynamic> data) {
+    final savedAt = data['savedAt'];
+    final updatedAt = data['updatedAt'];
+    final savedMs = savedAt is Timestamp ? savedAt.millisecondsSinceEpoch : 0;
+    final updatedMs =
+        updatedAt is Timestamp ? updatedAt.millisecondsSinceEpoch : 0;
+    return savedMs > updatedMs ? savedMs : updatedMs;
   }
 
   Widget _buildAnimeCard(QueryDocumentSnapshot fav) {
