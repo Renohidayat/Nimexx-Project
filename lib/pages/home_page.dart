@@ -51,7 +51,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
-  bool _isNavBarVisible = true;
+  final ValueNotifier<bool> _navBarVisible = ValueNotifier<bool>(true);
   Timer? _scrollStopTimer;
   late final List<Widget> _pages = [
     BerandaTabWebOrMobile(onSwitchTab: _onSelected),
@@ -77,6 +77,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _scrollStopTimer?.cancel();
+    _navBarVisible.dispose();
     super.dispose();
   }
 
@@ -84,27 +85,27 @@ class _HomePageState extends State<HomePage> {
     if (notification is UserScrollNotification) {
       if (notification.direction == ScrollDirection.reverse) {
         _scrollStopTimer?.cancel();
-        if (_isNavBarVisible) {
-          setState(() => _isNavBarVisible = false);
+        if (_navBarVisible.value) {
+          _navBarVisible.value = false;
         }
       } else if (notification.direction == ScrollDirection.forward) {
         _scrollStopTimer?.cancel();
-        if (!_isNavBarVisible) {
-          setState(() => _isNavBarVisible = true);
+        if (!_navBarVisible.value) {
+          _navBarVisible.value = true;
         }
       } else if (notification.direction == ScrollDirection.idle) {
         _scrollStopTimer?.cancel();
         _scrollStopTimer = Timer(const Duration(milliseconds: 320), () {
-          if (mounted && !_isNavBarVisible) {
-            setState(() => _isNavBarVisible = true);
+          if (mounted && !_navBarVisible.value) {
+            _navBarVisible.value = true;
           }
         });
       }
     } else if (notification is ScrollEndNotification) {
       _scrollStopTimer?.cancel();
       _scrollStopTimer = Timer(const Duration(milliseconds: 320), () {
-        if (mounted && !_isNavBarVisible) {
-          setState(() => _isNavBarVisible = true);
+        if (mounted && !_navBarVisible.value) {
+          _navBarVisible.value = true;
         }
       });
     }
@@ -112,9 +113,9 @@ class _HomePageState extends State<HomePage> {
 
   void _onSelected(int index) {
     _scrollStopTimer?.cancel();
+    _navBarVisible.value = true;
     setState(() {
       _selectedIndex = index;
-      _isNavBarVisible = true;
     });
   }
 
@@ -136,37 +137,42 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
       bottomNavigationBar: !isWeb
-          ? FrostedGlassBottomBar(
-              currentIndex: _selectedIndex,
-              isVisible: _isNavBarVisible,
-              onTap: _onSelected,
-              items: const [
-                FrostedGlassBarItem(
-                  icon: Icons.home_outlined,
-                  activeIcon: Icons.home_rounded,
-                  label: 'Beranda',
-                ),
-                FrostedGlassBarItem(
-                  icon: Icons.explore_outlined,
-                  activeIcon: Icons.explore_rounded,
-                  label: 'Jelajah',
-                ),
-                FrostedGlassBarItem(
-                  icon: Icons.search_rounded,
-                  activeIcon: Icons.search_rounded,
-                  label: 'Cari',
-                ),
-                FrostedGlassBarItem(
-                  icon: Icons.bookmarks_outlined,
-                  activeIcon: Icons.bookmarks_rounded,
-                  label: 'Koleksi',
-                ),
-                FrostedGlassBarItem(
-                  icon: Icons.person_outline_rounded,
-                  activeIcon: Icons.person_rounded,
-                  label: 'Profil',
-                ),
-              ],
+          ? ValueListenableBuilder<bool>(
+              valueListenable: _navBarVisible,
+              builder: (context, isVisible, _) {
+                return FrostedGlassBottomBar(
+                  currentIndex: _selectedIndex,
+                  isVisible: isVisible,
+                  onTap: _onSelected,
+                  items: const [
+                    FrostedGlassBarItem(
+                      icon: Icons.home_outlined,
+                      activeIcon: Icons.home_rounded,
+                      label: 'Beranda',
+                    ),
+                    FrostedGlassBarItem(
+                      icon: Icons.explore_outlined,
+                      activeIcon: Icons.explore_rounded,
+                      label: 'Jelajah',
+                    ),
+                    FrostedGlassBarItem(
+                      icon: Icons.search_rounded,
+                      activeIcon: Icons.search_rounded,
+                      label: 'Cari',
+                    ),
+                    FrostedGlassBarItem(
+                      icon: Icons.bookmarks_outlined,
+                      activeIcon: Icons.bookmarks_rounded,
+                      label: 'Koleksi',
+                    ),
+                    FrostedGlassBarItem(
+                      icon: Icons.person_outline_rounded,
+                      activeIcon: Icons.person_rounded,
+                      label: 'Profil',
+                    ),
+                  ],
+                );
+              },
             )
           : null,
     );
@@ -247,36 +253,37 @@ class _BerandaTabMobile extends StatelessWidget {
       decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
       child: SafeArea(
         bottom: false,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _MobileHeader(onSwitchTab: onSwitchTab),
-              const SizedBox(height: 12),
-              const HeroBanner(),
-              const _AdminAnnouncementStrip(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-              ),
-              const NimexxAwardHomeBanner(
+        child: ListView(
+          cacheExtent: 650,
+          padding: EdgeInsets.zero,
+          children: [
+            _MobileHeader(onSwitchTab: onSwitchTab),
+            const SizedBox(height: 12),
+            const RepaintBoundary(child: HeroBanner()),
+            const _AdminAnnouncementStrip(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+            ),
+            const RepaintBoundary(
+              child: NimexxAwardHomeBanner(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
               ),
-              const SizedBox(height: 18),
-              const HomeDiscoverySection(),
-              const SizedBox(height: 20),
-              const HomeRankBannerSwitcher(),
-              const SizedBox(height: 24),
-              const HomePersonalSection(),
-              const SizedBox(height: 24),
-              const GlobalChatPreview(),
-              const SizedBox(height: 20),
-              const OngoingAnimeSection(),
-              const SizedBox(height: 28),
-              const RecentlyCompletedSection(),
-              const SizedBox(height: 28),
-              const CompletedAnimeSection(),
-              const SizedBox(height: NimexxTokens.bottomBarClearance),
-            ],
-          ),
+            ),
+            const SizedBox(height: 18),
+            const RepaintBoundary(child: HomeDiscoverySection()),
+            const SizedBox(height: 20),
+            const RepaintBoundary(child: HomeRankBannerSwitcher()),
+            const SizedBox(height: 24),
+            const RepaintBoundary(child: HomePersonalSection()),
+            const SizedBox(height: 24),
+            const RepaintBoundary(child: GlobalChatPreview()),
+            const SizedBox(height: 20),
+            const RepaintBoundary(child: OngoingAnimeSection()),
+            const SizedBox(height: 28),
+            const RepaintBoundary(child: RecentlyCompletedSection()),
+            const SizedBox(height: 28),
+            const RepaintBoundary(child: CompletedAnimeSection()),
+            const SizedBox(height: NimexxTokens.bottomBarClearance),
+          ],
         ),
       ),
     );

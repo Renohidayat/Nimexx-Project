@@ -577,6 +577,7 @@ class _SearchResultCard extends StatelessWidget {
                 child: CachedNetworkImage(
                   imageUrl: item.proxyThumb(RemoteConfigService.baseUrl),
                   fit: BoxFit.cover,
+                  memCacheWidth: 240,
                   placeholder: (_, __) =>
                       const ColoredBox(color: NimexxColors.surfaceElevated),
                   errorWidget: (_, __, ___) => const ColoredBox(

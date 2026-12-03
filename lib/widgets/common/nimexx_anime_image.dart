@@ -27,7 +27,7 @@ class NimexxAnimeImage extends StatefulWidget {
     this.endpoint = '',
     this.fit = BoxFit.cover,
     this.alignment = const Alignment(0, -0.25),
-    this.filterQuality = FilterQuality.high,
+    this.filterQuality = FilterQuality.medium,
     this.width,
     this.height,
     this.memCacheWidth,

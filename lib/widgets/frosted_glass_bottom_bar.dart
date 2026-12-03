@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/nimexx_theme.dart';
@@ -52,10 +51,9 @@ class FrostedGlassBottomBar extends StatelessWidget {
             right: 16,
             bottom: bottomInset > 0 ? bottomInset + 6 : 14,
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(32),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: RepaintBoundary(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
               child: Container(
                 height: 68,
                 decoration: BoxDecoration(
@@ -63,8 +61,8 @@ class FrostedGlassBottomBar extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      NimexxColors.surfaceElevated.withValues(alpha: 0.84),
-                      NimexxColors.surface.withValues(alpha: 0.90),
+                      NimexxColors.surfaceElevated.withValues(alpha: 0.94),
+                      NimexxColors.surface.withValues(alpha: 0.97),
                     ],
                   ),
                   borderRadius: BorderRadius.circular(32),
@@ -75,12 +73,12 @@ class FrostedGlassBottomBar extends StatelessWidget {
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.48),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
                     ),
                     BoxShadow(
                       color: activeItem.color.withValues(alpha: 0.14),
-                      blurRadius: 18,
+                      blurRadius: 16,
                       spreadRadius: -4,
                       offset: const Offset(0, 4),
                     ),

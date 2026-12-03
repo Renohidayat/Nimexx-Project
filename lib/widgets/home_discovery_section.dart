@@ -189,6 +189,7 @@ class _HomeDiscoverySectionState extends State<HomeDiscoverySection> {
                                 ? CachedNetworkImage(
                                     imageUrl: item.imageUrl,
                                     fit: BoxFit.cover,
+                                    memCacheWidth: 180,
                                   )
                                 : const ColoredBox(color: NimexxColors.surfaceElevated),
                           ),
@@ -294,6 +295,7 @@ class _HomeDiscoverySectionState extends State<HomeDiscoverySection> {
                                       CachedNetworkImage(
                                         imageUrl: item.imageUrl,
                                         fit: BoxFit.cover,
+                                        memCacheWidth: 320,
                                       )
                                     else
                                       const ColoredBox(color: NimexxColors.surfaceElevated),

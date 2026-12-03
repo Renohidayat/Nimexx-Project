@@ -57,6 +57,8 @@ import 'package:video_player/video_player.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSize = 80;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
   DeviceCastBridge.instance.init();
 
   FlutterError.onError = (FlutterErrorDetails details) {

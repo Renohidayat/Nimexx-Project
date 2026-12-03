@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
@@ -132,49 +131,51 @@ class _HeroBannerState extends State<HeroBanner> {
                     ? rawMeta.replaceAll('★', '').trim()
                     : 'Paling Banyak Ditonton • Sub Indo';
 
-                return NimexxAnimatedPress(
-                  onTap: () => _openAnime(anime),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: NimexxColors.surface,
-                      borderRadius: BorderRadius.circular(radius),
-                      border: Border.all(color: NimexxColors.borderSubtle),
-                      boxShadow: NimexxTokens.ambientShadow,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(radius),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (imageUrl.isNotEmpty && hasWideBanner)
-                            CachedNetworkImage(
-                              imageUrl: imageUrl,
-                              fit: BoxFit.cover,
-                              alignment: Alignment.center,
-                              filterQuality: FilterQuality.high,
-                              placeholder: (_, __) => const ColoredBox(
-                                color: NimexxColors.surface,
-                              ),
-                              errorWidget: (_, __, ___) {
-                                if (fallbackThumbUrl.isNotEmpty &&
-                                    fallbackThumbUrl != imageUrl) {
-                                  return _buildPortraitBackdropLayout(
-                                    fallbackThumbUrl,
-                                  );
-                                }
-                                return _buildFallbackArt();
-                              },
-                            )
-                          else if (fallbackThumbUrl.isNotEmpty ||
-                              imageUrl.isNotEmpty)
-                            _buildPortraitBackdropLayout(
-                              fallbackThumbUrl.isNotEmpty
-                                  ? fallbackThumbUrl
-                                  : imageUrl,
-                            )
-                          else
-                            _buildFallbackArt(),
+                return RepaintBoundary(
+                  child: NimexxAnimatedPress(
+                    onTap: () => _openAnime(anime),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: NimexxColors.surface,
+                        borderRadius: BorderRadius.circular(radius),
+                        border: Border.all(color: NimexxColors.borderSubtle),
+                        boxShadow: NimexxTokens.ambientShadow,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (imageUrl.isNotEmpty && hasWideBanner)
+                              CachedNetworkImage(
+                                imageUrl: imageUrl,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.center,
+                                memCacheWidth: 720,
+                                filterQuality: FilterQuality.medium,
+                                placeholder: (_, __) => const ColoredBox(
+                                  color: NimexxColors.surface,
+                                ),
+                                errorWidget: (_, __, ___) {
+                                  if (fallbackThumbUrl.isNotEmpty &&
+                                      fallbackThumbUrl != imageUrl) {
+                                    return _buildPortraitBackdropLayout(
+                                      fallbackThumbUrl,
+                                    );
+                                  }
+                                  return _buildFallbackArt();
+                                },
+                              )
+                            else if (fallbackThumbUrl.isNotEmpty ||
+                                imageUrl.isNotEmpty)
+                              _buildPortraitBackdropLayout(
+                                fallbackThumbUrl.isNotEmpty
+                                    ? fallbackThumbUrl
+                                    : imageUrl,
+                              )
+                            else
+                              _buildFallbackArt(),
                           DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -253,8 +254,9 @@ class _HeroBannerState extends State<HeroBanner> {
                       ),
                     ),
                   ),
-                );
-              },
+                ),
+              );
+            },
             ),
             if (items.length > 1) ...[
               const SizedBox(height: 6),
@@ -294,12 +296,20 @@ class _HeroBannerState extends State<HeroBanner> {
           imageUrl: url,
           fit: BoxFit.cover,
           alignment: const Alignment(0, -0.25),
+          memCacheWidth: 160,
+          filterQuality: FilterQuality.low,
           errorWidget: (_, __, ___) => _buildFallbackArt(),
         ),
-        BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: ColoredBox(
-            color: NimexxColors.canvas.withValues(alpha: 0.56),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                NimexxColors.canvas.withValues(alpha: 0.72),
+                NimexxColors.canvas.withValues(alpha: 0.88),
+              ],
+            ),
           ),
         ),
         Positioned(
@@ -321,7 +331,8 @@ class _HeroBannerState extends State<HeroBanner> {
                 imageUrl: url,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.25),
-                filterQuality: FilterQuality.high,
+                memCacheWidth: 360,
+                filterQuality: FilterQuality.medium,
                 errorWidget: (_, __, ___) => _buildFallbackArt(),
               ),
             ),
@@ -337,6 +348,7 @@ class _HeroBannerState extends State<HeroBanner> {
       child: Image.asset(
         'assets/images/solo.jpg',
         fit: BoxFit.cover,
+        cacheWidth: 480,
         errorBuilder: (_, __, ___) => const Center(
           child: Icon(
             Icons.movie_outlined,

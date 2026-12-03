@@ -319,6 +319,7 @@ class RankBadgeWidget extends StatelessWidget {
                 rank.assetImage,
                 width: crestSize,
                 height: crestSize,
+                cacheWidth: 192,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Icon(
                   Icons.shield_rounded,
@@ -687,6 +688,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
                         borderRadius: BorderRadius.circular(14),
                         child: Image.asset(
                           currentRank.assetImage,
+                          cacheWidth: 256,
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => RankBadgeWidget(
                             rankCode: _activeBadge,
@@ -865,6 +867,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
                                     ]),
                                     child: Image.asset(
                                       rank.assetImage,
+                                      cacheWidth: 256,
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, __, ___) => Center(
                                         child: Text(
@@ -880,6 +883,7 @@ class _RankOverviewBottomSheetState extends State<RankOverviewBottomSheet> {
                                   )
                                 : Image.asset(
                                     rank.assetImage,
+                                    cacheWidth: 256,
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, __, ___) => Center(
                                       child: Text(

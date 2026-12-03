@@ -625,6 +625,7 @@ class _CommentSectionState extends State<CommentSection>
             ? CachedNetworkImage(
                 imageUrl: photoUrl,
                 fit: BoxFit.cover,
+                memCacheWidth: 128,
                 placeholder: (context, url) => const Center(
                   child: SizedBox(
                     width: 12, height: 12,

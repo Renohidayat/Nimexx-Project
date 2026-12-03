@@ -55,7 +55,7 @@ class NimexxPosterCard extends StatelessWidget {
                       title: title,
                       endpoint: endpoint,
                       fit: BoxFit.cover,
-                      memCacheWidth: 520,
+                      memCacheWidth: 360,
                       placeholder: const DecoratedBox(
                         decoration: BoxDecoration(color: NimexxColors.surface),
                       ),
@@ -187,7 +187,7 @@ class NimexxContinueCard extends StatelessWidget {
                             title: title,
                             endpoint: endpoint,
                             fit: BoxFit.cover,
-                            memCacheWidth: 420,
+                            memCacheWidth: 240,
                           ),
                           Positioned.fill(
                             child: Center(

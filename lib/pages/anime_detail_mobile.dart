@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../model/anime_detail.dart';
@@ -38,7 +37,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
   bool _isAscending = false;
   bool _showFullSinopsis = false;
   String _searchQuery = '';
-  double _scrollOffset = 0;
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
 
   String get _baseUrl => RemoteConfigService.baseUrl;
 
@@ -51,8 +50,8 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
     _scrollController.addListener(() {
       if (!mounted) return;
       final offset = _scrollController.offset.clamp(0.0, 220.0);
-      if ((offset - _scrollOffset).abs() > 3) {
-        setState(() => _scrollOffset = offset);
+      if ((offset - _scrollOffset.value).abs() > 3) {
+        _scrollOffset.value = offset;
       }
     });
   }
@@ -61,6 +60,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
   void dispose() {
     _scrollController.dispose();
     _searchController.dispose();
+    _scrollOffset.dispose();
     super.dispose();
   }
 
@@ -291,7 +291,6 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
           final meta = _parseMetadata(anime.detail);
           final primaryEp = _resolvePrimaryEpisode(anime.episodes);
           final synopsisText = anime.sinopsis.join('\n\n').trim();
-          final appBarOpacity = (_scrollOffset / 150).clamp(0.0, 1.0);
 
           final genres = (meta['genre'] ?? '')
               .split(',')
@@ -429,7 +428,6 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
               _buildFloatingTopBar(
                 anime: anime,
                 imageUrl: imageUrl,
-                appBarOpacity: appBarOpacity,
               ),
             ],
           );
@@ -441,51 +439,54 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
   Widget _buildFloatingTopBar({
     required AnimeDetail anime,
     required String imageUrl,
-    required double appBarOpacity,
   }) {
     return Positioned(
       top: 0,
       left: 0,
       right: 0,
-      child: AnimatedContainer(
-        duration: NimexxTokens.animFast,
-        decoration: BoxDecoration(
-          color: NimexxColors.surface.withValues(alpha: appBarOpacity * 0.94),
-          border: Border(
-            bottom: BorderSide(
-              color: NimexxColors.borderSubtle.withValues(alpha: appBarOpacity),
-            ),
-          ),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                NimexxIconButton(
-                  icon: Icons.arrow_back_rounded,
-                  tooltip: 'Kembali',
-                  backgroundColor: NimexxColors.surface.withValues(alpha: 0.78),
-                  onTap: () => Navigator.pop(context),
+      child: ValueListenableBuilder<double>(
+        valueListenable: _scrollOffset,
+        builder: (context, offset, _) {
+          final appBarOpacity = (offset / 150).clamp(0.0, 1.0);
+          return Container(
+            decoration: BoxDecoration(
+              color: NimexxColors.surface.withValues(alpha: appBarOpacity * 0.94),
+              border: Border(
+                bottom: BorderSide(
+                  color: NimexxColors.borderSubtle.withValues(alpha: appBarOpacity),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: AnimatedOpacity(
-                    opacity: appBarOpacity > 0.35 ? 1 : 0,
-                    duration: NimexxTokens.animFast,
-                    child: Text(
-                      anime.title.isNotEmpty ? anime.title : (widget.title ?? ''),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NimexxTypography.subtitle(),
+              ),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    NimexxIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Kembali',
+                      backgroundColor: NimexxColors.surface.withValues(alpha: 0.78),
+                      onTap: () => Navigator.pop(context),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Opacity(
+                        opacity: appBarOpacity > 0.35 ? 1 : 0,
+                        child: Text(
+                          anime.title.isNotEmpty ? anime.title : (widget.title ?? ''),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NimexxTypography.subtitle(),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -504,44 +505,51 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
 
     return Stack(
       children: [
-        // Blurred ambient backdrop with subtle scroll parallax
+        // Ambient backdrop with low-rebuild ValueListenable parallax
         Positioned.fill(
           child: ClipRect(
-            child: Transform.translate(
-              offset: Offset(0, -_scrollOffset * 0.18),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (imageUrl.isNotEmpty)
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) =>
-                          Container(color: NimexxColors.surface),
-                    )
-                  else
-                    Container(color: NimexxColors.surface),
-                  BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      color: NimexxColors.canvas.withValues(alpha: 0.48),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _scrollOffset,
+              builder: (context, offset, child) {
+                return Transform.translate(
+                  offset: Offset(0, -offset * 0.18),
+                  child: child,
+                );
+              },
+              child: RepaintBoundary(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (imageUrl.isNotEmpty)
+                      CachedNetworkImage(
+                        imageUrl: imageUrl,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 160,
+                        filterQuality: FilterQuality.low,
+                        errorWidget: (_, __, ___) =>
+                            Container(color: NimexxColors.surface),
+                      )
+                    else
+                      Container(color: NimexxColors.surface),
+                    Container(
+                      color: NimexxColors.canvas.withValues(alpha: 0.62),
                     ),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          NimexxColors.canvas.withValues(alpha: 0.25),
-                          NimexxColors.canvas.withValues(alpha: 0.75),
-                          NimexxColors.canvas,
-                        ],
-                        stops: const [0.0, 0.58, 1.0],
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            NimexxColors.canvas.withValues(alpha: 0.30),
+                            NimexxColors.canvas.withValues(alpha: 0.78),
+                            NimexxColors.canvas,
+                          ],
+                          stops: const [0.0, 0.58, 1.0],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -583,6 +591,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                           ? CachedNetworkImage(
                               imageUrl: imageUrl,
                               fit: BoxFit.cover,
+                              memCacheWidth: 320,
                               placeholder: (_, __) => NimexxStateViews.shimmerBox(
                                 width: 118,
                                 height: 168,
@@ -911,6 +920,7 @@ class _AnimeDetailMobileState extends State<AnimeDetailMobile> {
                                   ? CachedNetworkImage(
                                       imageUrl: proxied,
                                       fit: BoxFit.cover,
+                                      memCacheWidth: 260,
                                       width: double.infinity,
                                     )
                                   : const ColoredBox(
