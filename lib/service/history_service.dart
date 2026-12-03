@@ -39,6 +39,155 @@ class HistoryService {
   static String _safeDocId(String raw) => raw.replaceAll('/', '__');
   static String _progressBoxKey(String episodeId) =>
       'playback_progress__${_safeDocId(episodeId)}';
+  static String _localHistoryBoxKey(String uid) =>
+      'watch_history_local_v1_$uid';
+
+  static DateTime? _extractTimestamp(Map<String, dynamic> data) =>
+      _parseDateTime(
+        data['watchedAt'] ??
+            data['watchedAtMs'] ??
+            data['timestamp'] ??
+            data['createdAt'],
+      );
+
+  /// Reads locally cached watch history entries (newest first).
+  List<Map<String, dynamic>> getLocalWatchHistory(String uid) {
+    if (uid.trim().isEmpty) return const [];
+    try {
+      if (!Hive.isBoxOpen('api_cache')) return const [];
+      final raw = Hive.box('api_cache').get(_localHistoryBoxKey(uid));
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Stores a single watch record in local Hive cache (for instant display/offline fallback).
+  Future<void> saveLocalWatchHistoryEntry({
+    required String uid,
+    required String episodeId,
+    required String episodeTitle,
+    required String animeTitle,
+    required String thumbUrl,
+    required String animeEndpoint,
+    bool isWatched = true,
+    List<String> genres = const [],
+    String animeType = '',
+    int? lastPositionMs,
+    int? durationMs,
+    int? watchedAtMs,
+  }) async {
+    if (uid.trim().isEmpty || episodeId.trim().isEmpty) return;
+    try {
+      if (!Hive.isBoxOpen('api_cache')) return;
+      final existing = getLocalWatchHistory(uid).toList();
+      final docKey = _safeDocId(episodeId);
+      Map<String, dynamic>? prev;
+      existing.removeWhere((item) {
+        final itemEp = (item['episodeId'] ?? '').toString();
+        final match = itemEp == episodeId || _safeDocId(itemEp) == docKey;
+        if (match) prev ??= item;
+        return match;
+      });
+      final nowMs = watchedAtMs ?? DateTime.now().millisecondsSinceEpoch;
+      final cleanThumb =
+          ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
+      final merged = <String, dynamic>{
+        ...?prev,
+        'episodeId': episodeId,
+        'docId': docKey,
+        if (episodeTitle.trim().isNotEmpty) 'title': episodeTitle.trim(),
+        if (animeTitle.trim().isNotEmpty) 'animeTitle': animeTitle.trim(),
+        if (cleanThumb.isNotEmpty) 'thumb': cleanThumb,
+        if (animeEndpoint.trim().isNotEmpty)
+          'animeEndpoint': animeEndpoint.trim(),
+        'isWatched': isWatched,
+        'watchedAtMs': nowMs,
+        if (genres.isNotEmpty) 'genres': genres,
+        if (animeType.trim().isNotEmpty) 'animeType': animeType.trim(),
+        if (lastPositionMs != null) 'lastPositionMs': lastPositionMs,
+        if (durationMs != null) 'durationMs': durationMs,
+      };
+      existing.insert(0, merged);
+      if (existing.length > 200) {
+        existing.removeRange(200, existing.length);
+      }
+      await Hive.box('api_cache').put(_localHistoryBoxKey(uid), existing);
+    } catch (_) {}
+  }
+
+  /// Merges Firestore subcollection history, `users/{uid}.public_history`, and
+  /// local Hive history into one deduplicated list ordered newest-first.
+  static List<Map<String, dynamic>> mergeWatchHistorySources({
+    required Iterable<Map<String, dynamic>> firestoreItems,
+    Iterable<Map<String, dynamic>> publicItems = const [],
+    Iterable<Map<String, dynamic>> localItems = const [],
+  }) {
+    final byKey = <String, Map<String, dynamic>>{};
+
+    void ingest(Map<String, dynamic> raw, {bool preferNew = true}) {
+      final copy = Map<String, dynamic>.from(raw);
+      final epId = (copy['episodeId'] ?? copy['docId'] ?? '').toString().trim();
+      final animeTitle = (copy['animeTitle'] ?? '').toString().trim();
+      final title = (copy['title'] ?? '').toString().trim();
+      if (epId.isEmpty && animeTitle.isEmpty && title.isEmpty) return;
+      final key = epId.isNotEmpty
+          ? _safeDocId(epId)
+          : '${animeTitle.toLowerCase()}__${title.toLowerCase()}';
+      copy['docId'] ??= key;
+
+      final existing = byKey[key];
+      if (existing == null) {
+        byKey[key] = copy;
+        return;
+      }
+
+      // Preserve non-empty fields from whichever source has richer metadata/progress.
+      final merged = Map<String, dynamic>.from(existing);
+      copy.forEach((k, v) {
+        if (v == null) return;
+        if (v is String && v.trim().isEmpty) return;
+        if (v is List && v.isEmpty) return;
+        if (preferNew || !merged.containsKey(k)) {
+          merged[k] = v;
+        }
+      });
+      final oldTime = _extractTimestamp(existing);
+      final newTime = _extractTimestamp(copy);
+      if (oldTime != null && (newTime == null || oldTime.isAfter(newTime))) {
+        merged['watchedAt'] = existing['watchedAt'];
+        if (existing['watchedAtMs'] != null) {
+          merged['watchedAtMs'] = existing['watchedAtMs'];
+        }
+      }
+      byKey[key] = merged;
+    }
+
+    for (final item in localItems) {
+      ingest(item, preferNew: true);
+    }
+    for (final item in publicItems) {
+      ingest(item, preferNew: true);
+    }
+    for (final item in firestoreItems) {
+      ingest(item, preferNew: true);
+    }
+
+    final result = byKey.values.toList();
+    result.sort((a, b) {
+      final aTime = _extractTimestamp(a);
+      final bTime = _extractTimestamp(b);
+      if (aTime == null && bTime == null) return 0;
+      if (aTime == null) return 1;
+      if (bTime == null) return -1;
+      return bTime.compareTo(aTime);
+    });
+    return result;
+  }
 
   String getPreferredQuality() {
     try {
@@ -97,6 +246,18 @@ class HistoryService {
     final user = _safeCurrentUser;
     if (user == null) return;
 
+    await saveLocalWatchHistoryEntry(
+      uid: user.uid,
+      episodeId: episodeId,
+      episodeTitle: episodeTitle,
+      animeTitle: animeTitle,
+      thumbUrl: thumbUrl,
+      animeEndpoint: animeEndpoint,
+      lastPositionMs: effectivePos,
+      durationMs: durationMs,
+      watchedAtMs: nowMs,
+    );
+
     try {
       final docRef = _firestore
           .collection('watch_history')
@@ -145,7 +306,7 @@ class HistoryService {
       }
     } catch (_) {}
 
-    final user = _auth.currentUser;
+    final user = _safeCurrentUser;
     if (local != null || user == null) {
       return local;
     }
@@ -181,17 +342,12 @@ class HistoryService {
     String animeType = '',
     int streakDays = 0,
   }) async {
-    final user = _auth.currentUser;
+    final user = _safeCurrentUser;
     if (user == null) {
       debugPrint("⚠️ User belum login, histori tidak disimpan.");
       return;
     }
-
-    final docRef = _firestore
-        .collection('watch_history')
-        .doc(user.uid)
-        .collection('history')
-        .doc(_safeDocId(episodeId));
+    if (episodeId.trim().isEmpty) return;
 
     final safeThumb =
         ArtworkRecoveryService.extractCanonicalSourceUrl(thumbUrl);
@@ -201,6 +357,27 @@ class HistoryService {
         .toSet()
         .toList();
     final cleanType = animeType.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // Selalu simpan ke cache lokal Hive terlebih dahulu agar riwayat muncul instan/offline.
+    await saveLocalWatchHistoryEntry(
+      uid: user.uid,
+      episodeId: episodeId,
+      episodeTitle: episodeTitle,
+      animeTitle: animeTitle,
+      thumbUrl: safeThumb,
+      animeEndpoint: animeEndpoint,
+      isWatched: isWatched,
+      genres: cleanGenres,
+      animeType: cleanType,
+      watchedAtMs: nowMs,
+    );
+
+    final docRef = _firestore
+        .collection('watch_history')
+        .doc(user.uid)
+        .collection('history')
+        .doc(_safeDocId(episodeId));
 
     try {
       final docPayload = <String, dynamic>{
@@ -211,6 +388,7 @@ class HistoryService {
         'animeEndpoint': animeEndpoint,
         'isWatched': isWatched,
         'watchedAt': FieldValue.serverTimestamp(),
+        'watchedAtMs': nowMs,
         if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
         if (cleanType.isNotEmpty) 'animeType': cleanType,
       };
@@ -221,7 +399,15 @@ class HistoryService {
         final userDocRef = _firestore.collection('users').doc(user.uid);
         final userDoc = await userDocRef.get();
         final list = List<dynamic>.from(userDoc.data()?['public_history'] ?? []);
-        list.removeWhere((item) => item is Map && (item['episodeId'] == episodeId || item['animeTitle'] == animeTitle));
+        list.removeWhere(
+          (item) =>
+              item is Map &&
+              (item['episodeId'] == episodeId ||
+                  _safeDocId((item['episodeId'] ?? '').toString()) ==
+                      _safeDocId(episodeId) ||
+                  (animeTitle.trim().isNotEmpty &&
+                      item['animeTitle'] == animeTitle)),
+        );
         list.insert(0, {
           'episodeId': episodeId,
           'title': episodeTitle,
@@ -229,7 +415,7 @@ class HistoryService {
           'thumb': safeThumb,
           'animeEndpoint': animeEndpoint,
           'isWatched': isWatched,
-          'watchedAtMs': DateTime.now().millisecondsSinceEpoch,
+          'watchedAtMs': nowMs,
           if (cleanGenres.isNotEmpty) 'genres': cleanGenres,
           if (cleanType.isNotEmpty) 'animeType': cleanType,
         });
@@ -247,6 +433,87 @@ class HistoryService {
     }
   }
 
+  /// Removes a single history record from Firestore subcollection, `public_history`, and Hive cache.
+  Future<void> removeHistoryEntry({
+    required String uid,
+    required String docId,
+    String? episodeId,
+  }) async {
+    final targetEp = (episodeId ?? '').trim();
+    final safeTargetDoc = docId.trim().isNotEmpty
+        ? docId.trim()
+        : _safeDocId(targetEp);
+
+    try {
+      if (Hive.isBoxOpen('api_cache')) {
+        final local = getLocalWatchHistory(uid).toList();
+        local.removeWhere((item) {
+          final itemEp = (item['episodeId'] ?? '').toString();
+          final itemDoc = (item['docId'] ?? _safeDocId(itemEp)).toString();
+          return itemDoc == safeTargetDoc ||
+              (targetEp.isNotEmpty && itemEp == targetEp);
+        });
+        await Hive.box('api_cache').put(_localHistoryBoxKey(uid), local);
+      }
+    } catch (_) {}
+
+    if (Firebase.apps.isEmpty) return;
+
+    if (safeTargetDoc.isNotEmpty) {
+      await _firestore
+          .collection('watch_history')
+          .doc(uid)
+          .collection('history')
+          .doc(safeTargetDoc)
+          .delete();
+    }
+
+    try {
+      final userRef = _firestore.collection('users').doc(uid);
+      final snap = await userRef.get();
+      final pub = snap.data()?['public_history'];
+      if (pub is List) {
+        final filtered = List<dynamic>.from(pub)
+          ..removeWhere((item) {
+            if (item is! Map) return false;
+            final itemEp = (item['episodeId'] ?? '').toString();
+            return _safeDocId(itemEp) == safeTargetDoc ||
+                (targetEp.isNotEmpty && itemEp == targetEp);
+          });
+        await userRef.set({'public_history': filtered}, SetOptions(merge: true));
+      }
+    } catch (_) {}
+  }
+
+  /// Clears all watch history for [uid] across Firestore, `public_history`, and Hive cache.
+  Future<void> clearAllHistory(String uid) async {
+    try {
+      if (Hive.isBoxOpen('api_cache')) {
+        await Hive.box('api_cache').delete(_localHistoryBoxKey(uid));
+      }
+    } catch (_) {}
+
+    if (Firebase.apps.isEmpty) return;
+
+    final historyRef = _firestore
+        .collection('watch_history')
+        .doc(uid)
+        .collection('history');
+    final snapshots = await historyRef.get();
+    final batch = _firestore.batch();
+    for (final doc in snapshots.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
+
+    try {
+      await _firestore
+          .collection('users')
+          .doc(uid)
+          .set({'public_history': <dynamic>[]}, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
   // Method lainnya tetap sama...
   Future<List<String>> getWatchedEpisodeIds() async {
     final user = _safeCurrentUser;
@@ -255,26 +522,34 @@ class HistoryService {
       return [];
     }
 
-    try {
-      final snapshot =
-          await _firestore
-              .collection('watch_history')
-              .doc(user.uid)
-              .collection('history')
-              .where('isWatched', isEqualTo: true)
-              .get();
+    final ids = <String>{
+      for (final item in getLocalWatchHistory(user.uid))
+        if (item['isWatched'] != false &&
+            (item['episodeId'] ?? '').toString().trim().isNotEmpty)
+          item['episodeId'].toString(),
+    };
 
-      return snapshot.docs
-          .map((doc) => (doc.data()['episodeId'] ?? doc.id).toString())
-          .toList();
+    try {
+      final snapshot = await _firestore
+          .collection('watch_history')
+          .doc(user.uid)
+          .collection('history')
+          .where('isWatched', isEqualTo: true)
+          .get();
+
+      for (final doc in snapshot.docs) {
+        final id = (doc.data()['episodeId'] ?? doc.id).toString().trim();
+        if (id.isNotEmpty) ids.add(id);
+      }
     } catch (e) {
       debugPrint("❌ Gagal mengambil histori: $e");
-      return [];
     }
+
+    return ids.toList();
   }
 
   Future<void> toggleWatchStatus(String episodeId, bool isWatched) async {
-    final user = _auth.currentUser;
+    final user = _safeCurrentUser;
     if (user == null) {
       debugPrint("⚠️ User belum login.");
       return;
@@ -304,25 +579,19 @@ class HistoryService {
   }
 
   Future<List<Map<String, dynamic>>> getUserWatchHistory(String uid) async {
+    final localItems = getLocalWatchHistory(uid);
+    List<Map<String, dynamic>> firestoreItems = const [];
+    List<Map<String, dynamic>> publicItems = const [];
+
     try {
       final snapshot = await _firestore
           .collection('watch_history')
           .doc(uid)
           .collection('history')
           .get();
-
-      if (snapshot.docs.isNotEmpty) {
-        final list = snapshot.docs.map((doc) => doc.data()).toList();
-        list.sort((a, b) {
-          final aTime = _parseDateTime(a['watchedAt'] ?? a['timestamp'] ?? a['createdAt']);
-          final bTime = _parseDateTime(b['watchedAt'] ?? b['timestamp'] ?? b['createdAt']);
-          if (aTime == null && bTime == null) return 0;
-          if (aTime == null) return 1;
-          if (bTime == null) return -1;
-          return bTime.compareTo(aTime);
-        });
-        return list;
-      }
+      firestoreItems = snapshot.docs
+          .map((doc) => <String, dynamic>{'docId': doc.id, ...doc.data()})
+          .toList();
     } catch (_) {}
 
     // Fallback: baca dari dokumen utama users/{uid}
@@ -330,16 +599,22 @@ class HistoryService {
       final userDoc = await _firestore.collection('users').doc(uid).get();
       if (userDoc.exists) {
         final data = userDoc.data();
-        final publicHistory = data?['public_history'] ?? data?['recent_history'] ?? data?['history'];
+        final publicHistory =
+            data?['public_history'] ?? data?['recent_history'] ?? data?['history'];
         if (publicHistory is List && publicHistory.isNotEmpty) {
-          return List<Map<String, dynamic>>.from(
-            publicHistory.map((e) => Map<String, dynamic>.from(e as Map)),
-          );
+          publicItems = publicHistory
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
         }
       }
     } catch (_) {}
 
-    return [];
+    return mergeWatchHistorySources(
+      firestoreItems: firestoreItems,
+      publicItems: publicItems,
+      localItems: localItems,
+    );
   }
 
   static DateTime? _parseDateTime(dynamic val) {

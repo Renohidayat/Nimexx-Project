@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/app_lock_service.dart';
@@ -37,9 +38,17 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  final _currentUser = FirebaseAuth.instance.currentUser;
+  final _currentUser =
+      Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
   final _historyService = HistoryService();
   late final CommentService _commentService;
+
+  String? _cachedStreamUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _watchHistoryStream;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _favoritesStream;
+  late final String _heroPhotoTag =
+      'profile_photo_${_currentUser?.uid ?? 'guest'}_$hashCode';
 
   int _selectedTab = 0; // 0: Tontonan, 1: Favorit, 2: Komentar
   List<Map<String, dynamic>> _userComments = [];
@@ -49,8 +58,25 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _commentService = CommentService(NotificationService());
+    if (_currentUser != null) {
+      _ensureStreams(_currentUser.uid);
+    }
     _loadComments();
     _syncHistoricalRank();
+  }
+
+  void _ensureStreams(String uid) {
+    if (_cachedStreamUid == uid &&
+        _userDocStream != null &&
+        _watchHistoryStream != null &&
+        _favoritesStream != null) {
+      return;
+    }
+    _cachedStreamUid = uid;
+    _userDocStream =
+        FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+    _watchHistoryStream = _historyService.getUserWatchHistoryStream(uid);
+    _favoritesStream = FavoriteService.getUserFavoritesStream(uid);
   }
 
   void _syncHistoricalRank() {
@@ -60,7 +86,8 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _loadComments() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user =
+        Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
     if (user == null) {
       if (mounted) setState(() => _isLoadingComments = false);
       return;
@@ -108,7 +135,7 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             body: Center(
               child: Hero(
-                tag: 'profile_photo_${_currentUser?.uid}',
+                tag: _heroPhotoTag,
                 child: InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 4.0,
@@ -154,17 +181,27 @@ class _ProfilePageState extends State<ProfilePage> {
           : Scaffold(backgroundColor: NimexxColors.canvas, body: prompt);
     }
 
-    final bodyContent = StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(_currentUser.uid)
-          .snapshots(),
+    _ensureStreams(_currentUser.uid);
+    final bodyContent = StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _userDocStream,
       builder: (context, snapshot) {
+        if (snapshot.hasError && !snapshot.hasData) {
+          return NimexxStateViews.errorView(
+            title: 'Gagal Memuat Profil',
+            message: 'Periksa koneksi internet Anda lalu coba muat ulang.',
+            onRetry: () {
+              setState(() {
+                _cachedStreamUid = null;
+                _ensureStreams(_currentUser.uid);
+              });
+            },
+          );
+        }
         if (!snapshot.hasData) {
           return NimexxStateViews.detailSkeleton();
         }
 
-        final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+        final userData = snapshot.data!.data() ?? {};
         final photoUrl = (userData['photoUrl'] ?? _currentUser.photoURL ?? '')
             .toString();
         final displayName = (userData['displayName'] ??
@@ -278,7 +315,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               displayName,
                             ),
                             child: Hero(
-                              tag: 'profile_photo_${_currentUser.uid}',
+                              tag: _heroPhotoTag,
                               child: Stack(
                                 alignment: Alignment.bottomRight,
                                 children: [
@@ -686,15 +723,33 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                       const SizedBox(height: 14),
                       // 4 Stat Summary Card
-                      StreamBuilder<QuerySnapshot>(
-                        stream:
-                            _historyService.getUserWatchHistoryStream(_currentUser.uid),
+                      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                        stream: _watchHistoryStream,
                         builder: (context, histSnap) {
-                          final histCount = histSnap.data?.docs.length ?? 0;
-                          return StreamBuilder<QuerySnapshot>(
-                            stream: FavoriteService.getUserFavoritesStream(
-                              _currentUser.uid,
-                            ),
+                          final rawPublicHist = userData['public_history'] ??
+                              userData['recent_history'] ??
+                              userData['history'];
+                          final publicHist = rawPublicHist is List
+                              ? rawPublicHist
+                                    .whereType<Map>()
+                                    .map((e) => Map<String, dynamic>.from(e))
+                                    .toList()
+                              : const <Map<String, dynamic>>[];
+                          final firestoreHist = (histSnap.data?.docs ?? const [])
+                              .map((d) => <String, dynamic>{
+                                    'docId': d.id,
+                                    ...d.data(),
+                                  })
+                              .toList();
+                          final mergedHistCount =
+                              HistoryService.mergeWatchHistorySources(
+                            firestoreItems: firestoreHist,
+                            publicItems: publicHist,
+                            localItems: _historyService
+                                .getLocalWatchHistory(_currentUser.uid),
+                          ).length;
+                          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                            stream: _favoritesStream,
                             builder: (context, favSnap) {
                               final favCount = favSnap.data?.docs.length ?? 0;
                               return Container(
@@ -717,7 +772,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                   children: [
                                     _buildStatItem(
                                       'Tontonan',
-                                      '$histCount',
+                                      '$mergedHistCount',
                                       Icons.play_circle_fill_rounded,
                                     ),
                                     _buildStatDivider(),
@@ -780,7 +835,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
               ),
-              _buildSelectedTabContent(_currentUser.uid),
+              _buildSelectedTabContent(_currentUser.uid, userData: userData),
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: widget.embedded
@@ -873,10 +928,13 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Widget _buildSelectedTabContent(String uid) {
+  Widget _buildSelectedTabContent(
+    String uid, {
+    Map<String, dynamic> userData = const {},
+  }) {
     switch (_selectedTab) {
       case 0:
-        return _buildWatchHistorySliver(uid);
+        return _buildWatchHistorySliver(uid, userData: userData);
       case 1:
         return _buildFavoritesSliver(uid);
       case 2:
@@ -886,29 +944,39 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Widget _buildWatchHistorySliver(String uid) {
+  Widget _buildWatchHistorySliver(
+    String uid, {
+    Map<String, dynamic> userData = const {},
+  }) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _historyService.getUserWatchHistoryStream(uid),
+      stream: _watchHistoryStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        final firestoreItems = (snapshot.data?.docs ?? const [])
+            .map((d) => <String, dynamic>{'docId': d.id, ...d.data()})
+            .toList();
+        final rawPublic = userData['public_history'] ??
+            userData['recent_history'] ??
+            userData['history'];
+        final publicItems = rawPublic is List
+            ? rawPublic
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+            : const <Map<String, dynamic>>[];
+        final localItems = _historyService.getLocalWatchHistory(uid);
+        final docs = HistoryService.mergeWatchHistorySources(
+          firestoreItems: firestoreItems,
+          publicItems: publicItems,
+          localItems: localItems,
+        );
+
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData &&
+            docs.isEmpty) {
           return SliverToBoxAdapter(
-            child: NimexxStateViews.listSkeleton(count: 4),
+            child: NimexxStateViews.listSkeleton(count: 4, shrinkWrap: true),
           );
         }
-
-        final docs = List.of(snapshot.data?.docs ?? []);
-        docs.sort((a, b) {
-          final aTime = _parseDateTime(
-            a.data()['watchedAt'] ?? a.data()['timestamp'] ?? a.data()['createdAt'],
-          );
-          final bTime = _parseDateTime(
-            b.data()['watchedAt'] ?? b.data()['timestamp'] ?? b.data()['createdAt'],
-          );
-          if (aTime == null && bTime == null) return 0;
-          if (aTime == null) return 1;
-          if (bTime == null) return -1;
-          return bTime.compareTo(aTime);
-        });
 
         if (docs.isEmpty) {
           return _buildEmptySliver(
@@ -922,14 +990,17 @@ class _ProfilePageState extends State<ProfilePage> {
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) {
-                final item = docs[index].data();
+                final item = docs[index];
                 final episodeTitle = (item['title'] ?? 'Episode').toString();
                 final animeTitle = (item['animeTitle'] ?? 'Anime').toString();
                 final thumb = (item['thumb'] ?? '').toString();
                 final episodeId = (item['episodeId'] ?? '').toString();
                 final animeEndpoint = (item['animeEndpoint'] ?? '').toString();
                 final watchedAt = _parseDateTime(
-                  item['watchedAt'] ?? item['timestamp'] ?? item['createdAt'],
+                  item['watchedAt'] ??
+                      item['watchedAtMs'] ??
+                      item['timestamp'] ??
+                      item['createdAt'],
                 );
                 final timeStr = watchedAt != null
                     ? timeago.format(watchedAt, locale: 'id')
@@ -1025,9 +1096,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildFavoritesSliver(String uid) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FavoriteService.getUserFavoritesStream(uid),
+      stream: _favoritesStream,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return SliverToBoxAdapter(
             child: NimexxStateViews.posterGridSkeleton(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1102,7 +1174,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget _buildCommentsSliver() {
     if (_isLoadingComments) {
       return SliverToBoxAdapter(
-        child: NimexxStateViews.listSkeleton(count: 4),
+        child: NimexxStateViews.listSkeleton(count: 4, shrinkWrap: true),
       );
     }
 

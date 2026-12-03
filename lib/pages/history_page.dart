@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../service/history_service.dart';
 import '../theme/nimexx_theme.dart';
 import '../widgets/common/nimexx_anime_image.dart';
 import '../widgets/common/nimexx_components.dart';
@@ -20,7 +22,30 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
+  final HistoryService _historyService = HistoryService();
   String _searchQuery = '';
+  String? _streamUid;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _historyStream;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+
+  void _ensureStreams(String uid) {
+    if (_streamUid == uid && _historyStream != null && _userDocStream != null) {
+      return;
+    }
+    _streamUid = uid;
+    _historyStream = _historyService.getUserWatchHistoryStream(uid);
+    _userDocStream =
+        FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+  }
+
+  static DateTime? _parseTimestamp(dynamic val) {
+    if (val == null) return null;
+    if (val is Timestamp) return val.toDate();
+    if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+    if (val is DateTime) return val;
+    if (val is String) return DateTime.tryParse(val);
+    return null;
+  }
 
   void _onWebNavSelected(int index, BuildContext context) {
     final routes = [
@@ -39,7 +64,7 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
     if (user == null) {
       return NimexxStateViews.emptyView(
         icon: Icons.login_rounded,
@@ -52,12 +77,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
     final screenWidth = MediaQuery.of(context).size.width;
     final horizontalPad = screenWidth > 1200 ? 120.0 : 16.0;
-    final historyCollection = FirebaseFirestore.instance
-        .collection('watch_history')
-        .doc(user.uid)
-        .collection('history');
-    final historyQuery =
-        historyCollection.orderBy('watchedAt', descending: true);
+    _ensureStreams(user.uid);
 
     return CustomScrollView(
       slivers: [
@@ -82,8 +102,7 @@ class _HistoryPageState extends State<HistoryPage> {
                   child: NimexxSectionHeader(title: 'Riwayat Tontonan'),
                 ),
                 TextButton.icon(
-                  onPressed: () =>
-                      _showClearAllDialog(context, user.uid, historyCollection),
+                  onPressed: () => _showClearAllDialog(context, user.uid),
                   icon: const Icon(
                     Icons.delete_sweep_outlined,
                     size: 18,
@@ -120,66 +139,111 @@ class _HistoryPageState extends State<HistoryPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                StreamBuilder<QuerySnapshot>(
-                  stream: historyQuery.snapshots(),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _historyStream,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return NimexxStateViews.listSkeleton(count: 6);
-                    }
+                    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _userDocStream,
+                      builder: (context, userSnap) {
+                        final firestoreItems = (snapshot.data?.docs ?? const [])
+                            .map((d) => <String, dynamic>{
+                                  'docId': d.id,
+                                  ...d.data(),
+                                })
+                            .toList();
+                        final userData = userSnap.data?.data();
+                        final rawPublic = userData?['public_history'] ??
+                            userData?['recent_history'] ??
+                            userData?['history'];
+                        final publicItems = rawPublic is List
+                            ? rawPublic
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .toList()
+                            : const <Map<String, dynamic>>[];
+                        final localItems =
+                            _historyService.getLocalWatchHistory(user.uid);
 
-                    if (snapshot.hasError) {
-                      return NimexxStateViews.errorView(
-                        message:
-                            'Terjadi kesalahan saat mengambil riwayat tontonan.',
-                        onRetry: () => setState(() {}),
-                      );
-                    }
+                        final mergedDocs =
+                            HistoryService.mergeWatchHistorySources(
+                          firestoreItems: firestoreItems,
+                          publicItems: publicItems,
+                          localItems: localItems,
+                        );
 
-                    final docs = snapshot.data?.docs ?? [];
-                    if (docs.isEmpty) {
-                      return NimexxStateViews.emptyView(
-                        icon: Icons.history_rounded,
-                        title: 'Belum Ada Riwayat',
-                        subtitle:
-                            'Anime dan episode yang sudah kamu tonton akan muncul di sini.',
-                        actionLabel: 'Mulai Menonton',
-                        onAction: () =>
-                            Navigator.pushNamed(context, '/explore'),
-                      );
-                    }
+                        if (snapshot.connectionState == ConnectionState.waiting &&
+                            !snapshot.hasData &&
+                            mergedDocs.isEmpty) {
+                          return NimexxStateViews.listSkeleton(
+                            count: 6,
+                            shrinkWrap: true,
+                          );
+                        }
 
-                    final q = _searchQuery.toLowerCase();
-                    final filteredDocs = q.isEmpty
-                        ? docs
-                        : docs.where((doc) {
-                            final data = doc.data() as Map<String, dynamic>;
-                            final title =
-                                (data['title'] ?? '').toString().toLowerCase();
-                            final animeTitle = (data['animeTitle'] ?? '')
-                                .toString()
-                                .toLowerCase();
-                            return title.contains(q) || animeTitle.contains(q);
-                          }).toList();
+                        if (snapshot.hasError && mergedDocs.isEmpty) {
+                          return NimexxStateViews.errorView(
+                            message:
+                                'Terjadi kesalahan saat mengambil riwayat tontonan.',
+                            onRetry: () {
+                              setState(() {
+                                _streamUid = null;
+                                _ensureStreams(user.uid);
+                              });
+                            },
+                          );
+                        }
 
-                    if (filteredDocs.isEmpty) {
-                      return NimexxStateViews.emptyView(
-                        icon: Icons.search_off_rounded,
-                        title: 'Riwayat Tidak Ditemukan',
-                        subtitle: 'Tidak ada judul yang cocok dengan "$_searchQuery".',
-                        actionLabel: 'Reset Filter',
-                        onAction: () => setState(() => _searchQuery = ''),
-                      );
-                    }
+                        if (mergedDocs.isEmpty) {
+                          return NimexxStateViews.emptyView(
+                            icon: Icons.history_rounded,
+                            title: 'Belum Ada Riwayat',
+                            subtitle:
+                                'Anime dan episode yang sudah kamu tonton akan muncul di sini.',
+                            actionLabel: 'Mulai Menonton',
+                            onAction: () =>
+                                Navigator.pushNamed(context, '/explore'),
+                          );
+                        }
 
-                    return ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: filteredDocs.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final doc = filteredDocs[index];
-                        final data = doc.data() as Map<String, dynamic>;
-                        return _buildHistoryCard(doc, data, user.uid, context);
+                        final q = _searchQuery.toLowerCase();
+                        final filteredDocs = q.isEmpty
+                            ? mergedDocs
+                            : mergedDocs.where((data) {
+                                final title = (data['title'] ?? '')
+                                    .toString()
+                                    .toLowerCase();
+                                final animeTitle = (data['animeTitle'] ?? '')
+                                    .toString()
+                                    .toLowerCase();
+                                return title.contains(q) ||
+                                    animeTitle.contains(q);
+                              }).toList();
+
+                        if (filteredDocs.isEmpty) {
+                          return NimexxStateViews.emptyView(
+                            icon: Icons.search_off_rounded,
+                            title: 'Riwayat Tidak Ditemukan',
+                            subtitle:
+                                'Tidak ada judul yang cocok dengan "$_searchQuery".',
+                            actionLabel: 'Reset Filter',
+                            onAction: () => setState(() => _searchQuery = ''),
+                          );
+                        }
+
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filteredDocs.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            return _buildHistoryCard(
+                              filteredDocs[index],
+                              user.uid,
+                              context,
+                            );
+                          },
+                        );
                       },
                     );
                   },
@@ -198,12 +262,17 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Widget _buildHistoryCard(
-    QueryDocumentSnapshot doc,
     Map<String, dynamic> data,
     String userId,
     BuildContext context,
   ) {
-    final watchedAt = (data['watchedAt'] as Timestamp?)?.toDate();
+    final watchedAt = _parseTimestamp(
+      data['watchedAt'] ??
+          data['watchedAtMs'] ??
+          data['timestamp'] ??
+          data['createdAt'],
+    );
+    final docId = (data['docId'] ?? '').toString();
     final thumbUrl = (data['thumb'] ?? '').toString();
     final episodeId = (data['episodeId'] ?? '').toString();
     final title = (data['title'] ?? '-').toString();
@@ -343,8 +412,13 @@ class _HistoryPageState extends State<HistoryPage> {
                 if (value == 'delete') {
                   final confirm =
                       await _showDeleteDialog(context, single: true);
-                  if (confirm == true) {
-                    await _deleteSingleHistory(userId, doc.id, context);
+                  if (confirm == true && context.mounted) {
+                    await _deleteSingleHistory(
+                      userId,
+                      docId,
+                      episodeId,
+                      context,
+                    );
                   }
                 }
               },
@@ -379,11 +453,10 @@ class _HistoryPageState extends State<HistoryPage> {
   void _showClearAllDialog(
     BuildContext context,
     String userId,
-    CollectionReference historyRef,
   ) async {
     final confirm = await _showDeleteDialog(context, single: false);
     if (confirm == true && context.mounted) {
-      await _clearAllHistory(historyRef, context);
+      await _clearAllHistory(userId, context);
     }
   }
 
@@ -436,16 +509,12 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _clearAllHistory(
-    CollectionReference historyRef,
+    String userId,
     BuildContext context,
   ) async {
     try {
-      final snapshots = await historyRef.get();
-      final batch = FirebaseFirestore.instance.batch();
-      for (var doc in snapshots.docs) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
+      await _historyService.clearAllHistory(userId);
+      if (mounted) setState(() {});
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Semua riwayat berhasil dibersihkan.')),
@@ -463,15 +532,16 @@ class _HistoryPageState extends State<HistoryPage> {
   Future<void> _deleteSingleHistory(
     String userId,
     String docId,
+    String episodeId,
     BuildContext context,
   ) async {
     try {
-      await FirebaseFirestore.instance
-          .collection('watch_history')
-          .doc(userId)
-          .collection('history')
-          .doc(docId)
-          .delete();
+      await _historyService.removeHistoryEntry(
+        uid: userId,
+        docId: docId,
+        episodeId: episodeId,
+      );
+      if (mounted) setState(() {});
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

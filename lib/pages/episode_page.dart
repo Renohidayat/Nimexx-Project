@@ -333,7 +333,9 @@ class _EpisodePageState extends State<EpisodePage>
                     if (!_hasRecordedWatch) {
                       _hasRecordedWatch = true;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _recordWatchHistoryAndExp();
+                        if (mounted) {
+                          _recordWatchHistoryAndExp(episode: episode);
+                        }
                       });
                     }
 
@@ -1232,39 +1234,62 @@ class _EpisodePageState extends State<EpisodePage>
     }
   }
 
-  Future<void> _recordWatchHistoryAndExp() async {
+  Future<void> _recordWatchHistoryAndExp({EpisodeDetail? episode}) async {
+    int streakDays = 1;
     try {
-      final streakDays = await AchievementService.instance.recordWatchToday();
+      streakDays = await AchievementService.instance.recordWatchToday();
+    } catch (_) {}
+
+    try {
       unawaited(AnalyticsService.instance.trackDailyActive());
       unawaited(AnalyticsService.instance.trackVideoPlay());
+    } catch (_) {}
 
-      AnimeDetail? detail;
-      try {
-        detail = await _animeDetail?.timeout(const Duration(seconds: 2));
-      } catch (_) {}
+    AnimeDetail? detail;
+    try {
+      detail = await _animeDetail?.timeout(const Duration(seconds: 2));
+    } catch (_) {}
 
+    final effectiveEpTitle =
+        (widget.episodeTitle.trim().isNotEmpty &&
+                widget.episodeTitle.trim() != widget.endpoint.trim())
+            ? widget.episodeTitle.trim()
+            : ((episode?.title ?? '').trim().isNotEmpty
+                  ? episode!.title.trim()
+                  : widget.episodeTitle);
+    final effectiveAnimeTitle = widget.animeTitle.trim().isNotEmpty
+        ? widget.animeTitle.trim()
+        : ((episode?.seriesTitle ?? '').trim().isNotEmpty
+              ? episode!.seriesTitle.trim()
+              : (detail?.title ?? 'Anime'));
+    final effectiveSlug = _resolvedAnimeEndpoint ??
+        widget.animeEndpoint ??
+        (episode?.seriesSlug ?? '');
+
+    try {
       await HistoryService().saveWatchHistory(
         episodeId: widget.endpoint,
-        episodeTitle: widget.episodeTitle,
-        animeTitle: widget.animeTitle,
+        episodeTitle: effectiveEpTitle,
+        animeTitle: effectiveAnimeTitle,
         thumbUrl: widget.thumbUrl,
-        animeEndpoint: _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '',
+        animeEndpoint: effectiveSlug,
         genres: detail?.genres ?? const [],
         animeType: detail?.animeType ?? '',
         streakDays: streakDays,
       );
+    } catch (_) {}
 
-      final effectiveSlug = _resolvedAnimeEndpoint ?? widget.animeEndpoint ?? '';
-      if (effectiveSlug.isNotEmpty) {
-        unawaited(
-          FavoriteService.syncEpisodeProgress(
-            animeEndpoint: effectiveSlug,
-            episodeTitle: widget.episodeTitle,
-            totalEpisodes: detail?.episodes.length,
-          ),
-        );
-      }
+    if (effectiveSlug.isNotEmpty) {
+      unawaited(
+        FavoriteService.syncEpisodeProgress(
+          animeEndpoint: effectiveSlug,
+          episodeTitle: effectiveEpTitle,
+          totalEpisodes: detail?.episodes.length,
+        ).catchError((_) {}),
+      );
+    }
 
+    try {
       final currentUser = FirebaseAuth.instance.currentUser;
       if (currentUser != null) {
         final res = await RankService().addExp(
@@ -1278,7 +1303,9 @@ class _EpisodePageState extends State<EpisodePage>
           );
         }
       }
+    } catch (_) {}
 
+    try {
       await _loadWatchedEpisodes();
     } catch (_) {}
   }

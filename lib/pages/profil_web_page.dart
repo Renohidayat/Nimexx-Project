@@ -21,6 +21,15 @@ class _ProfileWebPageState extends State<ProfileWebPage>
   late AnimationController _borderController;
   late AnimationController _fadeController;
   late AnimationController _slideController;
+  String? _streamUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userStream;
+
+  void _ensureUserStream(String uid) {
+    if (_streamUid == uid && _userStream != null) return;
+    _streamUid = uid;
+    _userStream =
+        FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+  }
 
   void _onWebNavSelected(int index, BuildContext context) {
     switch (index) {
@@ -95,16 +104,17 @@ class _ProfileWebPageState extends State<ProfileWebPage>
       );
     }
 
+    _ensureUserStream(user.uid);
     return Scaffold(
       backgroundColor: const Color(0xFF0B0D13),
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _userStream,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator(color: Color(0xFFFF6B35)));
           }
 
-          final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+          final userData = snapshot.data!.data() ?? {};
           
           String? photoUrl = userData['photoUrl'] ?? user.photoURL;
           String? optimizedPhotoUrl;

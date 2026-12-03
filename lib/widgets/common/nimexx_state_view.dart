@@ -145,9 +145,13 @@ abstract final class NimexxStateViews {
     );
   }
 
-  static Widget listSkeleton({int count = 6}) {
+  static Widget listSkeleton({int count = 6, bool shrinkWrap = false}) {
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 108),
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: shrinkWrap
+          ? const EdgeInsets.symmetric(vertical: 8)
+          : const EdgeInsets.fromLTRB(16, 16, 16, 108),
       itemCount: count,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (_, __) => Row(

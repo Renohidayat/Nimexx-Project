@@ -53,6 +53,13 @@ class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
   bool _isNavBarVisible = true;
   Timer? _scrollStopTimer;
+  late final List<Widget> _pages = [
+    BerandaTabWebOrMobile(onSwitchTab: _onSelected),
+    const ExplorePage(embedded: true),
+    const SearchPage(embedded: true),
+    const CollectionPage(embedded: true),
+    const ProfilePage(embedded: true),
+  ];
 
   @override
   void initState() {
@@ -114,13 +121,6 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     const isWeb = kIsWeb;
-    final pages = [
-      BerandaTabWebOrMobile(onSwitchTab: _onSelected),
-      const ExplorePage(embedded: true),
-      const SearchPage(embedded: true),
-      const CollectionPage(embedded: true),
-      const ProfilePage(embedded: true),
-    ];
 
     return Scaffold(
       backgroundColor: NimexxColors.canvas,
@@ -132,7 +132,7 @@ class _HomePageState extends State<HomePage> {
         },
         child: IndexedStack(
           index: _selectedIndex,
-          children: pages,
+          children: _pages,
         ),
       ),
       bottomNavigationBar: !isWeb

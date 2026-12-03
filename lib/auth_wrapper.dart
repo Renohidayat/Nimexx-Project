@@ -10,7 +10,7 @@ import 'service/auth_service.dart';
 import 'service/remote_config_service.dart';
 import 'theme/nimexx_theme.dart';
 
-class AuthWrapper extends StatelessWidget {
+class AuthWrapper extends StatefulWidget {
   final User? preResolvedUser;
   final bool preResolvedBanned;
   final String? preResolvedRole;
@@ -24,6 +24,56 @@ class AuthWrapper extends StatelessWidget {
     this.hasPreResolved = false,
   });
 
+  @override
+  State<AuthWrapper> createState() => _AuthWrapperState();
+}
+
+class _AuthWrapperState extends State<AuthWrapper> {
+  final AuthService _authService = AuthService();
+  late final Stream<User?> _authStream = _authService.authState;
+
+  String? _streamUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+  Map<String, dynamic>? _lastUserData;
+  String? _cachedRole;
+  bool _roleLookupInFlight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.hasPreResolved) {
+      _cachedRole = widget.preResolvedRole;
+    }
+    final initialUid = widget.preResolvedUser?.uid ??
+        FirebaseAuth.instance.currentUser?.uid;
+    if (initialUid != null) {
+      _ensureUserStreams(initialUid);
+    }
+  }
+
+  void _ensureUserStreams(String uid) {
+    if (_streamUid == uid && _userDocStream != null) return;
+    _streamUid = uid;
+    _userDocStream = _authService.userBanStatusStream(uid);
+    _lastUserData = null;
+    _cachedRole = widget.hasPreResolved ? widget.preResolvedRole : null;
+    _roleLookupInFlight = false;
+  }
+
+  void _ensureRoleFallback(String uid) {
+    if (_cachedRole != null || _roleLookupInFlight) return;
+    _roleLookupInFlight = true;
+    _authService.getUserRole(uid).then((role) {
+      if (!mounted || _streamUid != uid) return;
+      final resolved = (role ?? '').trim().isNotEmpty ? role!.trim() : 'user';
+      if (_cachedRole != resolved) {
+        setState(() => _cachedRole = resolved);
+      }
+    }).catchError((_) {}).whenComplete(() {
+      _roleLookupInFlight = false;
+    });
+  }
+
   void _syncAdminGateBypass(bool isAdmin) {
     if (RemoteConfigService.isAdminSession == isAdmin) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -36,20 +86,20 @@ class AuthWrapper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final authService = AuthService();
-
     return StreamBuilder<User?>(
-      initialData: hasPreResolved ? preResolvedUser : FirebaseAuth.instance.currentUser,
-      stream: authService.authState,
+      initialData: widget.hasPreResolved
+          ? widget.preResolvedUser
+          : FirebaseAuth.instance.currentUser,
+      stream: _authStream,
       builder: (context, userSnapshot) {
         if (userSnapshot.connectionState == ConnectionState.waiting &&
-            !hasPreResolved &&
+            !widget.hasPreResolved &&
             userSnapshot.data == null) {
           return const _BrandedAuthLoadingView(message: 'Menyiapkan akun...');
         }
 
         if (userSnapshot.hasError) {
-          return _BrandedAuthStatusView(
+          return const _BrandedAuthStatusView(
             icon: Icons.wifi_off_rounded,
             title: 'Gagal Memuat Akun',
             subtitle: 'Periksa koneksi internet Anda lalu coba lagi.',
@@ -58,26 +108,43 @@ class AuthWrapper extends StatelessWidget {
 
         final user = userSnapshot.data;
         if (user == null) {
+          _streamUid = null;
+          _userDocStream = null;
+          _lastUserData = null;
+          _cachedRole = null;
           _syncAdminGateBypass(false);
           return _loginPage();
         }
 
+        _ensureUserStreams(user.uid);
+
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: authService.userBanStatusStream(user.uid),
+          stream: _userDocStream,
           builder: (context, snapshot) {
-            final bool waitingLiveBan = !snapshot.hasData;
-            if (waitingLiveBan && !hasPreResolved) {
-              return const _BrandedAuthLoadingView(message: 'Memverifikasi sesi...');
+            if (snapshot.hasData && snapshot.data?.data() != null) {
+              _lastUserData = snapshot.data!.data();
+              final docRole = _lastUserData?['role']?.toString().trim();
+              if (docRole != null && docRole.isNotEmpty) {
+                _cachedRole = docRole;
+              }
             }
 
-            final userData = snapshot.data?.data();
+            final bool waitingLiveBan =
+                !snapshot.hasData && _lastUserData == null;
+            if (waitingLiveBan && !widget.hasPreResolved) {
+              return const _BrandedAuthLoadingView(
+                message: 'Memverifikasi sesi...',
+              );
+            }
+
+            final userData = snapshot.data?.data() ?? _lastUserData;
             final isBanned = waitingLiveBan
-                ? preResolvedBanned
+                ? widget.preResolvedBanned
                 : (userData?['isBanned'] == true);
 
             if (isBanned) {
               WidgetsBinding.instance.addPostFrameCallback((_) async {
-                await authService.signOut();
+                await _authService.signOut();
                 if (!context.mounted) return;
                 Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                   MaterialPageRoute(builder: (_) => _loginPage()),
@@ -92,33 +159,20 @@ class AuthWrapper extends StatelessWidget {
               );
             }
 
-            if (waitingLiveBan && hasPreResolved) {
-              _syncAdminGateBypass(preResolvedRole == 'admin');
-              return preResolvedRole == 'admin'
-                  ? const DashboardOverviewPage()
-                  : const HomePage();
+            final roleFromDoc = userData?['role']?.toString().trim();
+            final effectiveRole = (roleFromDoc != null && roleFromDoc.isNotEmpty)
+                ? roleFromDoc
+                : (_cachedRole ?? widget.preResolvedRole);
+
+            if (effectiveRole == null && !waitingLiveBan) {
+              _ensureRoleFallback(user.uid);
             }
 
-            return FutureBuilder<String?>(
-              initialData: hasPreResolved ? preResolvedRole : null,
-              future: authService.getUserRole(user.uid),
-              builder: (context, roleSnapshot) {
-                if (!roleSnapshot.hasData &&
-                    roleSnapshot.connectionState == ConnectionState.waiting &&
-                    !hasPreResolved) {
-                  return const _BrandedAuthLoadingView(
-                    message: 'Memuat beranda...',
-                  );
-                }
-
-                final role = roleSnapshot.data ?? preResolvedRole;
-                _syncAdminGateBypass(role == 'admin');
-                if (role == 'admin') {
-                  return const DashboardOverviewPage();
-                }
-                return const HomePage();
-              },
-            );
+            _syncAdminGateBypass(effectiveRole == 'admin');
+            if (effectiveRole == 'admin') {
+              return const DashboardOverviewPage();
+            }
+            return const HomePage();
           },
         );
       },

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:nimexx/admin/config/admin_remote_config_page.dart';
 import 'package:nimexx/helper/stream_url_guard.dart';
@@ -12,9 +13,11 @@ import 'package:nimexx/model/ongoing_anime.dart';
 import 'package:nimexx/pages/completed_anime_page.dart';
 import 'package:nimexx/pages/explore_page.dart';
 import 'package:nimexx/pages/genre_list_page.dart';
+import 'package:nimexx/pages/history_page.dart';
 import 'package:nimexx/pages/nimexx_award_page.dart';
 import 'package:nimexx/pages/ongoing_anime_page.dart';
 import 'package:nimexx/pages/privacy_policy_page.dart';
+import 'package:nimexx/pages/profile_page.dart';
 import 'package:nimexx/pages/release_schedule_page.dart';
 import 'package:nimexx/service/achievement_service.dart';
 import 'package:nimexx/service/active_player_service.dart';
@@ -28,6 +31,7 @@ import 'package:nimexx/service/cast_relay_service.dart';
 import 'package:nimexx/service/chat_service.dart';
 import 'package:nimexx/service/download_service.dart';
 import 'package:nimexx/service/favorite_service.dart';
+import 'package:nimexx/service/history_service.dart';
 import 'package:nimexx/service/messaging_service.dart';
 import 'package:nimexx/service/scene_bookmark_service.dart';
 import 'package:nimexx/service/schedule_reminder_service.dart';
@@ -1702,6 +1706,148 @@ void main() {
       expect(find.byType(AdminSidebar), findsOneWidget);
       expect(find.text('Nimexx Studio'), findsOneWidget);
       expect(find.text('Maintenance Aktif (Bypass Admin)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'HistoryService merges local Hive cache, public_history, & legacy timestamp items',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('nimexx_hist_test_');
+      try {
+        Hive.init(tempDir.path);
+        await Hive.openBox('api_cache');
+
+        final svc = HistoryService();
+        const uid = 'user_hist_1';
+
+        await svc.saveLocalWatchHistoryEntry(
+          uid: uid,
+          episodeId: '/dandadan/ep-2/',
+          episodeTitle: 'Episode 2',
+          animeTitle: 'Dandadan',
+          thumbUrl: 'https://cdn.myanimelist.net/images/anime/1.jpg',
+          animeEndpoint: 'dandadan',
+          watchedAtMs: 1700000200000,
+        );
+
+        final local = svc.getLocalWatchHistory(uid);
+        expect(local.length, 1);
+        expect(local.first['animeTitle'], 'Dandadan');
+
+        // Legacy Firestore doc using `timestamp` (no `watchedAt`) + `public_history` item
+        final merged = HistoryService.mergeWatchHistorySources(
+          firestoreItems: [
+            {
+              'episodeId': 'legacy-ep-1',
+              'title': 'Episode 1',
+              'animeTitle': 'Frieren',
+              'timestamp': '2026-01-01T10:00:00Z',
+            },
+            {
+              'episodeId': '/dandadan/ep-2/',
+              'title': 'Episode 2 Updated',
+              'thumb': '',
+            },
+          ],
+          publicItems: [
+            {
+              'episodeId': 'pub-ep-3',
+              'title': 'Episode 3',
+              'animeTitle': 'Bleach',
+              'watchedAtMs': 1796000000000,
+            },
+          ],
+          localItems: local,
+        );
+
+        expect(merged.length, 3);
+        expect(merged.first['episodeId'], 'pub-ep-3');
+        // Legacy doc without `watchedAt` is still preserved cleanly!
+        final dandadan = merged.firstWhere(
+          (e) => e['episodeId'] == '/dandadan/ep-2/',
+        );
+        expect(dandadan['title'], 'Episode 2 Updated');
+        expect(
+          dandadan['thumb'],
+          'https://cdn.myanimelist.net/images/anime/1.jpg',
+        );
+
+        await svc.removeHistoryEntry(
+          uid: uid,
+          docId: '__dandadan__ep-2__',
+          episodeId: '/dandadan/ep-2/',
+        );
+        expect(svc.getLocalWatchHistory(uid), isEmpty);
+
+        await svc.saveLocalWatchHistoryEntry(
+          uid: uid,
+          episodeId: 'ep-99',
+          episodeTitle: 'Episode 99',
+          animeTitle: 'One Piece',
+          thumbUrl: '',
+          animeEndpoint: 'one-piece',
+        );
+        expect(svc.getLocalWatchHistory(uid).length, 1);
+        await svc.clearAllHistory(uid);
+        expect(svc.getLocalWatchHistory(uid), isEmpty);
+      } finally {
+        if (Hive.isBoxOpen('api_cache')) {
+          await Hive.box('api_cache').close();
+        }
+        await Hive.close();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'shrinkWrap listSkeleton in Slivers & HistoryPage/ProfilePage mount without exceptions',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      NimexxStateViews.listSkeleton(count: 3, shrinkWrap: true),
+                    ],
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: NimexxStateViews.listSkeleton(count: 3, shrinkWrap: true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: const HistoryPage(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Login Diperlukan'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNimexxDarkTheme(),
+          home: const ProfilePage(),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Belum Masuk Akun'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
