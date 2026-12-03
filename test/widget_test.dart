@@ -51,6 +51,7 @@ import 'package:nimexx/widgets/episode/cast_control_sheet.dart';
 import 'package:nimexx/widgets/episode/danmaku_overlay.dart';
 import 'package:nimexx/widgets/episode/floating_mini_player.dart';
 import 'package:nimexx/widgets/episode/modern_episode_header.dart';
+import 'package:nimexx/widgets/episode/modern_video_player.dart';
 import 'package:nimexx/widgets/hero_banner.dart';
 import 'package:nimexx/widgets/completed_anime_section.dart';
 import 'package:nimexx/widgets/maintenance_dialog.dart';
@@ -494,6 +495,41 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(backPressed, isTrue);
+  });
+
+  testWidgets('PlayerControlToolbar fits narrow 320px width with all actions enabled without overflow', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNimexxDarkTheme(),
+        home: Scaffold(
+          body: PlayerControlToolbar(
+            badgeText: 'AUTO • 1080P',
+            canSkip: true,
+            hasDanmaku: true,
+            danmakuEnabled: true,
+            hasMinimize: true,
+            onQualityTap: () {},
+            onSkipIntroTap: () {},
+            onCastTap: () {},
+            onToggleDanmaku: () {},
+            onBookmarkTap: () {},
+            onSleepTimerTap: () {},
+            onMinimizeTap: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('AUTO • 1080P'), findsOneWidget);
+    expect(find.text('Intro +85s'), findsOneWidget);
+    expect(find.byIcon(Icons.picture_in_picture_alt_rounded), findsOneWidget);
   });
 
   testWidgets('CastControlSheet renders Browser QR section, TV section, and OS Mirror option', (

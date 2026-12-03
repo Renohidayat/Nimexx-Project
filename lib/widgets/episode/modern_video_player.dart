@@ -1934,26 +1934,140 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         _qualityMode == 'auto' ? 'AUTO • $activeQuality' : activeQuality;
     final bool canSkip = _videoController?.value.isInitialized == true;
 
+    return PlayerControlToolbar(
+      badgeText: badgeText,
+      statusNotice: _statusNotice ?? _activeStream?.driver,
+      canSkip: canSkip,
+      resumedFrom: _resumedFrom,
+      castRelayListenable: CastRelayService.instance,
+      isCastActive: () => CastRelayService.instance.state.isAnyCastActive,
+      hasDanmaku: widget.danmakuLayerBuilder != null,
+      danmakuEnabled: _danmakuEnabled,
+      activePlayerListenable: ActivePlayerService.instance,
+      hasSleepTimer: () => ActivePlayerService.instance.hasSleepTimer,
+      hasMinimize: widget.onMinimizeRequested != null,
+      onQualityTap: _openQualitySelectorSheet,
+      onRestartTap: _restartFromBeginning,
+      onSkipIntroTap: _skipIntro,
+      onCastTap: _openCastSheet,
+      onToggleDanmaku: () async {
+        final next = !_danmakuEnabled;
+        await SceneBookmarkService.instance.setDanmakuEnabled(next);
+        if (mounted) setState(() => _danmakuEnabled = next);
+      },
+      onBookmarkTap: _promptSaveSceneBookmark,
+      onSleepTimerTap: _openSleepTimerSheet,
+      onMinimizeTap: widget.onMinimizeRequested,
+    );
+  }
+}
+
+/// Overflow-safe control toolbar below the video player with fixed quality badge
+/// and horizontally scrollable secondary controls on narrow screens.
+class PlayerControlToolbar extends StatelessWidget {
+  final String badgeText;
+  final String? statusNotice;
+  final bool canSkip;
+  final Duration? resumedFrom;
+  final Listenable? castRelayListenable;
+  final bool Function()? isCastActive;
+  final bool hasDanmaku;
+  final bool danmakuEnabled;
+  final Listenable? activePlayerListenable;
+  final bool Function()? hasSleepTimer;
+  final bool hasMinimize;
+  final VoidCallback onQualityTap;
+  final VoidCallback? onRestartTap;
+  final VoidCallback? onSkipIntroTap;
+  final VoidCallback? onCastTap;
+  final VoidCallback? onToggleDanmaku;
+  final VoidCallback? onBookmarkTap;
+  final VoidCallback? onSleepTimerTap;
+  final VoidCallback? onMinimizeTap;
+
+  const PlayerControlToolbar({
+    super.key,
+    required this.badgeText,
+    this.statusNotice,
+    required this.canSkip,
+    this.resumedFrom,
+    this.castRelayListenable,
+    this.isCastActive,
+    this.hasDanmaku = false,
+    this.danmakuEnabled = false,
+    this.activePlayerListenable,
+    this.hasSleepTimer,
+    this.hasMinimize = false,
+    required this.onQualityTap,
+    this.onRestartTap,
+    this.onSkipIntroTap,
+    this.onCastTap,
+    this.onToggleDanmaku,
+    this.onBookmarkTap,
+    this.onSleepTimerTap,
+    this.onMinimizeTap,
+  });
+
+  static const Color _primaryOrange = Color(0xFFE54B3C);
+  static const Color _surfaceColor = Color(0xFF131620);
+
+  Widget _iconAction({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onTap,
+    bool active = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: active
+                ? _primaryOrange.withValues(alpha: 0.22)
+                : Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: active
+                  ? _primaryOrange.withValues(alpha: 0.6)
+                  : Colors.white.withValues(alpha: 0.12),
+            ),
+          ),
+          child: Icon(
+            icon,
+            size: 15,
+            color: active ? _primaryOrange : Colors.white70,
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedNotice = (statusNotice ?? '').trim();
     return Container(
-      color: surfaceColor,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: _surfaceColor,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       child: Row(
         children: [
           InkWell(
-            onTap: _openQualitySelectorSheet,
+            onTap: onQualityTap,
             borderRadius: BorderRadius.circular(8),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               decoration: BoxDecoration(
-                color: primaryOrange.withValues(alpha: 0.14),
+                color: _primaryOrange.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: primaryOrange.withValues(alpha: 0.45)),
+                border: Border.all(color: _primaryOrange.withValues(alpha: 0.45)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.high_quality, color: primaryOrange, size: 14),
-                  const SizedBox(width: 5),
+                  const Icon(Icons.high_quality, color: _primaryOrange, size: 14),
+                  const SizedBox(width: 4),
                   Text(
                     badgeText,
                     style: const TextStyle(
@@ -1962,213 +2076,156 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(width: 3),
+                  const SizedBox(width: 2),
                   const Icon(Icons.keyboard_arrow_down, color: Colors.white70, size: 14),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
-            child: _statusNotice != null
-                ? Text(
-                    _statusNotice!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70, fontSize: 11),
-                  )
-                : Text(
-                    _activeStream?.driver ?? 'Player Nimexx',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.grey[400], fontSize: 11),
-                  ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!canSkip)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            trimmedNotice.isNotEmpty
+                                ? trimmedNotice
+                                : 'Player Nimexx',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                          ),
+                        ),
+                      ),
+                    if (resumedFrom != null)
+                      TextButton(
+                        onPressed: onRestartTap,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          'Dari Awal',
+                          style: TextStyle(
+                            color: _primaryOrange,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      )
+                    else if (canSkip)
+                      InkWell(
+                        onTap: onSkipIntroTap,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.12),
+                            ),
+                          ),
+                          child: const Text(
+                            'Intro +85s',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (canSkip) ...[
+                      const SizedBox(width: 5),
+                      if (castRelayListenable != null)
+                        ListenableBuilder(
+                          listenable: castRelayListenable!,
+                          builder: (_, __) {
+                            final castActive = isCastActive?.call() ?? false;
+                            return _iconAction(
+                              tooltip: 'Putar di TV / PC / Device Lain',
+                              icon: castActive
+                                  ? Icons.cast_connected_rounded
+                                  : Icons.cast_rounded,
+                              active: castActive,
+                              onTap: onCastTap,
+                            );
+                          },
+                        )
+                      else
+                        _iconAction(
+                          tooltip: 'Putar di TV / PC / Device Lain',
+                          icon: Icons.cast_rounded,
+                          onTap: onCastTap,
+                        ),
+                      if (hasDanmaku) ...[
+                        const SizedBox(width: 5),
+                        _iconAction(
+                          tooltip: danmakuEnabled
+                              ? 'Sembunyikan Danmaku'
+                              : 'Tampilkan Danmaku',
+                          icon: Icons.subtitles_rounded,
+                          active: danmakuEnabled,
+                          onTap: onToggleDanmaku,
+                        ),
+                      ],
+                      const SizedBox(width: 5),
+                      _iconAction(
+                        tooltip: 'Simpan Momen Adegan',
+                        icon: Icons.bookmark_add_outlined,
+                        onTap: onBookmarkTap,
+                      ),
+                      const SizedBox(width: 5),
+                      if (activePlayerListenable != null)
+                        ListenableBuilder(
+                          listenable: activePlayerListenable!,
+                          builder: (_, __) {
+                            final sleepOn = hasSleepTimer?.call() ?? false;
+                            return _iconAction(
+                              tooltip: 'Sleep Timer',
+                              icon: Icons.bedtime_rounded,
+                              active: sleepOn,
+                              onTap: onSleepTimerTap,
+                            );
+                          },
+                        )
+                      else
+                        _iconAction(
+                          tooltip: 'Sleep Timer',
+                          icon: Icons.bedtime_rounded,
+                          onTap: onSleepTimerTap,
+                        ),
+                      if (hasMinimize) ...[
+                        const SizedBox(width: 5),
+                        _iconAction(
+                          tooltip: 'Perkecil ke Mini-Player',
+                          icon: Icons.picture_in_picture_alt_rounded,
+                          onTap: onMinimizeTap,
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
           ),
-          if (_resumedFrom != null)
-            TextButton(
-              onPressed: _restartFromBeginning,
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text(
-                'Dari Awal',
-                style: TextStyle(
-                  color: primaryOrange,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            )
-          else if (canSkip)
-            InkWell(
-              onTap: _skipIntro,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                ),
-                child: const Text(
-                  '+85d Intro',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          if (canSkip) ...[
-            const SizedBox(width: 6),
-            ListenableBuilder(
-              listenable: CastRelayService.instance,
-              builder: (_, __) {
-                final castActive = CastRelayService.instance.state.isAnyCastActive;
-                return Tooltip(
-                  message: 'Putar di TV / PC / Device Lain',
-                  child: InkWell(
-                    onTap: _openCastSheet,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: castActive
-                            ? primaryOrange.withValues(alpha: 0.22)
-                            : Colors.white.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: castActive
-                              ? primaryOrange.withValues(alpha: 0.6)
-                              : Colors.white.withValues(alpha: 0.12),
-                        ),
-                      ),
-                      child: Icon(
-                        castActive
-                            ? Icons.cast_connected_rounded
-                            : Icons.cast_rounded,
-                        size: 15,
-                        color: castActive ? primaryOrange : Colors.white70,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            if (widget.danmakuLayerBuilder != null) ...[
-              const SizedBox(width: 6),
-              Tooltip(
-                message: _danmakuEnabled ? 'Sembunyikan Danmaku' : 'Tampilkan Danmaku',
-                child: InkWell(
-                  onTap: () async {
-                    final next = !_danmakuEnabled;
-                    await SceneBookmarkService.instance.setDanmakuEnabled(next);
-                    if (mounted) setState(() => _danmakuEnabled = next);
-                  },
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: _danmakuEnabled
-                          ? primaryOrange.withValues(alpha: 0.22)
-                          : Colors.white.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: _danmakuEnabled
-                            ? primaryOrange.withValues(alpha: 0.6)
-                            : Colors.white.withValues(alpha: 0.12),
-                      ),
-                    ),
-                    child: Icon(
-                      Icons.subtitles_rounded,
-                      size: 15,
-                      color: _danmakuEnabled ? primaryOrange : Colors.white70,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(width: 6),
-            Tooltip(
-              message: 'Simpan Momen Adegan',
-              child: InkWell(
-                onTap: _promptSaveSceneBookmark,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                  ),
-                  child: const Icon(
-                    Icons.bookmark_add_outlined,
-                    size: 15,
-                    color: Colors.white70,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            ListenableBuilder(
-              listenable: ActivePlayerService.instance,
-              builder: (_, __) {
-                final sleepOn = ActivePlayerService.instance.hasSleepTimer;
-                return Tooltip(
-                  message: 'Sleep Timer',
-                  child: InkWell(
-                    onTap: _openSleepTimerSheet,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: sleepOn
-                            ? primaryOrange.withValues(alpha: 0.22)
-                            : Colors.white.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: sleepOn
-                              ? primaryOrange.withValues(alpha: 0.6)
-                              : Colors.white.withValues(alpha: 0.12),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.bedtime_rounded,
-                        size: 15,
-                        color: sleepOn ? primaryOrange : Colors.white70,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-            if (widget.onMinimizeRequested != null) ...[
-              const SizedBox(width: 6),
-              Tooltip(
-                message: 'Perkecil ke Mini-Player',
-                child: InkWell(
-                  onTap: widget.onMinimizeRequested,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-                    ),
-                    child: const Icon(
-                      Icons.picture_in_picture_alt_rounded,
-                      size: 15,
-                      color: Colors.white70,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
         ],
       ),
     );

@@ -996,7 +996,7 @@ class _EpisodePageState extends State<EpisodePage>
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
                         side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                       ),
                     ),
                     if (isActive) ...[
@@ -1036,7 +1036,7 @@ class _EpisodePageState extends State<EpisodePage>
                 );
               },
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             ListenableBuilder(
               listenable: WatchPartyService.instance,
               builder: (_, __) {
@@ -1068,12 +1068,12 @@ class _EpisodePageState extends State<EpisodePage>
                           ? primaryOrange.withValues(alpha: 0.7)
                           : Colors.white.withValues(alpha: 0.14),
                     ),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   ),
                 );
               },
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: _promptPostDanmaku,
               icon: const Icon(Icons.bolt_rounded, size: 16, color: Color(0xFFFFD166)),
@@ -1084,10 +1084,10 @@ class _EpisodePageState extends State<EpisodePage>
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white70,
                 side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             OutlinedButton.icon(
               onPressed: () => _reportBrokenStream(episode),
               icon: const Icon(Icons.flag_outlined, size: 16, color: Colors.amber),
@@ -1095,7 +1095,7 @@ class _EpisodePageState extends State<EpisodePage>
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white70,
                 side: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               ),
             ),
           ],
