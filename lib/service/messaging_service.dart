@@ -139,10 +139,6 @@ class MessagingService {
       debugPrint('Notification permission request failed: $e');
     }
 
-    if (!kIsWeb) {
-      await ensureAnimeUpdatesSubscription();
-    }
-
     const initializationSettingsAndroid =
         AndroidInitializationSettings('@drawable/ic_notification');
     const initializationSettings =
@@ -187,6 +183,8 @@ class MessagingService {
           playSound: true,
         ),
       );
+
+      await ensureAnimeUpdatesSubscription();
 
       // Terminated local notification cold launch support
       try {
@@ -256,6 +254,7 @@ class MessagingService {
     await syncUserFcmToken();
     _tokenRefreshSub?.cancel();
     _tokenRefreshSub = _firebaseMessaging.onTokenRefresh.listen((token) {
+      unawaited(ensureAnimeUpdatesSubscription());
       unawaited(_persistTokenForCurrentUser(token));
     });
 
@@ -291,13 +290,20 @@ class MessagingService {
     return merged;
   }
 
-  /// Ensures this device is subscribed to the global `anime_updates` FCM topic.
+  /// Ensures this device has an active FCM token and is subscribed to `anime_updates`.
   static Future<void> ensureAnimeUpdatesSubscription() async {
     if (kIsWeb) return;
-    try {
-      await _firebaseMessaging.subscribeToTopic('anime_updates');
-    } catch (e) {
-      debugPrint('Subscribe anime_updates failed: $e');
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _firebaseMessaging.getToken();
+        await _firebaseMessaging.subscribeToTopic('anime_updates');
+        return;
+      } catch (e) {
+        debugPrint('Subscribe anime_updates failed (attempt ${attempt + 1}): $e');
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 1200));
+        }
+      }
     }
   }
 
