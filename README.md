@@ -60,22 +60,6 @@ Dengan meningkatnya konsumsi konten anime di Indonesia, terdapat kebutuhan akan 
 - **System Maintenance**: Remote control untuk maintenance
 - **Performance Analytics**: Detailed statistics dan reporting
 
-##  Akses Sistem Gmail & Sandi Google
-
-###  Admin Panel (Web Only)
-```
-URL: https://nimexx.cloud
-Email: hajireno49@gmail.com
-Password: bandunglembang
-```
-> **Note**: Admin panel hanya dapat diakses melalui web browser 
-
-###  Firebase Console Access Gmail & Sandi Google
-```
-Project: nimexxx
-Email: hajireno49@gmail.com
-Password: bandunglembang
-```
 
 ##  Arsitektur Sistem
 
