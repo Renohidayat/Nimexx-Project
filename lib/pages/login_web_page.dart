@@ -191,19 +191,23 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
         if (isBanned) {
           await _authService.signOut();
 
-          // ❌ Tampilkan pop-up akun diblokir
           showDialog(
             context: context,
             builder:
                 (_) => AlertDialog(
-                  title: const Text("Akun Diblokir"),
+                  backgroundColor: const Color(0xFF1B202E),
+                  title: const Text(
+                    'Akun Diblokir',
+                    style: TextStyle(color: Color(0xFFF4F5F7)),
+                  ),
                   content: const Text(
-                    "🚫 Akun Anda telah diblokir oleh admin.",
+                    'Akun Anda telah diblokir oleh admin.',
+                    style: TextStyle(color: Color(0xFFA6ADBB)),
                   ),
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text("OK"),
+                      child: const Text('OK'),
                     ),
                   ],
                 ),
@@ -211,14 +215,13 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
           return;
         }
 
-        // ✅ Lanjutkan ke halaman utama
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text("✅ Login sukses!")));
+        ).showSnackBar(const SnackBar(content: Text('Login berhasil')));
         Navigator.pushNamedAndRemoveUntil(context, '/', (route) => false);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("⚠️ Login gagal/dibatalkan")),
+          const SnackBar(content: Text('Login gagal atau dibatalkan')),
         );
       }
     } catch (e) {
@@ -227,12 +230,19 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
           context: context,
           builder:
               (_) => AlertDialog(
-                title: const Text("Error"),
-                content: Text("❌ Terjadi error: $e"),
+                backgroundColor: const Color(0xFF1B202E),
+                title: const Text(
+                  'Error',
+                  style: TextStyle(color: Color(0xFFF4F5F7)),
+                ),
+                content: Text(
+                  'Terjadi kesalahan: $e',
+                  style: const TextStyle(color: Color(0xFFA6ADBB)),
+                ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text("OK"),
+                    child: const Text('OK'),
                   ),
                 ],
               ),
@@ -287,36 +297,40 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
                   Image.asset('assets/images/wibu.png', height: 300),
                   const SizedBox(height: 32),
                   const Text(
-                    '"Hloo~ Siap Masuk Dunia Anime?"',
+                    'Siap Menjelajahi Dunia Anime?',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: Color(0xFFF4F5F7),
                     ),
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Sebelum mulai petualangan, yuk kenalan dulu\nsama Nimexx!',
+                    'Sebelum mulai menonton, kenalan singkat\ndengan fitur utama Nimexx.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: Colors.white70),
+                    style: TextStyle(fontSize: 14, color: Color(0xFFA6ADBB)),
                   ),
                   const SizedBox(height: 40),
                   ElevatedButton(
                     onPressed: _startOnboarding,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepOrange,
+                      backgroundColor: const Color(0xFFD93829),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 40,
                         vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     child: const Text(
                       'Ayo Mulai',
-                      style: TextStyle(fontSize: 16, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -390,7 +404,7 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
             width: isActive ? 24 : 8,
             height: 8,
             decoration: BoxDecoration(
-              color: isActive ? Colors.deepOrange : Colors.white30,
+              color: isActive ? const Color(0xFFE54B3C) : const Color(0xFF5E6780),
               borderRadius: BorderRadius.circular(12),
             ),
           );
@@ -412,12 +426,12 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.deepOrange,
+              color: const Color(0xFFD93829),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.deepOrange.withOpacity(0.5),
-                  blurRadius: 10,
-                  spreadRadius: 2,
+                  color: const Color(0xFFD93829).withValues(alpha: 0.42),
+                  blurRadius: 12,
+                  spreadRadius: 1,
                 ),
               ],
             ),
@@ -501,53 +515,63 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
         Center(
           child: SingleChildScrollView(
             child: Container(
-              constraints: const BoxConstraints(maxWidth: 400),
+              constraints: const BoxConstraints(maxWidth: 420),
               margin: const EdgeInsets.all(24),
               padding: const EdgeInsets.all(32),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
-                color: Colors.white.withOpacity(0.9),
+                color: const Color(0xFF131620),
+                border: Border.all(color: const Color(0xFF272E42)),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.1),
-                    blurRadius: 20,
-                    spreadRadius: 5,
-                    offset: const Offset(0, 10),
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 28,
+                    spreadRadius: 2,
+                    offset: const Offset(0, 12),
                   ),
                 ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Logo/Icon
-                  const Icon(
-                    Icons.movie_filter_rounded,
-                    size: 60,
-                    color: Color.fromARGB(255, 255, 0, 0),
+                  Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD93829).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0xFFE54B3C).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.movie_filter_rounded,
+                      size: 36,
+                      color: Color(0xFFE54B3C),
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
 
                   // Title
                   const Text(
-                    'Welcome to NimeXx',
+                    'Selamat Datang di NimeXx',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 28,
+                      fontSize: 24,
                       fontWeight: FontWeight.bold,
-                      color: Color.fromARGB(255, 255, 30, 0),
+                      color: Color(0xFFF4F5F7),
                       fontFamily: 'Poppins',
-                      letterSpacing: 0.5,
                     ),
                   ),
                   const SizedBox(height: 8),
 
                   // Subtitle
                   const Text(
-                    'Login to start streaming your favorite anime!',
+                    'Masuk untuk mulai streaming anime favoritmu.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 16,
+                      color: Color(0xFFA6ADBB),
+                      fontSize: 15,
                       fontFamily: 'Poppins',
                     ),
                   ),
@@ -566,17 +590,17 @@ class _WelcomeToLoginPageState extends State<WelcomeToLoginPage>
                     text: TextSpan(
                       style: const TextStyle(
                         fontSize: 13,
-                        color: Colors.grey,
+                        color: Color(0xFF8C95A6),
                         fontFamily: 'Poppins',
                       ),
                       children: [
                         const TextSpan(
-                          text: 'By logging in, you agree to our ',
+                          text: 'Dengan masuk, Anda menyetujui ',
                         ),
                         TextSpan(
-                          text: 'Privacy Policy',
+                          text: 'Kebijakan Privasi',
                           style: const TextStyle(
-                            color: Color.fromARGB(255, 58, 91, 183),
+                            color: Color(0xFFE54B3C),
                             fontWeight: FontWeight.w600,
                             decoration: TextDecoration.underline,
                           ),
@@ -663,19 +687,13 @@ class _AnimatedButtonState extends State<AnimatedButton>
               }
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color.fromARGB(255, 255, 0, 0),
+              backgroundColor: const Color(0xFFD93829),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30),
+                borderRadius: BorderRadius.circular(14),
               ),
               padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
               minimumSize: const Size(double.infinity, 56),
-              elevation: 5,
-              shadowColor: const Color.fromARGB(
-                255,
-                255,
-                0,
-                0,
-              ).withOpacity(0.3),
+              elevation: 0,
             ),
           ),
         );
@@ -717,7 +735,7 @@ class _AnimatedBackgroundState extends State<AnimatedBackground>
         size: random.nextDouble() * 4 + 2, // Ukuran 2-6
         speed: random.nextDouble() * 0.5 + 0.1,
         position: Offset(random.nextDouble(), random.nextDouble()),
-        color: Colors.deepOrange.withOpacity(random.nextDouble() * 0.5 + 0.3),
+        color: const Color(0xFFE54B3C).withValues(alpha: random.nextDouble() * 0.45 + 0.15),
         direction: random.nextDouble() * 2 * pi,
       );
     });
@@ -729,7 +747,7 @@ class _AnimatedBackgroundState extends State<AnimatedBackground>
       animation: _controller,
       builder: (context, child) {
         return Container(
-          color: Colors.black, // Background hitam solid
+          color: const Color(0xFF0B0D13),
           child: CustomPaint(
             painter: ParticlePainter(
               controllerValue: _controller.value,

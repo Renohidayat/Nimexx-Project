@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'edit_profile_page.dart';
 
 import '../service/auth_service.dart';
+import '../widgets/moderation/account_deletion_dialog.dart';
 import '../widgets/web_app_bar.dart';
 
 class ProfileWebPage extends StatefulWidget {
@@ -21,6 +22,15 @@ class _ProfileWebPageState extends State<ProfileWebPage>
   late AnimationController _borderController;
   late AnimationController _fadeController;
   late AnimationController _slideController;
+  String? _streamUid;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userStream;
+
+  void _ensureUserStream(String uid) {
+    if (_streamUid == uid && _userStream != null) return;
+    _streamUid = uid;
+    _userStream =
+        FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+  }
 
   void _onWebNavSelected(int index, BuildContext context) {
     switch (index) {
@@ -43,7 +53,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
         Navigator.pushNamed(context, '/search');
         break;
       case 6:
-        Navigator.pushNamed(context, '/notification');
+        Navigator.pushNamed(context, '/notifications');
         break;
       case 7:
         Navigator.pushNamed(context, '/history');
@@ -90,26 +100,30 @@ class _ProfileWebPageState extends State<ProfileWebPage>
 
     if (user == null) {
       return const Scaffold(
-        backgroundColor: Color(0xFF0A0A0A),
+        backgroundColor: Color(0xFF0B0D13),
         body: Center(child: Text("Not logged in", style: TextStyle(color: Colors.white))),
       );
     }
 
+    _ensureUserStream(user.uid);
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+      backgroundColor: const Color(0xFF0B0D13),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _userStream,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator(color: Color(0xFFFF6B35)));
           }
 
-          final userData = snapshot.data!.data() as Map<String, dynamic>? ?? {};
+          final userData = snapshot.data!.data() ?? {};
           
-          String? photoUrl = userData['photoUrl'] ?? user.photoURL;
+          String? photoUrl = (userData['photoUrl'] ?? user.photoURL)?.toString().trim();
           String? optimizedPhotoUrl;
-          if (photoUrl != null) {
-            optimizedPhotoUrl = photoUrl.contains('?') ? photoUrl : "$photoUrl?sz=256";
+          if (photoUrl != null && photoUrl.isNotEmpty) {
+            final isGooglePhoto = photoUrl.contains('googleusercontent.com');
+            optimizedPhotoUrl = (isGooglePhoto && !photoUrl.contains('?'))
+                ? "$photoUrl?sz=256"
+                : photoUrl;
           }
 
           String displayName = userData['displayName'] ?? user.displayName ?? 'Otaku';
@@ -131,7 +145,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0xFF1A0A0A), Color(0xFF0A0A0A)],
+                      colors: [Color(0xFF17131E), Color(0xFF0B0D13)],
                     ),
                   ),
                   child: Padding(
@@ -218,11 +232,11 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                     startAngle: 0.0,
                     endAngle: 2 * math.pi,
                     colors: const [
-                      Color(0xFFDC143C),
-                      Color(0xFFFF6B6B),
-                      Color(0xFFDC143C),
+                      Color(0xFFD93829),
+                      Color(0xFFE54B3C),
+                      Color(0xFFD93829),
                       Color(0xFF8B0000),
-                      Color(0xFFDC143C),
+                      Color(0xFFD93829),
                     ],
                     transform: GradientRotation(
                       2 * math.pi * _borderController.value,
@@ -230,7 +244,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFDC143C).withOpacity(0.3),
+                      color: const Color(0xFFD93829).withOpacity(0.3),
                       spreadRadius: 2,
                       blurRadius: 20,
                       offset: const Offset(0, 0),
@@ -242,7 +256,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                   child: Container(
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
-                      color: Color(0xFF1A1A1A),
+                      color: Color(0xFF131620),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
@@ -258,10 +272,10 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                                       (context, url) => Container(
                                         width: 140,
                                         height: 140,
-                                        color: const Color(0xFF2A2A2A),
+                                        color: const Color(0xFF272E42),
                                         child: const Center(
                                           child: CircularProgressIndicator(
-                                            color: Color(0xFFDC143C),
+                                            color: Color(0xFFD93829),
                                             strokeWidth: 2,
                                           ),
                                         ),
@@ -271,12 +285,12 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                                         width: 140,
                                         height: 140,
                                         decoration: const BoxDecoration(
-                                          color: Color(0xFF2A2A2A),
+                                          color: Color(0xFF272E42),
                                         ),
                                         child: const Icon(
                                           Icons.person,
                                           size: 60,
-                                          color: Color(0xFFDC143C),
+                                          color: Color(0xFFD93829),
                                         ),
                                       ),
                                 )
@@ -284,12 +298,12 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                                   width: 140,
                                   height: 140,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF2A2A2A),
+                                    color: Color(0xFF272E42),
                                   ),
                                   child: const Icon(
                                     Icons.person,
                                     size: 60,
-                                    color: Color(0xFFDC143C),
+                                    color: Color(0xFFD93829),
                                   ),
                                 ),
                       ),
@@ -320,10 +334,10 @@ class _ProfileWebPageState extends State<ProfileWebPage>
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFF1A1A1A),
+            color: const Color(0xFF131620),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: const Color(0xFFDC143C).withOpacity(0.3),
+              color: const Color(0xFFD93829).withOpacity(0.3),
               width: 1,
             ),
           ),
@@ -331,7 +345,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
             email,
             style: GoogleFonts.poppins(
               fontSize: 14,
-              color: const Color(0xFFB0B0B0),
+              color: const Color(0xFFA6ADBB),
             ),
           ),
         ),
@@ -381,9 +395,9 @@ class _ProfileWebPageState extends State<ProfileWebPage>
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
+        border: Border.all(color: const Color(0xFF272E42), width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.3),
@@ -398,10 +412,10 @@ class _ProfileWebPageState extends State<ProfileWebPage>
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFDC143C).withOpacity(0.1),
+              color: const Color(0xFFD93829).withOpacity(0.1),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: const Color(0xFFDC143C), size: 24),
+            child: Icon(icon, color: const Color(0xFFD93829), size: 24),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -412,7 +426,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                   title,
                   style: GoogleFonts.poppins(
                     fontSize: 14,
-                    color: const Color(0xFFB0B0B0),
+                    color: const Color(0xFFA6ADBB),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -474,12 +488,12 @@ class _ProfileWebPageState extends State<ProfileWebPage>
           margin: const EdgeInsets.only(bottom: 16),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFFFF6B35), Color(0xFFE55D28)],
+              colors: [Color(0xFFD93829), Color(0xFFB82C20)],
             ),
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFFF6B35).withOpacity(0.3),
+                color: const Color(0xFFD93829).withValues(alpha: 0.3),
                 spreadRadius: 1,
                 blurRadius: 12,
                 offset: const Offset(0, 6),
@@ -522,12 +536,12 @@ class _ProfileWebPageState extends State<ProfileWebPage>
           height: 56,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFFDC143C), Color(0xFF8B0000)],
+              colors: [Color(0xFFD93829), Color(0xFF8B0000)],
             ),
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFDC143C).withOpacity(0.3),
+                color: const Color(0xFFD93829).withOpacity(0.3),
                 spreadRadius: 1,
                 blurRadius: 12,
                 offset: const Offset(0, 6),
@@ -558,6 +572,35 @@ class _ProfileWebPageState extends State<ProfileWebPage>
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () => AccountDeletionDialog.show(context),
+            icon: const Icon(
+              Icons.delete_forever_outlined,
+              color: Color(0xFFFF6B6B),
+              size: 20,
+            ),
+            label: Text(
+              'Hapus Akun',
+              style: GoogleFonts.poppins(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFFF6B6B),
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(
+                color: const Color(0xFFD93829).withOpacity(0.55),
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -568,16 +611,16 @@ class _ProfileWebPageState extends State<ProfileWebPage>
       barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1A1A1A),
+          backgroundColor: const Color(0xFF131620),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xFF2A2A2A), width: 1),
+            side: const BorderSide(color: Color(0xFF272E42), width: 1),
           ),
           title: Row(
             children: [
               Icon(
                 Icons.logout_rounded,
-                color: const Color(0xFFDC143C),
+                color: const Color(0xFFD93829),
                 size: 28,
               ),
               const SizedBox(width: 12),
@@ -594,7 +637,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
           content: Text(
             'Are you sure you want to logout from your account?',
             style: GoogleFonts.poppins(
-              color: const Color(0xFFB0B0B0),
+              color: const Color(0xFFA6ADBB),
               fontSize: 16,
             ),
           ),
@@ -604,7 +647,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
               child: Text(
                 'Cancel',
                 style: GoogleFonts.poppins(
-                  color: const Color(0xFFB0B0B0),
+                  color: const Color(0xFFA6ADBB),
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -614,6 +657,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
               onPressed: () async {
                 Navigator.of(context).pop();
                 await AuthService().signOut();
+                if (!context.mounted) return;
                 Navigator.pushNamedAndRemoveUntil(
                   context,
                   '/',
@@ -621,7 +665,7 @@ class _ProfileWebPageState extends State<ProfileWebPage>
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC143C),
+                backgroundColor: const Color(0xFFD93829),
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),

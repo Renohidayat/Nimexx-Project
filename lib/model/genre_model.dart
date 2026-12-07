@@ -6,8 +6,8 @@ class GenreModel {
 
   factory GenreModel.fromJson(Map<String, dynamic> json) {
     return GenreModel(
-      genre: json['genre'] ?? '',
-      endpoint: json['endpoint'] ?? '',
+      genre: (json['genre'] ?? '').toString(),
+      endpoint: (json['endpoint'] ?? json['slug'] ?? '').toString(),
     );
   }
 

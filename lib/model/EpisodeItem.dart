@@ -6,8 +6,8 @@ class EpisodeItem {
 
   factory EpisodeItem.fromJson(Map<String, dynamic> json) {
     return EpisodeItem(
-      title: json['episode_title'] ?? 'No Title',
-      endpoint: json['episode_endpoint'] ?? '',
+      title: (json['episode_title'] ?? 'No Title').toString(),
+      endpoint: (json['episode_id'] ?? json['episode_endpoint'] ?? '').toString(),
     );
   }
 }

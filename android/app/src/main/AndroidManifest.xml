@@ -3,22 +3,29 @@
 
     <!-- Izin Internet -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Izin untuk query packages (Android 11+) -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Izin untuk akses network state -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Izin untuk WebView -->
+    <!-- Izin akses status Wi-Fi & multicast (Chromecast/DLNA LAN discovery) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Izin untuk foreground service (jika ada background playback) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Izin untuk menampilkan pop-up notifikasi (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Izin biometrik untuk fitur Kunci Aplikasi -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Izin mikrofon & audio untuk Open Voice Nonton Bareng -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <application
         android:name="${applicationName}"
         android:label="Nimexx"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:hardwareAccelerated="true"
         android:largeHeap="true">
 
@@ -44,6 +51,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- FCM click action intent filter -->
+            <intent-filter>
+                <action android:name="FLUTTER_NOTIFICATION_CLICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- Deep link untuk Watch Party (nimexx://party/{CODE}) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nimexx" />
+            </intent-filter>
         </activity>
 
         <!-- Konfigurasi Flutter Embedding -->
@@ -51,13 +72,27 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Firebase Messaging Custom Default Icon & Color -->
+        <!-- Firebase Messaging Custom Default Icon, Color & Channel -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@mipmap/ic_launcher" />
+            android:resource="@drawable/ic_notification" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/custom_notification_color" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nimexx_channel_premium_v1" />
+
+        <receiver
+            android:name=".NimexxScheduleWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/nimexx_schedule_widget_info" />
+        </receiver>
     </application>
 
     <!-- Queries untuk url_launcher dan WebView - PENTING untuk Android 11+ -->
@@ -101,7 +136,7 @@
             <data android:mimeType="text/plain" />
         </intent>
         
-        <!-- Untuk WebView video streaming -->
+        <!-- Untuk query aplikasi pemutar video eksternal jika dibutuhkan -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />

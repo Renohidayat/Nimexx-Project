@@ -4,8 +4,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 class ModernSnackBarHelper {
   // Modern color scheme
-  static const Color primaryOrange = Color(0xFFFF6B35);
-  static const Color cardBackground = Color(0xFF1A1A1A);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color cardBackground = Color(0xFF1B202E);
 
   static void showSnackBar(
     BuildContext context,

@@ -17,17 +17,16 @@ class ReleaseSchedule {
 
   factory ReleaseSchedule.fromJson(Map<String, dynamic> json) {
     return ReleaseSchedule(
-      title: json['title'] ?? '',
-      thumb: json['thumb'] ?? '',
-      totalEpisode: json['total_episode'] ?? '',
-      updatedOn: json['updated_on'] ?? '',
-      updatedDay: json['updated_day']?.trim() ?? '',
-      endpoint: json['endpoint'] ?? '',
+      title: (json['title'] ?? '').toString(),
+      thumb: (json['thumb'] ?? '').toString(),
+      totalEpisode: (json['total_episode'] ?? '').toString(),
+      updatedOn: (json['updated_on'] ?? json['date'] ?? '').toString(),
+      updatedDay: (json['updated_day'] ?? json['day'] ?? '').toString().trim(),
+      endpoint: (json['endpoint'] ?? json['slug'] ?? '').toString(),
     );
   }
 }
 
-/// ✅ Tambahan Extension: Proxy Image Getter untuk AnimeDetail
 extension AnimeScheduleProxy on ReleaseSchedule {
   String proxyThumb(String baseUrl) {
     if (thumb.isEmpty) return '';

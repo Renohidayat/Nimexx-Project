@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -20,7 +20,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _usernameController = TextEditingController();
   final _bioController = TextEditingController();
   
-  File? _imageFile;
+  Uint8List? _imageBytes;
+  String? _imageFilename;
   String? _currentPhotoUrl;
   bool _isLoading = true;
   bool _isSaving = false;
@@ -29,6 +30,14 @@ class _EditProfilePageState extends State<EditProfilePage> {
   void initState() {
     super.initState();
     _loadUserData();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _usernameController.dispose();
+    _bioController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadUserData() async {
@@ -46,6 +55,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         _currentPhotoUrl = user.photoURL;
       }
     }
+    if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
@@ -54,10 +64,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Future<void> _pickImage() async {
     final picker = ImagePicker();
     final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-    
+
     if (pickedFile != null) {
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
       setState(() {
-        _imageFile = File(pickedFile.path);
+        _imageBytes = bytes;
+        _imageFilename = pickedFile.name;
       });
     }
   }
@@ -70,11 +83,25 @@ class _EditProfilePageState extends State<EditProfilePage> {
     });
 
     try {
-      final user = FirebaseAuth.instance.currentUser!;
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sesi login tidak ditemukan.', style: TextStyle(color: Colors.white)),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
       String? uploadedImageUrl = _currentPhotoUrl;
 
-      if (_imageFile != null) {
-        final url = await CloudinaryService.uploadImage(_imageFile!);
+      if (_imageBytes != null) {
+        final url = await CloudinaryService.uploadImageBytes(
+          _imageBytes!,
+          filename: _imageFilename ?? 'avatar.jpg',
+        );
         if (url != null) {
           uploadedImageUrl = url;
           // Update FirebaseAuth profile as well
@@ -84,18 +111,21 @@ class _EditProfilePageState extends State<EditProfilePage> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('Gagal mengupload foto ke Cloudinary', style: TextStyle(color: Colors.white)), backgroundColor: Colors.red),
             );
+            setState(() { _isSaving = false; });
           }
-          setState(() { _isSaving = false; });
           return;
         }
       }
 
-      await user.updateDisplayName(_nameController.text);
+      final cleanName = _nameController.text.trim();
+      final cleanUsername =
+          _usernameController.text.trim().toLowerCase().replaceAll(' ', '_');
+      await user.updateDisplayName(cleanName);
 
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'displayName': _nameController.text,
-        'username': _usernameController.text,
-        'bio': _bioController.text,
+        'displayName': cleanName,
+        'username': cleanUsername,
+        'bio': _bioController.text.trim(),
         'photoUrl': uploadedImageUrl,
         'email': user.email,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -125,18 +155,18 @@ class _EditProfilePageState extends State<EditProfilePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
+      backgroundColor: const Color(0xFF0B0D13),
       appBar: AppBar(
         title: Text(
           'Edit Profil',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600, color: Colors.white),
         ),
-        backgroundColor: const Color(0xFF1A1A1A),
+        backgroundColor: const Color(0xFF131620),
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFFFF6B35)))
+          ? const Center(child: CircularProgressIndicator(color: Color(0xFFE54B3C)))
           : SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Form(
@@ -152,13 +182,13 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             height: 120,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFFFF6B35), width: 3),
+                              border: Border.all(color: const Color(0xFFE54B3C), width: 3),
                               image: DecorationImage(
-                                image: _imageFile != null
-                                    ? FileImage(_imageFile!) as ImageProvider
-                                    : (_currentPhotoUrl != null
+                                image: _imageBytes != null
+                                    ? MemoryImage(_imageBytes!) as ImageProvider
+                                    : (_currentPhotoUrl != null && _currentPhotoUrl!.isNotEmpty
                                         ? CachedNetworkImageProvider(_currentPhotoUrl!)
-                                        : const AssetImage('assets/images/default_avatar.png')),
+                                        : const AssetImage('assets/images/default_profile.png')),
                                 fit: BoxFit.cover,
                               ),
                             ),
@@ -169,7 +199,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             child: Container(
                               padding: const EdgeInsets.all(8),
                               decoration: const BoxDecoration(
-                                color: Color(0xFFFF6B35),
+                                color: Color(0xFFE54B3C),
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(Icons.camera_alt, color: Colors.white, size: 20),
@@ -206,7 +236,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
                       child: ElevatedButton(
                         onPressed: _isSaving ? null : _saveProfile,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFF6B35),
+                          backgroundColor: const Color(0xFFD93829),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                         ),
                         child: _isSaving
@@ -245,7 +275,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         labelStyle: GoogleFonts.poppins(color: Colors.white54),
         prefixIcon: Icon(icon, color: Colors.white54),
         filled: true,
-        fillColor: const Color(0xFF1A1A1A),
+        fillColor: const Color(0xFF1B202E),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
@@ -256,7 +286,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFFF6B35)),
+          borderSide: const BorderSide(color: Color(0xFFE54B3C)),
         ),
       ),
     );

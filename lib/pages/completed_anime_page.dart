@@ -1,25 +1,39 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../model/ongoing_anime.dart';
 import '../service/anime_service.dart';
-import 'anime_detail_page.dart';
-import '../widgets/web_app_bar.dart';
-import '../widgets/footer_widget.dart';
+import '../service/recently_completed_service.dart';
 import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
 import '../widgets/anime_loading_screens.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_poster_card.dart';
+import '../widgets/footer_widget.dart';
+import '../widgets/web_app_bar.dart';
+import 'anime_detail_page.dart';
 
 class CompletedAnimePage extends StatefulWidget {
-  const CompletedAnimePage({super.key});
+  final bool embedded;
+  final int initialFilter;
+
+  const CompletedAnimePage({
+    super.key,
+    this.embedded = false,
+    this.initialFilter = 0,
+  });
 
   @override
   State<CompletedAnimePage> createState() => _CompletedAnimePageState();
 }
 
 class _CompletedAnimePageState extends State<CompletedAnimePage> {
-  static const int _maxPage = 62;
   final Map<int, List<OngoingAnime>> _cache = {};
+  final Map<int, bool> _hasNextCache = {};
+  List<OngoingAnime>? _recentCache;
+  List<OngoingAnime>? _movieCache;
+  late int _filterMode; // 0: Baru Tamat (Ex-Ongoing), 1: Semua Tamat, 2: Movie
   int _page = 1;
+  bool _hasNext = true;
   bool _busy = false;
   late Future<List<OngoingAnime>> _future;
   int _selectedIndex = 1;
@@ -27,35 +41,120 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
   @override
   void initState() {
     super.initState();
-    _load(_page);
+    _filterMode = widget.initialFilter.clamp(0, 2);
+    _loadFilterData(notify: false);
   }
 
-  void _load(int p) {
-    if (_busy || p < 1 || p > _maxPage) return;
+  void _switchFilter(int mode) {
+    if (_filterMode == mode) return;
+    setState(() {
+      _filterMode = mode;
+    });
+    _loadFilterData(notify: true);
+  }
 
-    if (_cache.containsKey(p)) {
-      setState(() {
-        _page = p;
-        _future = Future.value(_cache[p]);
+  void _loadFilterData({bool notify = true, bool forceRefresh = false}) {
+    if (_filterMode == 0) {
+      if (!forceRefresh && _recentCache != null) {
+        if (notify) {
+          setState(() => _future = Future.value(_recentCache));
+        } else {
+          _future = Future.value(_recentCache);
+        }
+        return;
+      }
+      final req = RecentlyCompletedService.instance
+          .fetchRecentlyCompleted(forceRefresh: forceRefresh)
+          .then((items) {
+        _recentCache = items;
+        return items;
+      });
+      if (notify) {
+        setState(() {
+          _busy = true;
+          _future = req;
+        });
+      } else {
+        _busy = true;
+        _future = req;
+      }
+      req.whenComplete(() {
+        if (mounted) setState(() => _busy = false);
       });
       return;
     }
 
-    setState(() => _busy = true);
+    if (_filterMode == 2) {
+      if (!forceRefresh && _movieCache != null) {
+        if (notify) {
+          setState(() => _future = Future.value(_movieCache));
+        } else {
+          _future = Future.value(_movieCache);
+        }
+        return;
+      }
+      final req = AnimeService().fetchMovieAnime().then((items) {
+        _movieCache = items;
+        return items;
+      });
+      if (notify) {
+        setState(() {
+          _busy = true;
+          _future = req;
+        });
+      } else {
+        _busy = true;
+        _future = req;
+      }
+      req.whenComplete(() {
+        if (mounted) setState(() => _busy = false);
+      });
+      return;
+    }
 
-    final reqFuture = AnimeService().fetchCompletedAnime(p);
-    
-    // Assign synchronous
-    setState(() {
-      _future = reqFuture;
+    if (forceRefresh) _cache.remove(_page);
+    _load(_page, notify: notify);
+  }
+
+  void _load(int p, {bool notify = true}) {
+    if (_busy || p < 1) return;
+
+    if (_cache.containsKey(p)) {
+      if (notify) {
+        setState(() {
+          _page = p;
+          _hasNext = _hasNextCache[p] ?? false;
+          _future = Future.value(_cache[p]);
+        });
+      } else {
+        _page = p;
+        _hasNext = _hasNextCache[p] ?? false;
+        _future = Future.value(_cache[p]);
+      }
+      return;
+    }
+
+    final reqFuture = AnimeService().fetchCompletedAnimePage(p).then((res) {
+      _cache[p] = res.items;
+      _hasNextCache[p] = res.hasNext;
+      return res.items;
     });
 
-    reqFuture.then((list) {
-      _cache[p] = list;
-    }).whenComplete(() {
+    if (notify) {
+      setState(() {
+        _busy = true;
+        _future = reqFuture;
+      });
+    } else {
+      _busy = true;
+      _future = reqFuture;
+    }
+
+    reqFuture.whenComplete(() {
       if (mounted) {
         setState(() {
           _page = p;
+          _hasNext = _hasNextCache[p] ?? false;
           _busy = false;
         });
       }
@@ -85,64 +184,69 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
     }
   }
 
-  int _calculateCrossAxisCount(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-
+  int _calculateCrossAxisCount(double width) {
     if (width >= 1200) return 6;
     if (width >= 992) return 5;
     if (width >= 768) return 4;
-    if (width >= 600) return 3;
+    if (width >= 480) return 3;
     return 2;
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildBody(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final isMobile = width < 600;
-    final crossAxisCount = _calculateCrossAxisCount(context);
+    final crossAxisCount = _calculateCrossAxisCount(width);
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar:
-          !kIsWeb
-              ? AppBar(
-                backgroundColor: Colors.black,
-                elevation: 2,
-                title: Text(
-                  'NimeXx',
-                  style: GoogleFonts.oswald(
-                    textStyle: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 20,
-                    ),
-                  ),
-                ),
-              )
-              : null,
-      body: FutureBuilder<List<OngoingAnime>>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return ModernLoadingScreens.buildLoadingScreen(
-              selectedIndex: _selectedIndex,
-              onMenuSelected: _handleMenuSelected,
-            );
-          }
-          // Handle error state
-          // Jika tidak ada data
-          else if (!snapshot.hasData || snapshot.data!.isEmpty) {
-            return ModernLoadingScreens.buildNoDataScreen(
-              selectedIndex: _selectedIndex,
-              onMenuSelected: _handleMenuSelected,
-            );
-          }
+    return FutureBuilder<List<OngoingAnime>>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return ModernLoadingScreens.buildLoadingScreen(
+            selectedIndex: _selectedIndex,
+            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
+          );
+        }
+        if (snapshot.hasError) {
+          return ModernLoadingScreens.buildErrorScreen(
+            snapshot.error.toString(),
+            selectedIndex: _selectedIndex,
+            onMenuSelected: widget.embedded ? null : _handleMenuSelected,
+            onRetry: () => _loadFilterData(notify: true, forceRefresh: true),
+          );
+        }
 
-          final list = snapshot.data ?? [];
+        final list = snapshot.data ?? [];
+        final isCatalogMode = _filterMode == 1;
+        final headerTitle = switch (_filterMode) {
+          0 => 'Baru Tamat',
+          2 => 'Anime Movie',
+          _ => 'Anime Tamat',
+        };
+        final headerBadge = switch (_filterMode) {
+          0 => 'Eks Ongoing',
+          2 => '${list.length} Judul',
+          _ => 'Halaman $_page',
+        };
+        final cardBadge = switch (_filterMode) {
+          0 => 'BARU TAMAT',
+          2 => 'MOVIE',
+          _ => 'TAMAT',
+        };
+        final cardBadgeColor = switch (_filterMode) {
+          0 => NimexxColors.success,
+          2 => NimexxColors.info,
+          _ => const Color(0xFF15803D),
+        };
 
-          return CustomScrollView(
+        return RefreshIndicator(
+          color: NimexxColors.accentBright,
+          backgroundColor: NimexxColors.surface,
+          onRefresh: () async {
+            _loadFilterData(notify: true, forceRefresh: true);
+          },
+          child: CustomScrollView(
             slivers: [
-              if (kIsWeb)
+              if (kIsWeb && !widget.embedded)
                 SliverToBoxAdapter(
                   child: WebAppBar(
                     selectedIndex: _selectedIndex,
@@ -150,165 +254,53 @@ class _CompletedAnimePageState extends State<CompletedAnimePage> {
                   ),
                 ),
               SliverPadding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isMobile ? 16 : 60,
-                  vertical: 20,
+                padding: EdgeInsets.fromLTRB(
+                  isMobile ? 16 : 60,
+                  widget.embedded ? 12 : 20,
+                  isMobile ? 16 : 60,
+                  10,
                 ),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        vertical: isMobile ? 12 : 40,
-                      ),
-                      child: Text(
-                        'COMPLETE ANIME',
-                        style: GoogleFonts.oswald(
-                          fontSize: isMobile ? 22 : 36,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: isMobile ? 90 : 120,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.orange,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 30),
-                  ]),
-                ),
-              ),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
-                sliver: SliverGrid(
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) => _AnimeCard(anime: list[i]),
-                    childCount: list.length,
-                  ),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: crossAxisCount,
-                    mainAxisSpacing: isMobile ? 20 : 40,
-                    crossAxisSpacing: isMobile ? 12 : 30,
-                    childAspectRatio: isMobile ? 0.58 : 0.6,
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: isMobile ? 16 : 60,
-                    vertical: 40,
-                  ),
-                  child: _Pagination(
-                    page: _page,
-                    max: _maxPage,
-                    busy: _busy,
-                    onJump: _load,
-                  ),
-                ),
-              ),
-              if (kIsWeb) const SliverToBoxAdapter(child: FooterWidget()),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _AnimeCard extends StatelessWidget {
-  final OngoingAnime anime;
-  const _AnimeCard({required this.anime});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 160),
-        child: InkWell(
-          onTap:
-              () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AnimeDetailPage(endpoint: anime.endpoint),
-                ),
-              ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AspectRatio(
-                aspectRatio: 0.65,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Stack(
-                    fit: StackFit.expand,
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Image.network(
-                        anime.proxyThumb(
-                          RemoteConfigService.baseUrl,
-                        ), // ✅ ambil dari Remote Config
-                        fit: BoxFit.cover,
-                        errorBuilder:
-                            (_, __, ___) =>
-                                const ColoredBox(color: Colors.grey),
+                      NimexxSectionHeader(
+                        title: headerTitle,
+                        badgeText: headerBadge,
+                        badgeColor: cardBadgeColor,
                       ),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: const BoxDecoration(
-                            color: Colors.red,
-                            borderRadius: BorderRadius.only(
-                              bottomRight: Radius.circular(6),
-                            ),
-                          ),
-                          child: Text(
-                            'COMPLETE',
-                            style: GoogleFonts.oswald(
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 0,
-                        left: 0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.orange[800],
-                            borderRadius: const BorderRadius.only(
-                              topRight: Radius.circular(6),
-                            ),
-                          ),
-                          child: Text(
-                            ' ${anime.totalEpisode}',
-                            style: GoogleFonts.oswald(
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                      const SizedBox(height: 12),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final opt in const [
+                                (0, 'Baru Tamat (Eks Ongoing)'),
+                                (1, 'Semua Tamat'),
+                                (2, 'Movie'),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      opt.$2,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: _filterMode == opt.$1,
+                                    selectedColor: NimexxColors.accentBright,
+                                    backgroundColor: NimexxColors.surfaceElevated,
+                                    labelStyle: TextStyle(
+                                      color: _filterMode == opt.$1
+                                          ? Colors.white
+                                          : NimexxColors.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    onSelected: (_) => _switchFilter(opt.$1),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -316,169 +308,103 @@ class _AnimeCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
-              Flexible(
-                child: Text(
-                  anime.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+              if (list.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: ModernLoadingScreens.buildNoDataScreen(
+                    selectedIndex: _selectedIndex,
+                    onMenuSelected:
+                        widget.embedded ? null : _handleMenuSelected,
+                    onRetry: () =>
+                        _loadFilterData(notify: true, forceRefresh: true),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
+                  sliver: SliverGrid(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) {
+                        final anime = list[i];
+                        return NimexxPosterCard(
+                          title: anime.title,
+                          imageUrl:
+                              anime.proxyThumb(RemoteConfigService.baseUrl),
+                          topBadge: cardBadge,
+                          topBadgeColor: cardBadgeColor,
+                          bottomBadge: anime.totalEpisode,
+                          bottomIcon: Icons.check_circle_outline_rounded,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AnimeDetailPage(endpoint: anime.endpoint),
+                            ),
+                          ),
+                        );
+                      },
+                      childCount: list.length,
+                    ),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisSpacing: 16,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.56,
+                    ),
                   ),
                 ),
+                if (isCatalogMode)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: NimexxPagination(
+                        page: _page,
+                        max: _hasNext ? _page + 1 : _page,
+                        busy: _busy,
+                        onJump: _load,
+                      ),
+                    ),
+                  ),
+              ],
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: widget.embedded ? NimexxTokens.bottomBarClearance : 28,
+                ),
               ),
+              if (kIsWeb && !widget.embedded)
+                const SliverToBoxAdapter(child: FooterWidget()),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
-}
-
-class _Pagination extends StatelessWidget {
-  final int page;
-  final int max;
-  final bool busy;
-  final ValueChanged<int> onJump;
-
-  const _Pagination({
-    required this.page,
-    required this.max,
-    required this.busy,
-    required this.onJump,
-  });
 
   @override
   Widget build(BuildContext context) {
-    const maxButtons = 3;
-    int half = (maxButtons / 2).floor();
-    int start = (page - half).clamp(1, max);
-    int end = (start + maxButtons - 1).clamp(1, max);
-    if (end - start + 1 < maxButtons) {
-      start = (end - maxButtons + 1).clamp(1, max);
+    if (widget.embedded) {
+      return _buildBody(context);
     }
 
-    List<Widget> btns = [
-      _labelBtn('Pages'),
-      _flatBtn(
-        label: '←',
-        enabled: page > 1 && !busy,
-        onPressed: () => onJump(page - 1),
-      ),
-      if (start > 1) _ellipsis(onJump, 1),
-      for (int i = start; i <= end; i++) _numBtn(i, i == page, busy, onJump),
-      if (end < max) _ellipsis(onJump, max),
-      _flatBtn(
-        label: '→',
-        enabled: page < max && !busy,
-        onPressed: () => onJump(page + 1),
-      ),
-    ];
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: btns,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _labelBtn(String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.orange,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 13,
-        ),
-      ),
-    );
-  }
-
-  Widget _numBtn(int num, bool selected, bool busy, ValueChanged<int> onJump) {
-    return InkWell(
-      onTap: selected || busy ? null : () => onJump(num),
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? Colors.orange : Colors.grey[200],
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          num.toString(),
-          style: TextStyle(
-            color: selected ? Colors.white : Colors.black,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _ellipsis(ValueChanged<int> onJump, int page) {
-    return InkWell(
-      onTap: () => onJump(page),
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.grey[200],
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: const Text(
-          '...',
-          style: TextStyle(
-            color: Colors.black,
-            fontWeight: FontWeight.bold,
-            fontSize: 13,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _flatBtn({
-    required String label,
-    required bool enabled,
-    required VoidCallback onPressed,
-  }) {
-    return InkWell(
-      onTap: enabled ? onPressed : null,
-      borderRadius: BorderRadius.circular(4),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: enabled ? Colors.grey[200] : Colors.grey[400],
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: enabled ? Colors.black : Colors.grey[700],
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-          ),
-        ),
-      ),
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      appBar: !kIsWeb
+          ? AppBar(
+              backgroundColor: NimexxColors.canvas,
+              title: const NimexxSectionHeader(
+                title: 'Anime Tamat',
+                fontSize: 18,
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: 'Cari Anime',
+                  onPressed: () => Navigator.pushNamed(context, '/search'),
+                ),
+              ],
+            )
+          : null,
+      body: _buildBody(context),
     );
   }
 }

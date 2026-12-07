@@ -5,6 +5,8 @@ import 'package:timeago/timeago.dart' as timeago;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../service/comment_service.dart';
+import '../service/user_moderation_service.dart';
+import 'moderation/user_moderation_dialogs.dart';
 import 'rank_badge_widget.dart';
 import '../pages/public_profile_page.dart';
 import '../pages/profile_page.dart';
@@ -17,6 +19,7 @@ class CommentSection extends StatefulWidget {
   final String episodeTitle;
   final String animeTitle;
   final String thumbUrl;
+  final String? animeEndpoint;
 
   const CommentSection({
     super.key,
@@ -25,6 +28,7 @@ class CommentSection extends StatefulWidget {
     required this.episodeTitle,
     required this.animeTitle,
     required this.thumbUrl,
+    this.animeEndpoint,
     this.highlightCommentId,
     this.onCommentCountChanged,
     this.isDescending = true,
@@ -56,6 +60,7 @@ class _CommentSectionState extends State<CommentSection>
   @override
   void initState() {
     super.initState();
+    UserModerationService.instance.syncFromFirestore();
 
     _commentsStream = widget.commentService.getComments(
       widget.episodeId,
@@ -149,10 +154,10 @@ class _CommentSectionState extends State<CommentSection>
         ),
         padding: EdgeInsets.all(screenWidth < 360 ? 10 : 12),
         decoration: BoxDecoration(
-          color: const Color(0xFFFF6B35).withOpacity(0.1),
+          color: const Color(0xFFE54B3C).withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: const Color(0xFFFF6B35).withOpacity(0.3),
+            color: const Color(0xFFE54B3C).withValues(alpha: 0.32),
             width: 1,
           ),
         ),
@@ -160,7 +165,7 @@ class _CommentSectionState extends State<CommentSection>
           children: [
             Icon(
               Icons.reply_rounded,
-              color: const Color(0xFFFF6B35),
+              color: const Color(0xFFE54B3C),
               size: screenWidth < 360 ? 14 : 16,
             ),
             SizedBox(width: screenWidth < 360 ? 6 : 8),
@@ -168,7 +173,7 @@ class _CommentSectionState extends State<CommentSection>
               child: Text(
                 'Membalas @${replyingToUsername!}',
                 style: GoogleFonts.poppins(
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   fontSize: screenWidth < 360 ? 12 : 14,
                   fontWeight: FontWeight.w500,
                 ),
@@ -182,7 +187,7 @@ class _CommentSectionState extends State<CommentSection>
                 padding: EdgeInsets.zero,
                 icon: Icon(
                   Icons.close_rounded,
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   size: screenWidth < 360 ? 16 : 18,
                 ),
                 onPressed: () {
@@ -206,9 +211,9 @@ class _CommentSectionState extends State<CommentSection>
       margin: const EdgeInsets.only(bottom: 24),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1118),
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.05)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -263,7 +268,7 @@ class _CommentSectionState extends State<CommentSection>
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide(color: const Color(0xFFFF5E1E).withOpacity(0.5)),
+                          borderSide: BorderSide(color: const Color(0xFFE54B3C).withValues(alpha: 0.6)),
                         ),
                         isDense: true,
                       ),
@@ -275,11 +280,11 @@ class _CommentSectionState extends State<CommentSection>
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFF5E1E),
+                    color: const Color(0xFFD93829),
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFFFF5E1E).withOpacity(0.3),
+                        color: const Color(0xFFD93829).withValues(alpha: 0.28),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       )
@@ -326,6 +331,7 @@ class _CommentSectionState extends State<CommentSection>
           episodeTitle: widget.episodeTitle,
           animeTitle: widget.animeTitle,
           thumbUrl: widget.thumbUrl,
+          animeEndpoint: widget.animeEndpoint,
         );
         setState(() {
           replyingToId = null;
@@ -337,25 +343,40 @@ class _CommentSectionState extends State<CommentSection>
   }
 
   Widget _buildCommentsStream(User? currentUser, double screenWidth) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _commentsStream,
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return Container(
-            padding: EdgeInsets.all(screenWidth < 360 ? 30 : 40),
-            child: const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFFFF6B35),
-                strokeWidth: 2,
-              ),
-            ),
-          );
-        }
+    return ListenableBuilder(
+      listenable: UserModerationService.instance,
+      builder: (context, _) {
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: _commentsStream,
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return Container(
+                padding: EdgeInsets.all(screenWidth < 360 ? 30 : 40),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    color: Color(0xFFE54B3C),
+                    strokeWidth: 2,
+                  ),
+                ),
+              );
+            }
 
-        final allComments =
-            snapshot.data!.docs
-                .map((doc) => {'id': doc.id, 'data': doc.data()})
-                .toList();
+            final currentUid = currentUser?.uid ?? FirebaseAuth.instance.currentUser?.uid;
+            final allComments =
+                snapshot.data!.docs
+                    .map((doc) => {'id': doc.id, 'data': doc.data()})
+                    .where((c) {
+                      final authorUid =
+                          (c['data'] as Map<String, dynamic>)['uid']
+                              ?.toString();
+                      if (authorUid != null && authorUid == currentUid) {
+                        return true;
+                      }
+                      return !UserModerationService.instance.isBlocked(
+                        authorUid,
+                      );
+                    })
+                    .toList();
 
         final mainComments =
             allComments
@@ -451,6 +472,8 @@ class _CommentSectionState extends State<CommentSection>
         );
       },
     );
+      },
+    );
   }
 
   Widget _buildCommentItem(
@@ -473,12 +496,12 @@ class _CommentSectionState extends State<CommentSection>
       ),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F1118).withOpacity(0.8), // bg-surface/80
+        color: const Color(0xFF131620),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: isHighlighted 
-            ? const Color(0xFFFF5E1E).withOpacity(0.5) 
-            : Colors.white.withOpacity(0.05),
+            ? const Color(0xFFE54B3C).withValues(alpha: 0.55) 
+            : Colors.white.withValues(alpha: 0.08),
         ),
       ),
       child: Column(
@@ -536,7 +559,7 @@ class _CommentSectionState extends State<CommentSection>
                             style: GoogleFonts.outfit(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFFFF5E1E), // cyberOrange
+                              color: const Color(0xFFE54B3C),
                             ),
                           ),
                         ],
@@ -560,8 +583,8 @@ class _CommentSectionState extends State<CommentSection>
           if (isEditing)
             _buildEditField(commentId, data['content'], screenWidth)
           else
-            Text(
-              data['content'] ?? '',
+            _SpoilerAwareCommentText(
+              content: (data['content'] ?? '').toString(),
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.grey[200],
@@ -592,21 +615,22 @@ class _CommentSectionState extends State<CommentSection>
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: const Color(0xFFFF5E1E).withOpacity(0.4),
+          color: const Color(0xFFE54B3C).withValues(alpha: 0.4),
           width: 1,
         ),
-        color: const Color(0xFF1E293B), // slate-800
+        color: const Color(0xFF1B202E),
       ),
       child: ClipOval(
         child: photoUrl != null && photoUrl.isNotEmpty
             ? CachedNetworkImage(
                 imageUrl: photoUrl,
                 fit: BoxFit.cover,
+                memCacheWidth: 128,
                 placeholder: (context, url) => const Center(
                   child: SizedBox(
                     width: 12, height: 12,
                     child: CircularProgressIndicator(
-                      color: Color(0xFFFF5E1E),
+                      color: Color(0xFFE54B3C),
                       strokeWidth: 1.5,
                     ),
                   ),
@@ -648,7 +672,7 @@ class _CommentSectionState extends State<CommentSection>
             fontSize: screenWidth < 360 ? 12 : 14,
           ),
           filled: true,
-          fillColor: const Color(0xFF0A0A0A),
+          fillColor: const Color(0xFF1B202E),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide.none,
@@ -753,6 +777,22 @@ class _CommentSectionState extends State<CommentSection>
               color: Colors.amber.withOpacity(0.8),
               onTap: () => _reportComment(commentId, data),
             ),
+            if (currentUser != null &&
+                data['uid'] != null &&
+                data['uid'].toString().isNotEmpty &&
+                currentUser.uid != data['uid']) ...[
+              const SizedBox(width: 16),
+              _buildActionButton(
+                icon: Icons.block_rounded,
+                label: 'Blokir',
+                color: Colors.redAccent.withOpacity(0.85),
+                onTap: () => UserModerationDialogs.confirmToggleBlock(
+                  context,
+                  targetUid: data['uid'].toString(),
+                  targetName: (data['username'] ?? 'Pengguna').toString(),
+                ),
+              ),
+            ],
           ],
         ),
         if (currentUser?.uid == data['uid'])
@@ -834,7 +874,7 @@ class _CommentSectionState extends State<CommentSection>
               vertical: screenWidth < 360 ? 4 : 6,
             ),
             decoration: BoxDecoration(
-              color: const Color(0xFFFF6B35).withOpacity(0.1),
+              color: const Color(0xFFE54B3C).withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -842,7 +882,7 @@ class _CommentSectionState extends State<CommentSection>
               children: [
                 Icon(
                   isExpanded ? Icons.expand_less : Icons.expand_more,
-                  color: const Color(0xFFFF6B35),
+                  color: const Color(0xFFE54B3C),
                   size: screenWidth < 360 ? 16 : 20,
                 ),
                 SizedBox(width: screenWidth < 360 ? 4 : 8),
@@ -853,7 +893,7 @@ class _CommentSectionState extends State<CommentSection>
                         : 'Lihat ${replies.length} balasan',
                     style: GoogleFonts.poppins(
                       fontSize: screenWidth < 360 ? 12 : 14,
-                      color: const Color(0xFFFF6B35),
+                      color: const Color(0xFFE54B3C),
                       fontWeight: FontWeight.w500,
                     ),
                     overflow: TextOverflow.ellipsis,
@@ -876,7 +916,7 @@ class _CommentSectionState extends State<CommentSection>
                   ),
                   width: 2,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2A2A2A),
+                    color: const Color(0xFF272E42),
                     borderRadius: BorderRadius.circular(1),
                   ),
                 ),
@@ -906,32 +946,25 @@ class _CommentSectionState extends State<CommentSection>
     String commentId,
     Map<String, dynamic> data,
   ) async {
-    await FirebaseFirestore.instance.collection('reports').add({
-      'uid': FirebaseAuth.instance.currentUser!.uid,
-      'commentId': commentId,
-      'commentContent': data['content'],
-      'reportedAt': FieldValue.serverTimestamp(),
-      'episodeId': widget.episodeId,
-      'reportedUserId': data['uid'],
-    });
-
-    if (context.mounted) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Komentar telah dilaporkan',
-            style: GoogleFonts.poppins(fontSize: 12),
-          ),
-          backgroundColor: const Color(0xFFFF6B35),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          margin: EdgeInsets.symmetric(
-            horizontal: MediaQuery.of(context).size.width < 360 ? 12 : 16,
-            vertical: 8,
-          ),
+        const SnackBar(
+          content: Text('Masuk terlebih dahulu untuk melaporkan komentar.'),
         ),
       );
+      return;
     }
+
+    await UserModerationDialogs.showReportDialog(
+      context,
+      targetUid: (data['uid'] ?? '').toString(),
+      type: 'comment',
+      targetName: (data['username'] ?? 'Komentar').toString(),
+      contentId: commentId,
+      episodeId: widget.episodeId,
+      contentSnippet: (data['content'] ?? '').toString(),
+    );
   }
 
   Future<void> _deleteComment(String commentId) async {
@@ -940,7 +973,7 @@ class _CommentSectionState extends State<CommentSection>
       context: context,
       builder:
           (context) => AlertDialog(
-            backgroundColor: const Color(0xFF1A1A1A),
+            backgroundColor: const Color(0xFF1B202E),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
@@ -992,5 +1025,82 @@ class _CommentSectionState extends State<CommentSection>
       );
       setState(() {});
     }
+  }
+}
+
+class _SpoilerAwareCommentText extends StatefulWidget {
+  final String content;
+  final TextStyle style;
+
+  const _SpoilerAwareCommentText({
+    required this.content,
+    required this.style,
+  });
+
+  @override
+  State<_SpoilerAwareCommentText> createState() =>
+      _SpoilerAwareCommentTextState();
+}
+
+class _SpoilerAwareCommentTextState extends State<_SpoilerAwareCommentText> {
+  static final RegExp _spoilerRe = RegExp(
+    r'\[spoiler\](.*?)\[/spoiler\]',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  bool _revealed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _spoilerRe.allMatches(widget.content).toList();
+    if (matches.isEmpty) {
+      return Text(widget.content, style: widget.style);
+    }
+
+    final spans = <InlineSpan>[];
+    int lastEnd = 0;
+    for (final m in matches) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(
+          text: widget.content.substring(lastEnd, m.start),
+          style: widget.style,
+        ));
+      }
+      final spoilerText = (m.group(1) ?? '').trim();
+      spans.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: GestureDetector(
+            onTap: () => setState(() => _revealed = !_revealed),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: _revealed
+                    ? Colors.amber.withValues(alpha: 0.14)
+                    : Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(
+                _revealed ? spoilerText : 'Spoiler (ketuk untuk lihat)',
+                style: widget.style.copyWith(
+                  color: _revealed ? Colors.amber[200] : Colors.white70,
+                  fontStyle: _revealed ? FontStyle.normal : FontStyle.italic,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      lastEnd = m.end;
+    }
+    if (lastEnd < widget.content.length) {
+      spans.add(TextSpan(
+        text: widget.content.substring(lastEnd),
+        style: widget.style,
+      ));
+    }
+
+    return Text.rich(TextSpan(children: spans));
   }
 }

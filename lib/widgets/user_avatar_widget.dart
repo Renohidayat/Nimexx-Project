@@ -91,6 +91,7 @@ class UserAvatarWidget extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        memCacheWidth: 128,
         placeholder: (context, url) => initialAvatar,
         errorWidget: (context, url, error) => initialAvatar,
       );

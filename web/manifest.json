@@ -1,11 +1,11 @@
 {
-    "name": "nimexx",
-    "short_name": "nimexx",
+    "name": "Nimexx - Streaming Anime Sub Indo",
+    "short_name": "Nimexx",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0B0D13",
+    "theme_color": "#D93829",
+    "description": "Platform streaming anime sub Indo dengan watchlist, histori tontonan, komentar real-time, dan notifikasi episode terbaru.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

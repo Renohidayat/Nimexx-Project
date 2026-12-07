@@ -20,7 +20,7 @@ class ModernEpisodeHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF07080B).withOpacity(0.8), // bg-background/80
+        color: const Color(0xFF0B0D13).withValues(alpha: 0.85),
         border: const Border(
           bottom: BorderSide(color: Colors.white10),
         ),
@@ -37,7 +37,7 @@ class ModernEpisodeHeader extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F1118), // surface
+                      color: const Color(0xFF131620), // surface
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.white10),
                     ),
@@ -50,34 +50,22 @@ class ModernEpisodeHeader extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFFF5E1E), // primary
-                              shape: BoxShape.circle,
-                            ),
+                      if (episode.seriesTitle.isNotEmpty)
+                        Text(
+                          episode.seriesTitle,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white60,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            "STREAMING SEKARANG",
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFFFF5E1E),
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       Text(
                         episode.title,
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
                         maxLines: 1,

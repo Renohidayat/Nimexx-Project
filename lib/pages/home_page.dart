@@ -1,35 +1,44 @@
 import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../widgets/frosted_glass_bottom_bar.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-
-import 'anime_list_page.dart';
-import 'release_schedule_page.dart';
-import 'ongoing_anime_page.dart';
-import 'genre_list_page.dart';
-import 'search_page.dart';
-import 'profile_page.dart';
-import '../widgets/web_app_bar.dart';
-import '../widgets/hero_banner.dart';
-import '../widgets/ongoing_anime_section.dart';
-import '../widgets/completed_anime_section.dart';
-import '../widgets/home_personal_section.dart';
-import '../widgets/footer_widget.dart';
-import 'chat_history_page.dart';
-import '../widgets/global_chat_preview.dart';
+import '../service/chat_service.dart';
+import '../service/favorite_service.dart';
+import '../service/messaging_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/completed_anime_section.dart';
+import '../widgets/footer_widget.dart';
+import '../widgets/frosted_glass_bottom_bar.dart';
+import '../widgets/global_chat_preview.dart';
+import '../widgets/hero_banner.dart';
+import '../widgets/home_discovery_section.dart';
+import '../widgets/home_personal_section.dart';
 import '../widgets/home_rank_banner_switcher.dart';
+import '../widgets/ongoing_anime_section.dart';
 import '../widgets/user_avatar_widget.dart';
+import '../widgets/web_app_bar.dart';
+import 'chat_history_page.dart';
+import 'collection_page.dart';
+import 'explore_page.dart';
+import 'nimexx_award_page.dart';
+import 'profile_page.dart';
+import 'search_page.dart';
 
 class BerandaTabWebOrMobile extends StatelessWidget {
-  const BerandaTabWebOrMobile({super.key});
+  final ValueChanged<int>? onSwitchTab;
+
+  const BerandaTabWebOrMobile({super.key, this.onSwitchTab});
 
   @override
   Widget build(BuildContext context) {
-    return kIsWeb ? const _BerandaTabWeb() : const _BerandaTabMobile();
+    return kIsWeb
+        ? const _BerandaTabWeb()
+        : _BerandaTabMobile(onSwitchTab: onSwitchTab);
   }
 }
 
@@ -42,8 +51,15 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _selectedIndex = 0;
-  bool _isNavBarVisible = true;
+  final ValueNotifier<bool> _navBarVisible = ValueNotifier<bool>(true);
   Timer? _scrollStopTimer;
+  late final List<Widget> _pages = [
+    BerandaTabWebOrMobile(onSwitchTab: _onSelected),
+    const ExplorePage(embedded: true),
+    const SearchPage(embedded: true),
+    const CollectionPage(embedded: true),
+    const ProfilePage(embedded: true),
+  ];
 
   @override
   void initState() {
@@ -51,64 +67,55 @@ class _HomePageState extends State<HomePage> {
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       RankService().syncUserHistoricalExp(user.uid);
+      unawaited(FavoriteService.syncFavoriteTopics());
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MessagingService.markHomeReady();
+    });
   }
 
   @override
   void dispose() {
     _scrollStopTimer?.cancel();
+    _navBarVisible.dispose();
     super.dispose();
   }
 
   void _onScrollNotification(ScrollNotification notification) {
     if (notification is UserScrollNotification) {
       if (notification.direction == ScrollDirection.reverse) {
-        // User sedang scroll ke bawah -> sembunyikan navigasi agar halaman lebih lega
         _scrollStopTimer?.cancel();
-        if (_isNavBarVisible) {
-          setState(() => _isNavBarVisible = false);
+        if (_navBarVisible.value) {
+          _navBarVisible.value = false;
         }
       } else if (notification.direction == ScrollDirection.forward) {
-        // User scroll ke atas -> munculkan navigasi kembali
         _scrollStopTimer?.cancel();
-        if (!_isNavBarVisible) {
-          setState(() => _isNavBarVisible = true);
+        if (!_navBarVisible.value) {
+          _navBarVisible.value = true;
         }
       } else if (notification.direction == ScrollDirection.idle) {
-        // User berhenti scroll -> munculkan navigasi kembali
         _scrollStopTimer?.cancel();
-        _scrollStopTimer = Timer(const Duration(milliseconds: 350), () {
-          if (mounted && !_isNavBarVisible) {
-            setState(() => _isNavBarVisible = true);
+        _scrollStopTimer = Timer(const Duration(milliseconds: 320), () {
+          if (mounted && !_navBarVisible.value) {
+            _navBarVisible.value = true;
           }
         });
       }
     } else if (notification is ScrollEndNotification) {
-      // Saat momentum scroll berhenti
       _scrollStopTimer?.cancel();
-      _scrollStopTimer = Timer(const Duration(milliseconds: 350), () {
-        if (mounted && !_isNavBarVisible) {
-          setState(() => _isNavBarVisible = true);
+      _scrollStopTimer = Timer(const Duration(milliseconds: 320), () {
+        if (mounted && !_navBarVisible.value) {
+          _navBarVisible.value = true;
         }
       });
     }
   }
 
-  final List<Widget> _pages = const [
-    BerandaTabWebOrMobile(),
-    AnimeListPage(),
-    ReleaseSchedulePage(),
-    OngoingAnimePage(),
-    GenreListPage(),
-    SearchPage(),
-    ProfilePage(),
-  ];
-
   void _onSelected(int index) {
     _scrollStopTimer?.cancel();
+    _navBarVisible.value = true;
     setState(() {
       _selectedIndex = index;
-      _isNavBarVisible = true;
     });
   }
 
@@ -117,7 +124,7 @@ class _HomePageState extends State<HomePage> {
     const isWeb = kIsWeb;
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: NimexxColors.canvas,
       extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
@@ -129,46 +136,45 @@ class _HomePageState extends State<HomePage> {
           children: _pages,
         ),
       ),
-      bottomNavigationBar:
-          !isWeb
-              ? FrostedGlassBottomBar(
+      bottomNavigationBar: !isWeb
+          ? ValueListenableBuilder<bool>(
+              valueListenable: _navBarVisible,
+              builder: (context, isVisible, _) {
+                return FrostedGlassBottomBar(
                   currentIndex: _selectedIndex,
-                  isVisible: _isNavBarVisible,
+                  isVisible: isVisible,
                   onTap: _onSelected,
                   items: const [
                     FrostedGlassBarItem(
                       icon: Icons.home_outlined,
                       activeIcon: Icons.home_rounded,
-                      label: "Beranda",
-                      color: Color(0xFFFF2A3C),
+                      label: 'Beranda',
                     ),
                     FrostedGlassBarItem(
-                      icon: Icons.format_list_bulleted_rounded,
-                      activeIcon: Icons.format_list_bulleted_rounded,
-                      label: "List",
-                      color: Color(0xFFAF52DE),
+                      icon: Icons.explore_outlined,
+                      activeIcon: Icons.explore_rounded,
+                      label: 'Jelajah',
                     ),
                     FrostedGlassBarItem(
-                      icon: Icons.calendar_month_outlined,
-                      activeIcon: Icons.calendar_month_rounded,
-                      label: "Jadwal",
-                      color: Color(0xFF00C7BE),
+                      icon: Icons.search_rounded,
+                      activeIcon: Icons.search_rounded,
+                      label: 'Cari',
                     ),
                     FrostedGlassBarItem(
-                      icon: Icons.play_circle_outline_rounded,
-                      activeIcon: Icons.play_circle_fill_rounded,
-                      label: "Ongoing",
-                      color: Color(0xFFFF5722),
+                      icon: Icons.bookmarks_outlined,
+                      activeIcon: Icons.bookmarks_rounded,
+                      label: 'Koleksi',
                     ),
                     FrostedGlassBarItem(
-                      icon: Icons.grid_view_outlined,
-                      activeIcon: Icons.grid_view_rounded,
-                      label: "Genre",
-                      color: Color(0xFFFFB300),
+                      icon: Icons.person_outline_rounded,
+                      activeIcon: Icons.person_rounded,
+                      label: 'Profil',
                     ),
                   ],
-                )
-              : null,
+                );
+              },
+            )
+          : null,
     );
   }
 }
@@ -178,24 +184,33 @@ class _BerandaTabWeb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          WebAppBar(
-            selectedIndex: 0,
-            onSelected: (index) => _handleMenuSelected(context, index),
-          ),
-          const HeroBanner(),
-          const SizedBox(height: 16),
-          const HomePersonalSection(),
-          const SizedBox(height: 16),
-          const OngoingAnimeSection(),
-          const SizedBox(height: 32),
-          const CompletedAnimeSection(),
-          const SizedBox(height: 32),
-          const FooterWidget(),
-        ],
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            WebAppBar(
+              selectedIndex: 0,
+              onSelected: (index) => _handleMenuSelected(context, index),
+            ),
+            const HeroBanner(),
+            const _AdminAnnouncementStrip(
+              padding: EdgeInsets.fromLTRB(60, 16, 60, 0),
+            ),
+            const NimexxAwardHomeBanner(
+              padding: EdgeInsets.fromLTRB(60, 20, 60, 0),
+            ),
+            const SizedBox(height: 24),
+            const OngoingAnimeSection(),
+            const SizedBox(height: 32),
+            const RecentlyCompletedSection(),
+            const SizedBox(height: 32),
+            const CompletedAnimeSection(),
+            const SizedBox(height: 32),
+            const FooterWidget(),
+          ],
+        ),
       ),
     );
   }
@@ -227,33 +242,47 @@ class _BerandaTabWeb extends StatelessWidget {
   }
 }
 
-// class _BerandaTabMobile dan _MobileHeader tetap sama seperti sebelumnya.
-
 class _BerandaTabMobile extends StatelessWidget {
-  const _BerandaTabMobile();
+  final ValueChanged<int>? onSwitchTab;
+
+  const _BerandaTabMobile({this.onSwitchTab});
 
   @override
   Widget build(BuildContext context) {
-    return const SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          cacheExtent: 650,
+          padding: EdgeInsets.zero,
           children: [
-            _MobileHeader(),
-            SizedBox(height: 16),
-            HeroBanner(),
-            SizedBox(height: 24),
-            HomeRankBannerSwitcher(),
-            SizedBox(height: 32),
-            HomePersonalSection(),
-            SizedBox(height: 24),
-            GlobalChatPreview(),
-            SizedBox(height: 16),
-            OngoingAnimeSection(),
-            SizedBox(height: 32),
-            CompletedAnimeSection(),
-            SizedBox(height: 32),
+            _MobileHeader(onSwitchTab: onSwitchTab),
+            const SizedBox(height: 12),
+            const RepaintBoundary(child: HeroBanner()),
+            const _AdminAnnouncementStrip(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+            ),
+            const RepaintBoundary(
+              child: NimexxAwardHomeBanner(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              ),
+            ),
+            const SizedBox(height: 18),
+            const RepaintBoundary(child: HomeDiscoverySection()),
+            const SizedBox(height: 20),
+            const RepaintBoundary(child: HomeRankBannerSwitcher()),
+            const SizedBox(height: 24),
+            const RepaintBoundary(child: HomePersonalSection()),
+            const SizedBox(height: 24),
+            const RepaintBoundary(child: GlobalChatPreview()),
+            const SizedBox(height: 20),
+            const RepaintBoundary(child: OngoingAnimeSection()),
+            const SizedBox(height: 28),
+            const RepaintBoundary(child: RecentlyCompletedSection()),
+            const SizedBox(height: 28),
+            const RepaintBoundary(child: CompletedAnimeSection()),
+            const SizedBox(height: NimexxTokens.bottomBarClearance),
           ],
         ),
       ),
@@ -262,7 +291,9 @@ class _BerandaTabMobile extends StatelessWidget {
 }
 
 class _MobileHeader extends StatelessWidget {
-  const _MobileHeader();
+  final ValueChanged<int>? onSwitchTab;
+
+  const _MobileHeader({this.onSwitchTab});
 
   String getGreeting() {
     final hour = DateTime.now().hour;
@@ -279,16 +310,13 @@ class _MobileHeader extends StatelessWidget {
 
     if (user == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C28),
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(color: Colors.white10),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 4)),
-            ],
+            color: NimexxColors.surface,
+            borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+            border: Border.all(color: NimexxColors.borderSubtle),
           ),
           child: Row(
             children: [
@@ -304,13 +332,13 @@ class _MobileHeader extends StatelessWidget {
                   children: [
                     Text(
                       greeting,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w300, color: Colors.white70),
+                      style: NimexxTypography.caption(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const Text(
+                    Text(
                       'Pengguna',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                      style: NimexxTypography.subtitle(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -324,7 +352,10 @@ class _MobileHeader extends StatelessWidget {
     }
 
     return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(),
       builder: (context, snapshot) {
         String? photoUrl = user.photoURL;
         String userName = user.displayName ?? 'Pengguna';
@@ -336,64 +367,105 @@ class _MobileHeader extends StatelessWidget {
         }
 
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-              color: const Color(0xFF1C1C28),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: Colors.white10),
-              boxShadow: [
-                BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 4)),
-              ],
+              color: NimexxColors.surface,
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusPill),
+              border: Border.all(color: NimexxColors.borderSubtle),
+              boxShadow: NimexxTokens.ambientShadow,
             ),
             child: Row(
               children: [
-                // 👉 Avatar Profil Bergaya Akun Google
                 UserAvatarWidget(
                   photoUrl: photoUrl,
                   displayName: userName,
-                  radius: 22,
+                  radius: 21,
                   onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfilePage()));
+                    if (onSwitchTab != null) {
+                      onSwitchTab!(4);
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const ProfilePage()),
+                      );
+                    }
                   },
                 ),
                 const SizedBox(width: 12),
-
-                // 👉 Sapaan dan Nama (Aman dari Bug Squish)
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         greeting,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: Colors.white70),
+                        style: NimexxTypography.caption(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
                         userName,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white),
+                        style: NimexxTypography.subtitle().copyWith(fontSize: 15),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
-                
                 const SizedBox(width: 8),
-
-                // 🔍 Search Action
-                _buildActionBtn(Icons.search, Colors.white, () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchPage()));
-                }),
-
-                // 💬 Chat History Action
-                _buildActionBtn(Icons.chat_bubble_rounded, const Color(0xFFFF5722), () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatHistoryPage()));
-                }),
-
-                // 🔔 Notifications Action
+                StreamBuilder<int>(
+                  stream: ChatService().getTotalUnreadFriendMessagesStream(),
+                  builder: (context, unreadChatSnap) {
+                    final unreadChats = unreadChatSnap.data ?? 0;
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        NimexxIconButton(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          size: 40,
+                          iconSize: 19,
+                          iconColor: NimexxColors.accentBright,
+                          tooltip: 'Obrolan',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const ChatHistoryPage(),
+                            ),
+                          ),
+                        ),
+                        if (unreadChats > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: NimexxColors.accent,
+                                border: Border.all(
+                                  color: NimexxColors.surface,
+                                  width: 1.5,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                unreadChats > 9 ? '9+' : '$unreadChats',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(width: 6),
                 StreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance
                       .collection('users')
@@ -401,31 +473,44 @@ class _MobileHeader extends StatelessWidget {
                       .collection('notifications')
                       .where('read', isEqualTo: false)
                       .snapshots(),
-                  builder: (context, snapshot) {
-                    final unread = snapshot.data?.docs.length ?? 0;
+                  builder: (context, notifSnap) {
+                    final unread = notifSnap.data?.docs.length ?? 0;
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        _buildActionBtn(Icons.notifications_rounded, Colors.white, () {
-                          Navigator.pushNamed(context, '/notifications');
-                        }),
+                        NimexxIconButton(
+                          icon: Icons.notifications_outlined,
+                          size: 40,
+                          iconSize: 20,
+                          tooltip: 'Notifikasi',
+                          onTap: () => Navigator.pushNamed(
+                            context,
+                            '/notifications',
+                          ),
+                        ),
                         if (unread > 0)
                           Positioned(
-                            right: 2,
-                            top: 2,
+                            right: -2,
+                            top: -2,
                             child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF5722),
-                                border: Border.all(color: const Color(0xFF1C1C28), width: 2),
-                                shape: BoxShape.circle,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
                               ),
-                              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                              child: Center(
-                                child: Text(
-                                  unread > 9 ? '9+' : unread.toString(),
-                                  style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
-                                  textAlign: TextAlign.center,
+                              decoration: BoxDecoration(
+                                color: NimexxColors.accent,
+                                border: Border.all(
+                                  color: NimexxColors.surface,
+                                  width: 1.5,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                unread > 9 ? '9+' : '$unread',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ),
@@ -441,26 +526,107 @@ class _MobileHeader extends StatelessWidget {
       },
     );
   }
+}
 
-  // ✅ Wrapper icon dengan efek hover modern
-  Widget _buildActionBtn(IconData icon, Color color, VoidCallback onTap) {
-    return Container(
-      margin: const EdgeInsets.only(left: 6),
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white10,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(30),
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Icon(icon, color: color, size: 20),
+class _AdminAnnouncementStrip extends StatefulWidget {
+  final EdgeInsetsGeometry padding;
+
+  const _AdminAnnouncementStrip({
+    this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 0),
+  });
+
+  @override
+  State<_AdminAnnouncementStrip> createState() =>
+      _AdminAnnouncementStripState();
+}
+
+class _AdminAnnouncementStripState extends State<_AdminAnnouncementStrip> {
+  String? _dismissedKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AnnouncementState>(
+      valueListenable: RemoteConfigService.announcementNotifier,
+      builder: (context, state, _) {
+        if (!state.isVisible) return const SizedBox.shrink();
+        final signature = '${state.title}|${state.message}';
+        if (_dismissedKey == signature) return const SizedBox.shrink();
+
+        return Padding(
+          padding: widget.padding,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: NimexxColors.surface,
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusLg),
+              border: Border.all(
+                color: NimexxColors.accent.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: NimexxColors.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.campaign_rounded,
+                    color: NimexxColors.accent,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (state.title.trim().isNotEmpty)
+                        Text(
+                          state.title.trim(),
+                          style: NimexxTypography.title().copyWith(
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      if (state.message.trim().isNotEmpty) ...[
+                        if (state.title.trim().isNotEmpty)
+                          const SizedBox(height: 2),
+                        Text(
+                          state.message.trim(),
+                          style: NimexxTypography.body(
+                            color: NimexxColors.textSecondary,
+                          ).copyWith(fontSize: 12.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Tutup pengumuman',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: NimexxColors.textMuted,
+                  ),
+                  onPressed: () {
+                    setState(() => _dismissedKey = signature);
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

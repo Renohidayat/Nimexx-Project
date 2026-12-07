@@ -1,7 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:carousel_slider/carousel_slider.dart';
-import '../pages/anime_detail_page.dart';
+import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../model/ongoing_anime.dart';
+import '../pages/anime_detail_page.dart';
+import '../service/anime_service.dart';
+import '../service/banner_artwork_service.dart';
+import '../service/remote_config_service.dart';
+import '../theme/nimexx_theme.dart';
+import 'common/nimexx_components.dart';
+import 'common/nimexx_state_view.dart';
 
 class HeroBanner extends StatefulWidget {
   const HeroBanner({super.key});
@@ -11,157 +19,57 @@ class HeroBanner extends StatefulWidget {
 }
 
 class _HeroBannerState extends State<HeroBanner> {
-  final List<Map<String, dynamic>> animeList = [
-    {
-      "title": "Solo Leveling",
-      "thumb": "assets/images/solo.jpg",
-      "genres": ["Action", "Adventure", "Fantasy"],
-      "rating": "8.29",
-      "endpoint": "level-solo-sub-indo",
-    },
-    {
-      "title": "One Piece",
-      "thumb": "assets/images/one_piece.jpg",
-      "genres": [
-        "Action",
-        "Adventure",
-        "Comedy",
-        "Drama",
-        "Fantasy",
-        "Shounen",
-        "Super",
-        "Power",
-      ],
-      "status": ["Ongoing"],
-      "rating": "8.54",
-      "endpoint": "1piece-sub-indo",
-    },
-    {
-      "title": "One Punch Man BD",
-      "thumb": "assets/images/one_punch.jpg",
-      "genres": [
-        "Action",
-        "Comedy",
-        "Parody",
-        "Sci-Fi",
-        "Seinen",
-        "Super Power",
-        "Supernatural",
-      ],
-      "status": ["Completed"],
-      "rating": "8.75",
-      "endpoint": "one-punch-sub-indo",
-    },
-    {
-      "title": "Fate Zero",
-      "thumb": "assets/images/zero.jpg",
-      "genres": ["Action", "Fantasy", "Magic", "Supernatural"],
-      "rating": "8.46",
-      "endpoint": "fat-zero-subtitle-indonesia",
-    },
-    {
-      "title": "Boruto",
-      "thumb": "assets/images/boruto.jpg",
-      "genres": [
-        "Action",
-        "Adventure",
-        "Martial Arts",
-        "Shounen",
-        "Super Power",
-      ],
-      "status": ["Ongoing"],
-      "rating": "6.15",
-      "endpoint": "borot-sub-indo",
-    },
-    {
-      "title": "Sword Art Online",
-      "thumb": "assets/images/sao.jpg",
-      "genres": ["Action", " Adventure", " Fantasy", " Game", " Romance"],
-      "status": ["Ongoing"],
-      "rating": "7.76",
-      "endpoint": "sawo-sub-indo",
-    },
-    {
-      "title": "Jujutsu Kaisen",
-      "thumb": "assets/images/jujutsu.jpg",
-      "genres": [
-        "Action",
-        "Demons",
-        "Horror",
-        "School",
-        "Shounen",
-        "Supernatural",
-      ],
-      "status": ["Completed"],
-      "rating": "8.78",
-      "endpoint": "jjk-sub-indo",
-    },
-    {
-      "title": "Tensei shitara",
-      "thumb": "assets/images/tensei.jpg",
-      "genres": ["Adventure", "Fantasy", "Reincarnation"],
-      "status": ["Completed"],
-      "rating": "7.45",
-      "endpoint": "slime-s3-sub-indo",
-    },
-    {
-      "title": "Bleach: Sennen Kessen-hen",
-      "thumb": "assets/images/bleach.jpg",
-      "genres": ["Action", "Adventure", "Fantasy", "Shounen"],
-      "status": ["Completed"],
-      "rating": "9.11",
-      "endpoint": "blch-kesen-hen-sub-indo",
-    },
-    {
-      "title": "Vinland Saga",
-      "thumb": "assets/images/vinlan.jpg",
-      "genres": ["Action", "Adventure", "Drama", "Historical", "Seinen"],
-      "rating": "8.77",
-      "endpoint": "vld-saga-sub-indo",
-    },
-    {
-      "title": "Dororo",
-      "thumb": "assets/images/dororo.jpg",
-      "genres": [
-        "Action",
-        "Adventure",
-        "Demons",
-        "Historical",
-        "Shounen",
-        "Supernatural",
-      ],
-      "rating": "8.35",
-      "endpoint": "droro-subtitle-indonesia",
-    },
-    {
-      "title": "Zankyou no Terror",
-      "thumb": "assets/images/teror.jpg",
-      "genres": ["Psychological", " Thriller"],
-      "rating": "8.23",
-      "endpoint": "zankyou-no-terror",
-    },
-    {
-      "title": "Kimetsu no Yaiba",
-      "thumb": "assets/images/kny.jpg",
-      "genres": ["Action", "Demons", "Historical", "Shounen", "Supernatural"],
-      "rating": "8.93",
-      "endpoint": "kimetsu-yaiba-subtitle-indonesia",
-    },
-    {
-      "title": "Vivy",
-      "thumb": "assets/images/vivy.jpg",
-      "genres": ["Action", "Music", "Sci-Fi", "Thriller"],
-      "rating": "8.59",
-      "endpoint": "vivy-sub-indo",
-    },
-    {
-      "title": "Eighty Six",
-      "thumb": "assets/images/86.jpg",
-      "genres": ["Action", "Drama", "Mecha", "Military", "Sci-Fi"],
-      "rating": "8.23",
-      "endpoint": "86-sub-indo",
-    },
+  static final List<OngoingAnime> _fallbackItems = [
+    OngoingAnime(
+      title: 'One Piece',
+      thumb: 'https://myanimelist.net/images/anime/1244/138851.jpg',
+      endpoint: '1piece-sub-indo',
+      totalEpisode: '#1 Terpopuler • Sub Indo',
+      updatedOn: 'Terpopuler',
+      rank: 1,
+    ),
+    OngoingAnime(
+      title: 'Bleach',
+      thumb: '',
+      endpoint: 'bleach',
+      totalEpisode: '#2 Terpopuler • Sub Indo',
+      updatedOn: 'Terpopuler',
+      rank: 2,
+    ),
   ];
+
+  final BannerArtworkService _artworkService = BannerArtworkService();
+  late Future<List<OngoingAnime>> _bannerFuture;
+  int _activeIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _bannerFuture = _loadBannerItems();
+  }
+
+  Future<List<OngoingAnime>> _loadBannerItems() async {
+    try {
+      final popular = await AnimeService().fetchPopularAnime(period: 'all');
+      if (popular.isNotEmpty) {
+        return _artworkService.enrichPopularBanners(popular);
+      }
+    } catch (_) {}
+
+    return _artworkService.enrichPopularBanners(_fallbackItems);
+  }
+
+  void _openAnime(OngoingAnime anime) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AnimeDetailPage(
+          endpoint: anime.endpoint,
+          title: anime.title,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -169,147 +77,286 @@ class _HeroBannerState extends State<HeroBanner> {
     final isMobile = width < 600;
     final isTablet = width >= 600 && width < 900;
 
-    final double bannerHeight = isMobile ? 260 : (isTablet ? 380 : 520);
-    final double titleFontSize = isMobile ? 18 : (isTablet ? 24 : 36);
-    final double descFontSize = isMobile ? 11 : 14;
-    final double buttonFontSize = isMobile ? 12 : 16;
-    final double radius = 20;
+    final double bannerHeight = isMobile ? 256 : (isTablet ? 370 : 500);
+    final double titleFontSize = isMobile ? 19 : (isTablet ? 26 : 36);
+    final double descFontSize = isMobile ? 12 : 14;
+    const double radius = NimexxTokens.radiusXl;
 
-    return CarouselSlider.builder(
-      itemCount: animeList.length,
-      options: CarouselOptions(
-        height: bannerHeight,
-        autoPlay: true,
-        autoPlayInterval: const Duration(seconds: 5),
-        viewportFraction: isMobile ? 0.9 : 1.0,
-        enlargeCenterPage: isMobile,
-      ),
-      itemBuilder: (context, index, realIndex) {
-        final anime = animeList[index];
-        final title = anime['title'] as String;
-        final genres = (anime['genres'] as List).join(', ');
-        final thumb = anime['thumb'] as String;
+    return FutureBuilder<List<OngoingAnime>>(
+      future: _bannerFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 16 : 0,
+              vertical: 8,
+            ),
+            child: NimexxStateViews.shimmerBox(
+              width: double.infinity,
+              height: bannerHeight - 16,
+              radius: radius,
+            ),
+          );
+        }
 
-        return Container(
-          margin: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
+        final items =
+            (snapshot.data != null && snapshot.data!.isNotEmpty)
+                ? snapshot.data!
+                : _fallbackItems;
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CarouselSlider.builder(
+              itemCount: items.length,
+              options: CarouselOptions(
+                height: bannerHeight,
+                autoPlay: items.length > 1,
+                autoPlayInterval: const Duration(seconds: 5),
+                autoPlayAnimationDuration: const Duration(milliseconds: 550),
+                viewportFraction: isMobile ? 0.90 : 1.0,
+                enlargeCenterPage: isMobile,
+                onPageChanged: (index, _) {
+                  if (mounted) setState(() => _activeIndex = index);
+                },
               ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: Stack(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  height: bannerHeight,
-                  child: Image.asset(
-                    thumb,
-                    fit: BoxFit.cover,
-                    errorBuilder:
-                        (context, error, stackTrace) => const Center(
-                          child: Icon(
-                            Icons.broken_image,
-                            size: 50,
-                            color: Colors.grey,
+              itemBuilder: (context, index, realIndex) {
+                final anime = items[index];
+                final imageUrl = anime.bestBannerUrl(RemoteConfigService.baseUrl);
+                final fallbackThumbUrl =
+                    anime.proxyThumb(RemoteConfigService.baseUrl);
+                final hasWideBanner = anime.bannerImage.trim().isNotEmpty;
+                final rawMeta = anime.totalEpisode.trim();
+                final subtitle = (rawMeta.isNotEmpty && rawMeta != 'Unknown')
+                    ? rawMeta.replaceAll('★', '').trim()
+                    : 'Paling Banyak Ditonton • Sub Indo';
+
+                return RepaintBoundary(
+                  child: NimexxAnimatedPress(
+                    onTap: () => _openAnime(anime),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: NimexxColors.surface,
+                        borderRadius: BorderRadius.circular(radius),
+                        border: Border.all(color: NimexxColors.borderSubtle),
+                        boxShadow: NimexxTokens.ambientShadow,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(radius),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (imageUrl.isNotEmpty && hasWideBanner)
+                              CachedNetworkImage(
+                                imageUrl: imageUrl,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.center,
+                                memCacheWidth: 720,
+                                filterQuality: FilterQuality.medium,
+                                placeholder: (_, __) => const ColoredBox(
+                                  color: NimexxColors.surface,
+                                ),
+                                errorWidget: (_, __, ___) {
+                                  if (fallbackThumbUrl.isNotEmpty &&
+                                      fallbackThumbUrl != imageUrl) {
+                                    return _buildPortraitBackdropLayout(
+                                      fallbackThumbUrl,
+                                    );
+                                  }
+                                  return _buildFallbackArt();
+                                },
+                              )
+                            else if (fallbackThumbUrl.isNotEmpty ||
+                                imageUrl.isNotEmpty)
+                              _buildPortraitBackdropLayout(
+                                fallbackThumbUrl.isNotEmpty
+                                    ? fallbackThumbUrl
+                                    : imageUrl,
+                              )
+                            else
+                              _buildFallbackArt(),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.bottomLeft,
+                                end: Alignment.topRight,
+                                stops: const [0.0, 0.55, 1.0],
+                                colors: [
+                                  NimexxColors.canvas.withValues(alpha: 0.92),
+                                  NimexxColors.canvas.withValues(alpha: 0.45),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                  ),
-                ),
-                Container(
-                  height: bannerHeight,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      stops: [0.0, 0.9],
-                      colors: [
-                        Colors.black.withOpacity(0.7),
-                        Colors.transparent,
-                      ],
+                          Positioned(
+                            left: 18,
+                            bottom: 18,
+                            right: 18,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  anime.title.toUpperCase(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.oswald(
+                                    fontSize: titleFontSize,
+                                    fontWeight: FontWeight.w700,
+                                    color: NimexxColors.textPrimary,
+                                    height: 1.15,
+                                    letterSpacing: 0.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      anime.rank != null ||
+                                              anime.views.isNotEmpty
+                                          ? Icons.trending_up_rounded
+                                          : Icons.star_rounded,
+                                      size: 14,
+                                      color: NimexxColors.warning,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: NimexxTypography.caption(
+                                          color: NimexxColors.textSecondary,
+                                        ).copyWith(
+                                          fontSize: descFontSize,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                NimexxButton(
+                                  label: 'Mulai Menonton',
+                                  icon: Icons.play_arrow_rounded,
+                                  onPressed: () => _openAnime(anime),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                Positioned(
-                  left: 20,
-                  bottom: 20,
-                  right: 20,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title.toUpperCase(),
-                        style: GoogleFonts.oswald(
-                          fontSize: titleFontSize,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(
-                              blurRadius: 4,
-                              color: Colors.black.withOpacity(0.8),
-                              offset: const Offset(1, 2),
-                            ),
-                          ],
-                        ),
+              );
+            },
+            ),
+            if (items.length > 1) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(items.length, (i) {
+                  final active = i == _activeIndex;
+                  return AnimatedContainer(
+                    duration: NimexxTokens.animNormal,
+                    curve: NimexxTokens.curveStandard,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? NimexxColors.accentBright
+                          : NimexxColors.borderMedium,
+                      borderRadius: BorderRadius.circular(
+                        NimexxTokens.radiusPill,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        genres,
-                        style: TextStyle(
-                          fontSize: descFontSize,
-                          color: Colors.white70,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder:
-                                  (_) => AnimeDetailPage(
-                                    endpoint: anime['endpoint'],
-                                    title: title,
-                                  ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(
-                          'Mulai Menonton',
-                          style: TextStyle(
-                            fontSize: buttonFontSize,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color.fromARGB(255, 255, 0, 0),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30),
-                          ),
-                          elevation: 5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPortraitBackdropLayout(String url) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CachedNetworkImage(
+          imageUrl: url,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.25),
+          memCacheWidth: 160,
+          filterQuality: FilterQuality.low,
+          errorWidget: (_, __, ___) => _buildFallbackArt(),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                NimexxColors.canvas.withValues(alpha: 0.72),
+                NimexxColors.canvas.withValues(alpha: 0.88),
               ],
             ),
           ),
-        );
-      },
+        ),
+        Positioned(
+          top: 14,
+          bottom: 14,
+          right: 16,
+          child: AspectRatio(
+            aspectRatio: 3 / 4,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                ),
+                boxShadow: NimexxTokens.ambientShadow,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.25),
+                memCacheWidth: 360,
+                filterQuality: FilterQuality.medium,
+                errorWidget: (_, __, ___) => _buildFallbackArt(),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFallbackArt() {
+    return Container(
+      color: NimexxColors.surface,
+      child: Image.asset(
+        'assets/images/solo.jpg',
+        fit: BoxFit.cover,
+        cacheWidth: 480,
+        errorBuilder: (_, __, ___) => const Center(
+          child: Icon(
+            Icons.movie_outlined,
+            size: 48,
+            color: NimexxColors.textMuted,
+          ),
+        ),
+      ),
     );
   }
 }

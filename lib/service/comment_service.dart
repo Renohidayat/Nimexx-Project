@@ -4,8 +4,8 @@ import 'notification_service.dart';
 import 'rank_service.dart';
 
 class CommentService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
   final NotificationService _notificationService;
 
   CommentService(this._notificationService);
@@ -14,9 +14,10 @@ class CommentService {
   CollectionReference<Map<String, dynamic>> _commentCollection(
     String episodeId,
   ) {
+    final safeId = episodeId.replaceAll('/', '__');
     return _firestore
         .collection('episodes')
-        .doc(episodeId)
+        .doc(safeId)
         .collection('comments');
   }
 
@@ -28,6 +29,7 @@ class CommentService {
     required String episodeTitle,
     required String animeTitle,
     required String thumbUrl,
+    String? animeEndpoint,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception("User belum login");
@@ -128,6 +130,7 @@ class CommentService {
           episodeTitle: episodeTitle,
           animeTitle: animeTitle,
           thumbUrl: thumbUrl,
+          animeEndpoint: animeEndpoint,
         );
         print('✅ Notifikasi berhasil dikirim ke $targetUid');
       } else {

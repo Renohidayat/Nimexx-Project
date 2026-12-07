@@ -9,11 +9,18 @@ import '../service/history_service.dart';
 import '../service/favorite_service.dart';
 import '../service/comment_service.dart';
 import '../service/notification_service.dart';
+import '../service/achievement_service.dart';
 import '../service/rank_service.dart';
+import '../service/remote_config_service.dart';
+import '../service/user_moderation_service.dart';
+import '../widgets/common/nimexx_anime_image.dart';
+import '../widgets/common/nimexx_poster_card.dart';
+import '../widgets/moderation/user_moderation_dialogs.dart';
 import '../widgets/rank_badge_widget.dart';
 import 'private_chat_page.dart';
 import 'anime_detail_page.dart';
 import 'episode_page.dart';
+import 'nimexx_award_page.dart';
 
 class PublicProfilePage extends StatefulWidget {
   final String userId;
@@ -43,10 +50,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
   List<Map<String, dynamic>> _userComments = [];
   bool _isLoadingComments = true;
 
-  static const Color primaryOrange = Color(0xFFFF5E1E);
-  static const Color darkBg = Color(0xFF07080B);
-  static const Color surfaceCard = Color(0xFF0F1118);
-  static const Color elevatedCard = Color(0xFF171924);
+  static const Color primaryOrange = Color(0xFFE54B3C);
+  static const Color darkBg = Color(0xFF0B0D13);
+  static const Color surfaceCard = Color(0xFF131620);
+  static const Color elevatedCard = Color(0xFF1B202E);
 
   @override
   void initState() {
@@ -438,8 +445,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     if (activeBadge.isEmpty || (activeBadge == 'E' && calculatedRankCode != 'E')) {
       activeBadge = calculatedRankCode;
     }
-    final rankInfo = RankService.getRankForLevel(userLevel);
-    final expNeeded = RankService.getExpForNextLevel(userLevel);
 
     // Hitung Usia Akun
     final createdAt = (_userData?['createdAt'] as Timestamp?)?.toDate();
@@ -560,8 +565,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               }
               final activeExpNeeded = RankService.getExpForNextLevel(activeLevel);
 
-              // Auto-heal akun lama: jika data aktual dari stream lebih tinggi dari yang tersimpan di Firestore
-              if (activeTotalExp > recordedTotalExp && activeTotalExp > 0) {
+              // Auto-heal akun sendiri: jika data aktual dari stream lebih tinggi dari yang tersimpan di Firestore
+              if (_currentUser?.uid == widget.userId &&
+                  activeTotalExp > recordedTotalExp &&
+                  activeTotalExp > 0) {
                 FirebaseFirestore.instance.collection('users').doc(widget.userId).update({
                   'level': activeLevel,
                   'exp': activeExp,
@@ -592,6 +599,50 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
               onPressed: () => Navigator.pop(context),
             ),
+            actions: [
+              if (_currentUser != null && _currentUser.uid != widget.userId)
+                ListenableBuilder(
+                  listenable: UserModerationService.instance,
+                  builder: (context, _) {
+                    final blocked = UserModerationService.instance.isBlocked(
+                      widget.userId,
+                    );
+                    return PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                      color: surfaceCard,
+                      onSelected: (value) async {
+                        if (value == 'report') {
+                          await UserModerationDialogs.showReportDialog(
+                            context,
+                            targetUid: widget.userId,
+                            type: 'user',
+                            targetName: displayName,
+                          );
+                        } else if (value == 'block') {
+                          await UserModerationDialogs.confirmToggleBlock(
+                            context,
+                            targetUid: widget.userId,
+                            targetName: displayName,
+                          );
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'report',
+                          child: Text('Laporkan Pengguna'),
+                        ),
+                        PopupMenuItem(
+                          value: 'block',
+                          child: Text(
+                            blocked ? 'Buka Blokir Pengguna' : 'Blokir Pengguna',
+                            style: const TextStyle(color: Colors.redAccent),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+            ],
             flexibleSpace: FlexibleSpaceBar(
               background: Stack(
                 fit: StackFit.expand,
@@ -706,6 +757,137 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                     level: activeLevel,
                     compact: false,
                     hero: true,
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: AchievementService.instance
+                        .evaluateBadges(
+                          totalEpisodes: epCount,
+                          totalFavorites: favCount,
+                          totalComments: commentCount,
+                          streakDays: 1,
+                        )
+                        .where((b) => b.unlocked)
+                        .map((b) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: b.color.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: b.color.withValues(alpha: 0.55),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(b.icon, size: 13, color: b.color),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    b.title,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                  if (_fallbackFavorites.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 82,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _fallbackFavorites.take(5).length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final fav = _fallbackFavorites[idx];
+                          final thumb = (fav['thumb'] ?? '').toString();
+                          final ep = (fav['endpoint'] ?? '').toString();
+                          return GestureDetector(
+                            onTap: ep.isEmpty
+                                ? null
+                                : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => AnimeDetailPage(
+                                          endpoint: ep,
+                                          title: (fav['title'] ?? '').toString(),
+                                        ),
+                                      ),
+                                    ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: 58,
+                                child: NimexxAnimeImage(
+                                  imageUrl: thumb,
+                                  title: (fav['title'] ?? '').toString(),
+                                  endpoint: ep,
+                                  fit: BoxFit.cover,
+                                  fallback: const ColoredBox(
+                                    color: Color(0xFF1B202E),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  ActionChip(
+                    avatar: const Icon(
+                      Icons.emoji_events_rounded,
+                      size: 16,
+                      color: Color(0xFFFFD700),
+                    ),
+                    label: const Text(
+                      'Lihat Kartu Award & Recap',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    backgroundColor: const Color(0xFF1B202E),
+                    side: BorderSide(
+                      color: primaryOrange.withValues(alpha: 0.55),
+                    ),
+                    onPressed: () {
+                      final histList = pubHistCheck is List
+                          ? pubHistCheck
+                              .whereType<Map>()
+                              .map((e) => Map<String, dynamic>.from(e))
+                              .toList()
+                          : const <Map<String, dynamic>>[];
+                      NimexxAwardPage.open(
+                        context,
+                        data: NimexxAwardData(
+                          displayName: displayName,
+                          photoUrl: photoUrl,
+                          userLevel: activeLevel,
+                          rankCode: activeBadgeCode,
+                          totalEpisodes: currentEp,
+                          totalFavorites: currentFav,
+                          totalComments: commentCount,
+                          streakDays: (_userData?['watchStreakDays'] as num?)?.toInt() ?? 1,
+                          year: RemoteConfigService.awardEventYear,
+                          topFavorites: _fallbackFavorites,
+                          recentHistory: histList,
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
 
@@ -1169,16 +1351,20 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                     alignment: Alignment.center,
                     children: [
                       Container(
-                        width: 76,
-                        height: 52,
+                        width: 54,
+                        height: 72,
                         color: elevatedCard,
-                        child: thumb.isNotEmpty
-                            ? CachedNetworkImage(
-                                imageUrl: thumb,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => const Icon(Icons.movie_creation_outlined, color: Colors.grey),
-                              )
-                            : const Icon(Icons.movie_creation_outlined, color: Colors.grey),
+                        child: NimexxAnimeImage(
+                          imageUrl: thumb.toString(),
+                          title: animeTitle.toString(),
+                          endpoint: animeEndpoint.toString(),
+                          fit: BoxFit.cover,
+                          memCacheWidth: 320,
+                          fallback: const Icon(
+                            Icons.movie_creation_outlined,
+                            color: Colors.grey,
+                          ),
+                        ),
                       ),
                       Container(
                         width: 24,
@@ -1316,18 +1502,21 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          childAspectRatio: 0.7,
+          childAspectRatio: 0.56,
           crossAxisSpacing: 14,
-          mainAxisSpacing: 14,
+          mainAxisSpacing: 16,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final fav = items[index];
-            final title = fav['title'] ?? fav['animeTitle'] ?? 'Anime';
-            final endpoint = fav['endpoint'] ?? fav['animeEndpoint'] ?? '';
-            final thumb = fav['thumb'] ?? fav['thumbUrl'] ?? '';
+            final title = (fav['title'] ?? fav['animeTitle'] ?? 'Anime').toString();
+            final endpoint = (fav['endpoint'] ?? fav['animeEndpoint'] ?? '').toString();
+            final thumb = (fav['thumb'] ?? fav['thumbUrl'] ?? '').toString();
 
-            return GestureDetector(
+            return NimexxPosterCard(
+              title: title,
+              imageUrl: thumb,
+              endpoint: endpoint,
               onTap: () {
                 if (endpoint.isNotEmpty) {
                   Navigator.push(
@@ -1338,50 +1527,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                   );
                 }
               },
-              child: Container(
-                decoration: BoxDecoration(
-                  color: surfaceCard,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white.withOpacity(0.05)),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    thumb.isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: thumb,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, __, ___) => Container(color: elevatedCard),
-                          )
-                        : Container(color: elevatedCard),
-                    Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: 10,
-                      left: 10,
-                      right: 10,
-                      child: Text(
-                        title,
-                        style: GoogleFonts.outfit(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             );
           },
           childCount: items.length,
@@ -1454,19 +1599,20 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
                       width: 66,
                       height: 88,
                       color: elevatedCard,
-                      child: thumbUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: thumbUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, __, ___) => Container(
-                                color: elevatedCard,
-                                child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
-                              ),
-                            )
-                          : Container(
-                              color: elevatedCard,
-                              child: const Icon(Icons.movie_creation_outlined, color: primaryOrange, size: 28),
-                            ),
+                      child: NimexxAnimeImage(
+                        imageUrl: thumbUrl.toString(),
+                        title: animeTitle.toString(),
+                        endpoint: (comment['episodeId'] ?? '').toString(),
+                        fit: BoxFit.cover,
+                        fallback: Container(
+                          color: elevatedCard,
+                          child: const Icon(
+                            Icons.movie_creation_outlined,
+                            color: primaryOrange,
+                            size: 28,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),

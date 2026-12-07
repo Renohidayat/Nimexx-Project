@@ -171,13 +171,28 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
-      body:
+      backgroundColor: const Color(0xFF0B0D13),
+      body: Stack(
+        children: [
+          Positioned(
+            top: -120,
+            right: -80,
+            child: Container(
+              width: 280,
+              height: 280,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFD93829).withValues(alpha: 0.14),
+              ),
+            ),
+          ),
           _showLogin
               ? _buildLoginPage()
               : _showOnboarding
               ? _buildOnboardingContent()
               : _buildWelcomeContent(),
+        ],
+      ),
     );
   }
 
@@ -196,36 +211,40 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
                   Image.asset('assets/images/wibu.png', height: 300),
                   const SizedBox(height: 32),
                   const Text(
-                    '"Hloo~ Siap Masuk Dunia Anime?"',
+                    'Siap Menjelajahi Dunia Anime?',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 20,
+                      fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: Color(0xFFF4F5F7),
                     ),
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Sebelum mulai petualangan, yuk kenalan dulu\nsama Nimexx!',
+                    'Sebelum mulai menonton, kenalan singkat\ndengan fitur utama Nimexx.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: Colors.white70),
+                    style: TextStyle(fontSize: 14, color: Color(0xFFA6ADBB)),
                   ),
                   const SizedBox(height: 40),
                   ElevatedButton(
                     onPressed: _startOnboarding,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.deepOrange,
+                      backgroundColor: const Color(0xFFD93829),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 40,
                         vertical: 14,
                       ),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
                     child: const Text(
                       'Ayo Mulai',
-                      style: TextStyle(fontSize: 16, color: Colors.white),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -299,7 +318,7 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
             width: isActive ? 24 : 8,
             height: 8,
             decoration: BoxDecoration(
-              color: isActive ? Colors.deepOrange : Colors.white30,
+              color: isActive ? const Color(0xFFE54B3C) : const Color(0xFF5E6780),
               borderRadius: BorderRadius.circular(12),
             ),
           );
@@ -321,12 +340,12 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Colors.deepOrange,
+              color: const Color(0xFFD93829),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.deepOrange.withOpacity(0.5),
-                  blurRadius: 10,
-                  spreadRadius: 2,
+                  color: const Color(0xFFD93829).withValues(alpha: 0.42),
+                  blurRadius: 12,
+                  spreadRadius: 1,
                 ),
               ],
             ),
@@ -437,14 +456,19 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
                       context: context,
                       builder:
                           (_) => AlertDialog(
-                            title: const Text("Akun Diblokir"),
+                            backgroundColor: const Color(0xFF1B202E),
+                            title: const Text(
+                              'Akun Diblokir',
+                              style: TextStyle(color: Color(0xFFF4F5F7)),
+                            ),
                             content: const Text(
-                              "🚫 Akun Anda telah diblokir oleh admin.",
+                              'Akun Anda telah diblokir oleh admin.',
+                              style: TextStyle(color: Color(0xFFA6ADBB)),
                             ),
                             actions: [
                               TextButton(
                                 onPressed: () => Navigator.of(context).pop(),
-                                child: const Text("OK"),
+                                child: const Text('OK'),
                               ),
                             ],
                           ),
@@ -459,26 +483,26 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
                     (route) => false,
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("✅ Login sukses!")),
+                    const SnackBar(content: Text('Login berhasil')),
                   );
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text("⚠️ Login dibatalkan atau gagal"),
+                      content: Text('Login dibatalkan atau gagal'),
                     ),
                   );
                 }
               },
 
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.deepOrange,
+                backgroundColor: const Color(0xFFD93829),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 minimumSize: const Size.fromHeight(50),
               ),
               child: const Text(
-                'Sign in With Google',
+                'Masuk dengan Google',
                 style: TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
@@ -490,27 +514,27 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 24),
             child: Text(
-              'Dengan Login anda berarti menyetujui\nPrivacy Policy',
+              'Dengan masuk, Anda menyetujui Kebijakan Privasi',
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white60, fontSize: 13),
+              style: TextStyle(color: Color(0xFFA6ADBB), fontSize: 13),
             ),
           ),
           const SizedBox(height: 12),
-          ElevatedButton(
+          OutlinedButton(
             onPressed: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
               );
             },
-
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.deepOrange.shade800,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFF4F5F7),
+              side: const BorderSide(color: Color(0xFF272E42)),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: const Text('Privacy Policy'),
+            child: const Text('Kebijakan Privasi'),
           ),
           const SizedBox(height: 20),
         ],

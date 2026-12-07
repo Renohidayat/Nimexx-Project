@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Nimexx Award & Recap</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lihat rangkuman tontonan anime, anime terfavorit, dan tipe penontonmu di Nimexx Award.">
+  <meta property="og:title" content="Nimexx Award & Recap">
+  <meta property="og:description" content="Buka rekap anime tahunan, lencana, dan persona tontonanmu di aplikasi Nimexx.">
+  <meta property="og:url" content="https://nimexx.web.app/award">
+  <meta property="og:image" content="https://nimexx.web.app/assets/og-image.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --canvas: #0b0d13;
+      --surface: #131620;
+      --paper: #faf8f5;
+      --crimson: #d93829;
+      --crimson-bright: #e54b3c;
+      --ink: #111827;
+      --muted: #4b5563;
+      --text-light: #f4f5f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--canvas);
+      color: var(--text-light);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .award-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--paper);
+      color: var(--ink);
+      border: 2px solid #000000;
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.48);
+    }
+
+    .hero-strip {
+      background: linear-gradient(135deg, #ff3b30, #d92638);
+      color: #ffffff;
+      padding: 24px 22px 20px;
+      border-bottom: 2px solid #000000;
+      text-align: center;
+    }
+
+    .year-row {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .year-block {
+      width: 42px;
+      height: 46px;
+      border-radius: 10px;
+      border: 2px solid #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Oswald', sans-serif;
+      font-size: 26px;
+      font-weight: 800;
+      box-shadow: 0 3px 0 #000000;
+    }
+
+    .year-block:nth-child(1) { background: #f4f5f7; color: #111827; transform: rotate(-4deg); }
+    .year-block:nth-child(2) { background: #e54b3c; color: #ffffff; transform: rotate(4deg); }
+    .year-block:nth-child(3) { background: #2563eb; color: #ffffff; transform: rotate(-3deg); }
+    .year-block:nth-child(4) { background: #fef08a; color: #111827; transform: rotate(4deg); }
+
+    h1 {
+      font-family: 'Oswald', sans-serif;
+      font-size: 28px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.94);
+    }
+
+    .body {
+      padding: 22px;
+    }
+
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1.5px solid #000000;
+      font-size: 12px;
+      font-weight: 700;
+      background: #ffffff;
+    }
+
+    .pill.blue { background: #bae6fd; }
+    .pill.yellow { background: #fef08a; }
+    .pill.pink { background: #fbcfe8; }
+
+    .cta {
+      display: block;
+      width: 100%;
+      text-align: center;
+      padding: 14px 18px;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 14px;
+      text-decoration: none;
+      border: 2px solid #000000;
+      transition: transform 0.15s ease;
+    }
+
+    .cta:active {
+      transform: scale(0.98);
+    }
+
+    .cta-primary {
+      background: var(--crimson);
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+
+    .cta-secondary {
+      background: #ffffff;
+      color: var(--ink);
+    }
+
+    .note {
+      margin-top: 14px;
+      font-size: 12px;
+      text-align: center;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <main class="award-card">
+    <section class="hero-strip">
+      <div class="year-row" aria-hidden="true">
+        <div class="year-block">2</div>
+        <div class="year-block">0</div>
+        <div class="year-block">2</div>
+        <div class="year-block">6</div>
+      </div>
+      <h1>Nimexx Award &amp; Recap</h1>
+      <p class="subtitle">Cek statistik tontonan, anime favorit, dan cerminan tipe penonton anime kamu di Nimexx.</p>
+    </section>
+    <section class="body">
+      <div class="pill-list">
+        <span class="pill blue">Top 5 Anime Favorit</span>
+        <span class="pill yellow">Pola Nonton Harian</span>
+        <span class="pill pink">Persona &amp; Minat Utama</span>
+      </div>
+      <a class="cta cta-primary" href="nimexx://award" id="openAppBtn">Buka Award di Aplikasi Nimexx</a>
+      <a class="cta cta-secondary" href="/">Masuk ke Nimexx Web</a>
+      <p class="note">Jika aplikasi Nimexx sudah terpasang di HP Android kamu, tombol di atas akan langsung membuka halaman profil untuk melihat kartu Award milikmu.</p>
+    </section>
+  </main>
+  <script>
+    window.addEventListener('load', function () {
+      var timer = setTimeout(function () {}, 1200);
+      var link = document.createElement('iframe');
+      link.style.display = 'none';
+      link.src = 'nimexx://award';
+      document.body.appendChild(link);
+      setTimeout(function () { clearTimeout(timer); }, 1500);
+    });
+  </script>
+</body>
+</html>

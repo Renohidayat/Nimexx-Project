@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import '../service/anime_service.dart';
 import '../model/anime_model.dart';
-import 'anime_detail_page.dart';
-import '../widgets/web_app_bar.dart';
+import '../service/anime_service.dart';
+import '../theme/nimexx_theme.dart';
 import '../widgets/anime_loading_screens.dart';
-import 'package:google_fonts/google_fonts.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_poster_card.dart';
+import '../widgets/footer_widget.dart';
+import '../widgets/web_app_bar.dart';
+import 'anime_detail_page.dart';
 
 class GenreAnimePage extends StatefulWidget {
   final String endpoint;
@@ -25,10 +28,11 @@ class _GenreAnimePageState extends State<GenreAnimePage> {
   final AnimeService _service = AnimeService();
   final ScrollController _scrollController = ScrollController();
 
-  List<AnimeModel> _animeList = [];
+  final List<AnimeModel> _animeList = [];
   int _currentPage = 1;
   bool _isLoading = false;
   bool _hasMore = true;
+  String? _error;
 
   @override
   void initState() {
@@ -37,7 +41,7 @@ class _GenreAnimePageState extends State<GenreAnimePage> {
 
     _scrollController.addListener(() {
       if (_scrollController.position.pixels >=
-              _scrollController.position.maxScrollExtent - 100 &&
+              _scrollController.position.maxScrollExtent - 140 &&
           !_isLoading &&
           _hasMore) {
         _fetchAnime();
@@ -46,22 +50,34 @@ class _GenreAnimePageState extends State<GenreAnimePage> {
   }
 
   Future<void> _fetchAnime() async {
-    setState(() => _isLoading = true);
-
-    final newAnimes = await _service.fetchAnimeByGenre(
-      widget.endpoint,
-      page: _currentPage,
-    );
-
     setState(() {
-      if (newAnimes.isEmpty) {
-        _hasMore = false;
-      } else {
-        _animeList.addAll(newAnimes);
-        _currentPage++;
-      }
-      _isLoading = false;
+      _isLoading = true;
+      _error = null;
     });
+
+    try {
+      final result = await _service.fetchAnimeByGenrePage(
+        widget.endpoint,
+        page: _currentPage,
+      );
+
+      if (mounted) {
+        setState(() {
+          _animeList.addAll(result.items);
+          _hasMore = result.hasNext && result.items.isNotEmpty;
+          if (_hasMore) _currentPage++;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _hasMore = false;
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   void _onWebNavSelected(int index) {
@@ -97,181 +113,125 @@ class _GenreAnimePageState extends State<GenreAnimePage> {
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
     final isMobile = width < 600;
+    final crossAxisCount = width >= 1200
+        ? 6
+        : width >= 992
+            ? 5
+            : width >= 768
+                ? 4
+                : width >= 480
+                    ? 3
+                    : 2;
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      appBar:
-          !kIsWeb
-              ? AppBar(
-                backgroundColor: Colors.black,
-                title: Text(
-                  widget.title,
-                  style: GoogleFonts.oswald(
-                    textStyle: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+      backgroundColor: NimexxColors.canvas,
+      appBar: !kIsWeb
+          ? AppBar(
+              backgroundColor: NimexxColors.canvas,
+              title: NimexxSectionHeader(title: widget.title, fontSize: 18),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: 'Cari Anime',
+                  onPressed: () => Navigator.pushNamed(context, '/search'),
                 ),
-              )
-              : null,
-      body: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          if (kIsWeb)
-            SliverToBoxAdapter(
-              child: WebAppBar(selectedIndex: 4, onSelected: _onWebNavSelected),
-            ),
-
-          SliverPadding(
-            padding: EdgeInsets.symmetric(
-              horizontal: isMobile ? 16 : 60,
-              vertical: 20,
-            ),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                if (kIsWeb)
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.arrow_back, color: Colors.white),
-                        tooltip: 'Kembali',
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.title,
-                        style: GoogleFonts.oswald(
-                          fontSize: isMobile ? 20 : 26,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          letterSpacing: 1.2,
+              ],
+            )
+          : null,
+      body: _animeList.isEmpty && _isLoading
+          ? ModernLoadingScreens.buildLoadingScreen()
+          : _animeList.isEmpty && _error != null
+              ? ModernLoadingScreens.buildErrorScreen(
+                  _error!,
+                  onRetry: () {
+                    _currentPage = 1;
+                    _fetchAnime();
+                  },
+                )
+              : CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
+                    if (kIsWeb)
+                      SliverToBoxAdapter(
+                        child: WebAppBar(
+                          selectedIndex: 4,
+                          onSelected: _onWebNavSelected,
                         ),
                       ),
-                    ],
-                  ),
-                if (kIsWeb) const SizedBox(height: 20),
-              ]),
-            ),
-          ),
-
-          SliverPadding(
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 60),
-            sliver: _animeList.isEmpty && _isLoading
-                ? const SliverToBoxAdapter(child: SizedBox()) // Ditangani oleh loader di bawah
-                : SliverGrid(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        return _AnimeCard(
-                          anime: _animeList[index],
-                          baseUrl: _service.baseUrl,
-                        );
-                      },
-                      childCount: _animeList.length,
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        isMobile ? 16 : 60,
+                        16,
+                        isMobile ? 16 : 60,
+                        14,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: NimexxSectionHeader(
+                          title: 'Genre ${widget.title}',
+                          badgeText: '${_animeList.length} Judul',
+                        ),
+                      ),
                     ),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: width >= 1200 ? 6 : width >= 992 ? 5 : width >= 768 ? 4 : width >= 600 ? 3 : 2,
-                      mainAxisSpacing: isMobile ? 20 : 40,
-                      crossAxisSpacing: isMobile ? 12 : 30,
-                      childAspectRatio: isMobile ? 0.58 : 0.6,
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isMobile ? 16 : 60,
+                      ),
+                      sliver: SliverGrid(
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) {
+                            final anime = _animeList[index];
+                            final slug =
+                                anime.link.replaceFirst(RegExp(r'^/+'), '');
+                            return NimexxPosterCard(
+                              title: anime.title,
+                              imageUrl: kIsWeb
+                                  ? anime.proxyThumb(_service.baseUrl)
+                                  : anime.thumb,
+                              onTap: () {
+                                if (slug.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Link anime tidak tersedia.'),
+                                    ),
+                                  );
+                                  return;
+                                }
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        AnimeDetailPage(endpoint: slug),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                          childCount: _animeList.length,
+                        ),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: crossAxisCount,
+                          mainAxisSpacing: 16,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 0.56,
+                        ),
+                      ),
                     ),
-                  ),
-          ),
-
-          if (_isLoading)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: _animeList.isEmpty 
-                    ? ModernLoadingScreens.buildLoadingScreen()
-                    : const CircularProgressIndicator(),
+                    if (_isLoading)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: NimexxColors.accentBright,
+                              strokeWidth: 2.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                    if (kIsWeb) const SliverToBoxAdapter(child: FooterWidget()),
+                  ],
                 ),
-              ),
-            ),
-        ],
-      ),
     );
   }
-}
-
-class _AnimeCard extends StatelessWidget {
-  final AnimeModel anime;
-  final String baseUrl;
-
-  const _AnimeCard({required this.anime, required this.baseUrl});
-
-  @override
-  Widget build(BuildContext context) {
-    final slug = anime.link.replaceAll(RegExp(r'^/+|/+$'), '');
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 160),
-        child: InkWell(
-          onTap: () {
-            if (slug.isEmpty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Link anime tidak tersedia.')),
-              );
-              return;
-            }
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => AnimeDetailPage(endpoint: slug)),
-            );
-          },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AspectRatio(
-                aspectRatio: 0.65,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.network(
-                    kIsWeb ? anime.proxyThumb(baseUrl) : anime.thumb,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.grey),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                anime.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class DummySearchDelegate extends SearchDelegate {
-  @override
-  List<Widget>? buildActions(BuildContext context) => [
-    IconButton(onPressed: () => query = '', icon: const Icon(Icons.clear)),
-  ];
-
-  @override
-  Widget? buildLeading(BuildContext context) => IconButton(
-    onPressed: () => close(context, null),
-    icon: const Icon(Icons.arrow_back),
-  );
-
-  @override
-  Widget buildResults(BuildContext context) =>
-      Center(child: Text('Hasil pencarian: $query'));
-
-  @override
-  Widget buildSuggestions(BuildContext context) =>
-      Center(child: Text('Cari: $query'));
 }

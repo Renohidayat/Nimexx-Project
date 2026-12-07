@@ -104,10 +104,10 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.deepPurpleAccent.withOpacity(0.15),
+                  color: const Color(0xFFE54B3C).withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.movie_rounded, color: Colors.deepPurpleAccent, size: 20),
+                child: const Icon(Icons.movie_rounded, color: Color(0xFFE54B3C), size: 20),
               ),
               const SizedBox(width: 12),
               Column(
@@ -135,7 +135,7 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF2A2A38),
+              color: const Color(0xFF1B202E),
               borderRadius: BorderRadius.circular(16),
             ),
             child: TextField(
@@ -163,7 +163,7 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(
-                        child: CircularProgressIndicator(color: Colors.deepPurpleAccent),
+                        child: CircularProgressIndicator(color: Color(0xFFE54B3C)),
                       );
                     }
                     if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
@@ -307,7 +307,7 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
               icon: const Icon(Icons.movie_filter_rounded),
               label: const Text('Tag series saja'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6C5CE7), // Purple like reference
+                backgroundColor: const Color(0xFFD93829),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
@@ -332,7 +332,7 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
             future: _detailFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator(color: Color(0xFF6C5CE7)));
+                return const Center(child: CircularProgressIndicator(color: Color(0xFFE54B3C)));
               }
               if (snapshot.hasError || !snapshot.hasData) {
                 return Center(
@@ -371,7 +371,7 @@ class _ChatTagSheetState extends State<ChatTagSheet> {
                     child: Container(
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2A2A38),
+                        color: const Color(0xFF1B202E),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(

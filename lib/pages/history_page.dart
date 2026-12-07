@@ -1,782 +1,462 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../service/history_service.dart';
+import '../theme/nimexx_theme.dart';
+import '../widgets/common/nimexx_anime_image.dart';
+import '../widgets/common/nimexx_components.dart';
+import '../widgets/common/nimexx_state_view.dart';
 import '../widgets/web_app_bar.dart';
 import 'episode_page.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key});
+  final bool embedded;
+
+  const HistoryPage({super.key, this.embedded = false});
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
 }
 
-class _HistoryPageState extends State<HistoryPage>
-    with TickerProviderStateMixin {
-  late AnimationController _fadeController;
-  late AnimationController _slideController;
+class _HistoryPageState extends State<HistoryPage> {
+  final HistoryService _historyService = HistoryService();
   String _searchQuery = '';
+  String? _streamUid;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _historyStream;
+  Stream<DocumentSnapshot<Map<String, dynamic>>>? _userDocStream;
+
+  void _ensureStreams(String uid) {
+    if (_streamUid == uid && _historyStream != null && _userDocStream != null) {
+      return;
+    }
+    _streamUid = uid;
+    _historyStream = _historyService.getUserWatchHistoryStream(uid);
+    _userDocStream =
+        FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
+  }
+
+  static DateTime? _parseTimestamp(dynamic val) {
+    if (val == null) return null;
+    if (val is Timestamp) return val.toDate();
+    if (val is int) return DateTime.fromMillisecondsSinceEpoch(val);
+    if (val is DateTime) return val;
+    if (val is String) return DateTime.tryParse(val);
+    return null;
+  }
 
   void _onWebNavSelected(int index, BuildContext context) {
-    switch (index) {
-      case 0:
-        Navigator.pushNamed(context, '/home');
-        break;
-      case 1:
-        Navigator.pushNamed(context, '/list');
-        break;
-      case 2:
-        Navigator.pushNamed(context, '/schedule');
-        break;
-      case 3:
-        Navigator.pushNamed(context, '/ongoing');
-        break;
-      case 4:
-        Navigator.pushNamed(context, '/genre');
-        break;
-      case 5:
-        Navigator.pushNamed(context, '/search');
-        break;
-      case 6:
-        Navigator.pushNamed(context, '/notification');
-        break;
-      case 7:
-        Navigator.pushNamed(context, '/history');
-        break;
+    final routes = [
+      '/home',
+      '/list',
+      '/schedule',
+      '/ongoing',
+      '/genre',
+      '/search',
+      '/notifications',
+      '/history',
+    ];
+    if (index >= 0 && index < routes.length) {
+      Navigator.pushNamed(context, routes[index]);
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-    _slideController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    );
-
-    _fadeController.forward();
-    _slideController.forward();
-  }
-
-  @override
-  void dispose() {
-    _fadeController.dispose();
-    _slideController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    final screenWidth = MediaQuery.of(context).size.width;
-
+  Widget _buildBody(BuildContext context) {
+    final user = Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
     if (user == null) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF0A0A0A),
-        body: Center(child: _buildLoginPrompt()),
+      return NimexxStateViews.emptyView(
+        icon: Icons.login_rounded,
+        title: 'Login Diperlukan',
+        subtitle: 'Masuk untuk melacak riwayat episode terakhir yang kamu tonton.',
+        actionLabel: 'Masuk Sekarang',
+        onAction: () => Navigator.pushNamed(context, '/login'),
       );
     }
 
-    final historyCollection = FirebaseFirestore.instance
-        .collection('watch_history')
-        .doc(user.uid)
-        .collection('history');
+    final screenWidth = MediaQuery.of(context).size.width;
+    final horizontalPad = screenWidth > 1200 ? 120.0 : 16.0;
+    _ensureStreams(user.uid);
 
-    final historyQuery = historyCollection.orderBy(
-      'watchedAt',
-      descending: true,
-    );
-
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF1A0A0A), Color(0xFF0A0A0A)],
+    return CustomScrollView(
+      slivers: [
+        if (kIsWeb && !widget.embedded)
+          SliverToBoxAdapter(
+            child: WebAppBar(
+              selectedIndex: 7,
+              onSelected: (index) => _onWebNavSelected(index, context),
+            ),
           ),
-        ),
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child:
-                  kIsWeb
-                      ? WebAppBar(
-                        selectedIndex: 7,
-                        onSelected:
-                            (index) => _onWebNavSelected(index, context),
-                      )
-                      : _buildMobileAppBar(
-                        context,
-                        user.uid,
-                        historyCollection,
-                      ),
-            ),
-            SliverToBoxAdapter(
-              child: FadeTransition(
-                opacity: _fadeController,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: screenWidth > 1200 ? 200 : 16,
-                    vertical: 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (kIsWeb)
-                        _buildWebHeader(context, user.uid, historyCollection),
-                      if (kIsWeb) const SizedBox(height: 20),
-                      _buildSearchBar(),
-                      const SizedBox(height: 20),
-                      StreamBuilder<QuerySnapshot>(
-                        stream: historyQuery.snapshots(),
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return _buildLoadingState();
-                          }
-
-                          if (snapshot.hasError) {
-                            return _buildErrorState();
-                          }
-
-                          final docs = snapshot.data?.docs ?? [];
-
-                          if (docs.isEmpty) {
-                            return _buildEmptyState();
-                          }
-
-                          // Filter berdasarkan search query
-                          final filteredDocs =
-                              _searchQuery.isEmpty
-                                  ? docs
-                                  : docs.where((doc) {
-                                    final data =
-                                        doc.data() as Map<String, dynamic>;
-                                    final title =
-                                        (data['title'] ?? '')
-                                            .toString()
-                                            .toLowerCase();
-                                    final animeTitle =
-                                        (data['animeTitle'] ?? '')
-                                            .toString()
-                                            .toLowerCase();
-                                    return title.contains(
-                                          _searchQuery.toLowerCase(),
-                                        ) ||
-                                        animeTitle.contains(
-                                          _searchQuery.toLowerCase(),
-                                        );
-                                  }).toList();
-
-                          if (filteredDocs.isEmpty && _searchQuery.isNotEmpty) {
-                            return _buildNoSearchResults();
-                          }
-
-                          return _buildHistoryList(
-                            filteredDocs,
-                            user.uid,
-                            context,
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLoginPrompt() {
-    return FadeTransition(
-      opacity: _fadeController,
-      child: Container(
-        padding: const EdgeInsets.all(40),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A1A1A),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: const Color(0xFFDC143C).withOpacity(0.3),
-            width: 1,
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            widget.embedded ? 12 : 20,
+            horizontalPad,
+            12,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              spreadRadius: 2,
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.login_rounded, size: 60, color: Color(0xFFDC143C)),
-            const SizedBox(height: 20),
-            Text(
-              "Login Required",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              "Please login to view your watch history",
-              style: GoogleFonts.poppins(
-                color: const Color(0xFFB0B0B0),
-                fontSize: 16,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMobileAppBar(
-    BuildContext context,
-    String userId,
-    CollectionReference historyRef,
-  ) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF1A1A1A),
-        border: Border(bottom: BorderSide(color: Color(0xFF2A2A2A), width: 1)),
-      ),
-      child: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(
-          "Watch History",
-          style: GoogleFonts.oswald(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 24,
-            letterSpacing: -0.5,
-          ),
-        ),
-        actions: [
-          _buildClearAllButton(context, userId, historyRef),
-          const SizedBox(width: 8),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWebHeader(
-    BuildContext context,
-    String userId,
-    CollectionReference historyRef,
-  ) {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, -0.3),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Watch History",
-                style: GoogleFonts.oswald(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: -1,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                "Continue where you left off",
-                style: GoogleFonts.poppins(
-                  color: const Color(0xFFB0B0B0),
-                  fontSize: 16,
-                ),
-              ),
-            ],
-          ),
-          _buildClearAllButton(context, userId, historyRef),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchBar() {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
-      ),
-      child: TextField(
-        onChanged: (value) => setState(() => _searchQuery = value),
-        style: GoogleFonts.poppins(color: Colors.white),
-        decoration: InputDecoration(
-          hintText: 'Search watch history...',
-          hintStyle: GoogleFonts.poppins(color: const Color(0xFF666666)),
-          prefixIcon: const Icon(Icons.search, color: Color(0xFF666666)),
-          suffixIcon:
-              _searchQuery.isNotEmpty
-                  ? IconButton(
-                    icon: const Icon(Icons.clear, color: Color(0xFF666666)),
-                    onPressed: () => setState(() => _searchQuery = ''),
-                  )
-                  : null,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.all(16),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildClearAllButton(
-    BuildContext context,
-    String userId,
-    CollectionReference historyRef,
-  ) {
-    return Container(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showClearAllDialog(context, userId, historyRef),
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          sliver: SliverToBoxAdapter(
             child: Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.delete_sweep_rounded,
-                  color: Colors.white,
-                  size: 37,
+                const Expanded(
+                  child: NimexxSectionHeader(title: 'Riwayat Tontonan'),
                 ),
-                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: () => _showClearAllDialog(context, user.uid),
+                  icon: const Icon(
+                    Icons.delete_sweep_outlined,
+                    size: 18,
+                    color: NimexxColors.textSecondary,
+                  ),
+                  label: Text(
+                    'Bersihkan',
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.textSecondary,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildLoadingState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Column(
-          children: [
-            Container(
-              child: const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              children: [
+                TextField(
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  style: NimexxTypography.body(color: NimexxColors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Cari riwayat tontonan...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded),
+                            onPressed: () => setState(() => _searchQuery = ''),
+                          )
+                        : null,
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              "Loading watch history...",
-              style: GoogleFonts.poppins(
-                color: const Color(0xFFB0B0B0),
-                fontSize: 14,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+                const SizedBox(height: 16),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _historyStream,
+                  builder: (context, snapshot) {
+                    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: _userDocStream,
+                      builder: (context, userSnap) {
+                        final firestoreItems = (snapshot.data?.docs ?? const [])
+                            .map((d) => <String, dynamic>{
+                                  'docId': d.id,
+                                  ...d.data(),
+                                })
+                            .toList();
+                        final userData = userSnap.data?.data();
+                        final rawPublic = userData?['public_history'] ??
+                            userData?['recent_history'] ??
+                            userData?['history'];
+                        final publicItems = rawPublic is List
+                            ? rawPublic
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .toList()
+                            : const <Map<String, dynamic>>[];
+                        final localItems =
+                            _historyService.getLocalWatchHistory(user.uid);
 
-  Widget _buildErrorState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(30),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A1A1A),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: const Color(0xFFDC143C).withOpacity(0.3),
-            width: 1,
+                        final mergedDocs =
+                            HistoryService.mergeWatchHistorySources(
+                          firestoreItems: firestoreItems,
+                          publicItems: publicItems,
+                          localItems: localItems,
+                        );
+
+                        if (snapshot.connectionState == ConnectionState.waiting &&
+                            !snapshot.hasData &&
+                            mergedDocs.isEmpty) {
+                          return NimexxStateViews.listSkeleton(
+                            count: 6,
+                            shrinkWrap: true,
+                          );
+                        }
+
+                        if (snapshot.hasError && mergedDocs.isEmpty) {
+                          return NimexxStateViews.errorView(
+                            message:
+                                'Terjadi kesalahan saat mengambil riwayat tontonan.',
+                            onRetry: () {
+                              setState(() {
+                                _streamUid = null;
+                                _ensureStreams(user.uid);
+                              });
+                            },
+                          );
+                        }
+
+                        if (mergedDocs.isEmpty) {
+                          return NimexxStateViews.emptyView(
+                            icon: Icons.history_rounded,
+                            title: 'Belum Ada Riwayat',
+                            subtitle:
+                                'Anime dan episode yang sudah kamu tonton akan muncul di sini.',
+                            actionLabel: 'Mulai Menonton',
+                            onAction: () =>
+                                Navigator.pushNamed(context, '/explore'),
+                          );
+                        }
+
+                        final q = _searchQuery.toLowerCase();
+                        final filteredDocs = q.isEmpty
+                            ? mergedDocs
+                            : mergedDocs.where((data) {
+                                final title = (data['title'] ?? '')
+                                    .toString()
+                                    .toLowerCase();
+                                final animeTitle = (data['animeTitle'] ?? '')
+                                    .toString()
+                                    .toLowerCase();
+                                return title.contains(q) ||
+                                    animeTitle.contains(q);
+                              }).toList();
+
+                        if (filteredDocs.isEmpty) {
+                          return NimexxStateViews.emptyView(
+                            icon: Icons.search_off_rounded,
+                            title: 'Riwayat Tidak Ditemukan',
+                            subtitle:
+                                'Tidak ada judul yang cocok dengan "$_searchQuery".',
+                            actionLabel: 'Reset Filter',
+                            onAction: () => setState(() => _searchQuery = ''),
+                          );
+                        }
+
+                        return ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filteredDocs.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            return _buildHistoryCard(
+                              filteredDocs[index],
+                              user.uid,
+                              context,
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              size: 48,
-              color: Color(0xFFDC143C),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              "Failed to Load",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "An error occurred while loading your watch history.",
-              style: GoogleFonts.poppins(
-                color: const Color(0xFFB0B0B0),
-                fontSize: 14,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: widget.embedded ? NimexxTokens.bottomBarClearance : 28,
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(40),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A1A1A),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.history, size: 64, color: Color(0xFF555555)),
-            const SizedBox(height: 20),
-            Text(
-              "No Watch History",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Start watching to see your history here.",
-              style: GoogleFonts.poppins(
-                color: const Color(0xFFB0B0B0),
-                fontSize: 14,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNoSearchResults() {
-    return Center(
-      child: Container(
-        padding: const EdgeInsets.all(30),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1A1A1A),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.search_off, size: 48, color: Color(0xFF555555)),
-            const SizedBox(height: 16),
-            Text(
-              "No Results Found",
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "Try searching with different keywords.",
-              style: GoogleFonts.poppins(
-                color: const Color(0xFFB0B0B0),
-                fontSize: 14,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHistoryList(
-    List<QueryDocumentSnapshot> docs,
-    String userId,
-    BuildContext context,
-  ) {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(0, 0.3),
-        end: Offset.zero,
-      ).animate(
-        CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: docs.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final doc = docs[index];
-          final data = doc.data() as Map<String, dynamic>;
-          return _buildHistoryCard(doc, data, userId, context);
-        },
-      ),
+      ],
     );
   }
 
   Widget _buildHistoryCard(
-    QueryDocumentSnapshot doc,
     Map<String, dynamic> data,
     String userId,
     BuildContext context,
   ) {
-    final watchedAt = (data['watchedAt'] as Timestamp?)?.toDate();
-    final thumbUrl = data['thumb'] ?? '';
-    final episodeId = data['episodeId'] ?? '';
-    final title = data['title'] ?? '-';
-    final animeTitle = data['animeTitle'] ?? '-';
+    final watchedAt = _parseTimestamp(
+      data['watchedAt'] ??
+          data['watchedAtMs'] ??
+          data['timestamp'] ??
+          data['createdAt'],
+    );
+    final docId = (data['docId'] ?? '').toString();
+    final thumbUrl = (data['thumb'] ?? '').toString();
+    final episodeId = (data['episodeId'] ?? '').toString();
+    final title = (data['title'] ?? '-').toString();
+    final animeTitle = (data['animeTitle'] ?? '-').toString();
+    final lastPositionMs = (data['lastPositionMs'] as num?)?.toInt() ?? 0;
+    final durationMs = (data['durationMs'] as num?)?.toInt() ?? 0;
+    final progress = (durationMs > 0 && lastPositionMs >= 5000)
+        ? (lastPositionMs / durationMs).clamp(0.0, 1.0)
+        : 0.0;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            spreadRadius: 1,
-            blurRadius: 4,
-            offset: const Offset(0, 2),
+    return NimexxAnimatedPress(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EpisodePage(
+            endpoint: episodeId,
+            episodeTitle: title,
+            animeTitle: animeTitle,
+            thumbUrl: thumbUrl,
+            animeEndpoint: data['animeEndpoint'],
           ),
-        ],
+        ),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap:
-              () => _navigateToEpisode(
-                context,
-                data,
-                episodeId,
-                title,
-                animeTitle,
-                thumbUrl,
-              ),
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                // Thumbnail
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child:
-                      thumbUrl.isNotEmpty
-                          ? Image.network(
-                            thumbUrl,
-                            width: 80,
-                            height: 60,
-                            fit: BoxFit.cover,
-                            errorBuilder:
-                                (_, __, ___) => _buildErrorThumbnail(),
-                          )
-                          : _buildErrorThumbnail(),
-                ),
-                const SizedBox(width: 16),
-
-                // Content
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: GoogleFonts.poppins(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: NimexxColors.surface,
+          borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+          border: Border.all(color: NimexxColors.borderSubtle),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(NimexxTokens.radiusSm),
+              child: SizedBox(
+                width: 66,
+                height: 88,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NimexxAnimeImage(
+                      imageUrl: thumbUrl,
+                      title: animeTitle,
+                      endpoint: (data['animeEndpoint'] ?? '').toString(),
+                      fit: BoxFit.cover,
+                      memCacheWidth: 360,
+                      fallback: Container(
+                        color: NimexxColors.surfaceElevated,
+                        child: const Icon(
+                          Icons.movie_outlined,
+                          color: NimexxColors.textMuted,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: NimexxColors.canvas.withValues(alpha: 0.72),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
                           color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                          size: 18,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 4),
+                    ),
+                    if (progress > 0)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 3,
+                          backgroundColor: Colors.white24,
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            NimexxColors.accentBright,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    animeTitle,
+                    style: NimexxTypography.subtitle(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    title,
+                    style: NimexxTypography.caption(
+                      color: NimexxColors.accentBright,
+                    ).copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.access_time_rounded,
+                        size: 13,
+                        color: NimexxColors.textMuted,
+                      ),
+                      const SizedBox(width: 4),
                       Text(
-                        animeTitle,
-                        style: GoogleFonts.poppins(
-                          color: const Color(0xFFDC143C),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        watchedAt != null
+                            ? timeago.format(watchedAt, locale: 'id')
+                            : 'Baru saja',
+                        style: NimexxTypography.caption(),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.access_time_rounded,
-                            size: 16,
-                            color: const Color(0xFF666666),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            watchedAt != null
-                                ? timeago.format(watchedAt, locale: 'en')
-                                : 'Unknown',
-                            style: GoogleFonts.poppins(
-                              color: const Color(0xFF666666),
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<String>(
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                color: NimexxColors.textSecondary,
+                size: 20,
+              ),
+              color: NimexxColors.surfaceElevated,
+              onSelected: (value) async {
+                if (value == 'delete') {
+                  final confirm =
+                      await _showDeleteDialog(context, single: true);
+                  if (confirm == true && context.mounted) {
+                    await _deleteSingleHistory(
+                      userId,
+                      docId,
+                      episodeId,
+                      context,
+                    );
+                  }
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.delete_outline_rounded,
+                        color: NimexxColors.danger,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Hapus',
+                        style: NimexxTypography.body(
+                          color: NimexxColors.textPrimary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-
-                // Menu Button
-                PopupMenuButton<String>(
-                  icon: const Icon(
-                    Icons.more_vert_rounded,
-                    color: Color(0xFF666666),
-                    size: 20,
-                  ),
-                  color: const Color(0xFF2A2A2A),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: Color(0xFF3A3A3A), width: 1),
-                  ),
-                  onSelected:
-                      (value) =>
-                          _handleMenuAction(value, doc.id, userId, context),
-                  itemBuilder:
-                      (context) => [
-                        PopupMenuItem(
-                          value: 'delete',
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Color(0xFFDC143C),
-                                size: 18,
-                              ),
-                              const SizedBox(width: 12),
-                              Text(
-                                'Delete',
-                                style: GoogleFonts.poppins(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
-  }
-
-  Widget _buildErrorThumbnail() {
-    return Container(
-      width: 80,
-      height: 60,
-      decoration: BoxDecoration(
-        color: const Color(0xFF2A2A2A),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Icon(
-        Icons.broken_image_outlined,
-        color: Color(0xFF666666),
-        size: 24,
-      ),
-    );
-  }
-
-  void _navigateToEpisode(
-    BuildContext context,
-    Map<String, dynamic> data,
-    String episodeId,
-    String title,
-    String animeTitle,
-    String thumbUrl,
-  ) {
-    print('Data from history: $data'); // Debug ini
-    print('animeEndpoint: ${data['animeEndpoint']}'); // Debug ini
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder:
-            (_) => EpisodePage(
-              endpoint: episodeId,
-              episodeTitle: title,
-              animeTitle: animeTitle,
-              thumbUrl: thumbUrl,
-              animeEndpoint: data['animeEndpoint'],
-            ),
-      ),
-    );
-  }
-
-  void _handleMenuAction(
-    String action,
-    String docId,
-    String userId,
-    BuildContext context,
-  ) async {
-    if (action == 'delete') {
-      final confirm = await _showDeleteDialog(context, single: true);
-      if (confirm == true) {
-        await _deleteSingleHistory(userId, docId, context);
-      }
-    }
   }
 
   void _showClearAllDialog(
     BuildContext context,
     String userId,
-    CollectionReference historyRef,
   ) async {
     final confirm = await _showDeleteDialog(context, single: false);
-    if (confirm == true) {
-      await _clearAllHistory(userId, historyRef, context);
+    if (confirm == true && context.mounted) {
+      await _clearAllHistory(userId, context);
     }
   }
 
@@ -786,115 +466,64 @@ class _HistoryPageState extends State<HistoryPage>
   }) {
     return showDialog<bool>(
       context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1A1A1A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: Color(0xFF2A2A2A), width: 1),
-          ),
-          title: Row(
-            children: [
-              const Icon(
-                Icons.delete_outline_rounded,
-                color: Color(0xFFDC143C),
-                size: 28,
-              ),
-              const SizedBox(width: 12),
-              Text(
-                single ? 'Delete History' : 'Clear All History',
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            single
-                ? 'This history entry will be deleted permanently.'
-                : 'All watch history will be deleted permanently. This action cannot be undone.',
-            style: GoogleFonts.poppins(
-              color: const Color(0xFFB0B0B0),
-              fontSize: 14,
+      builder: (_) => AlertDialog(
+        backgroundColor: NimexxColors.surface,
+        title: Row(
+          children: [
+            const Icon(
+              Icons.delete_outline_rounded,
+              color: NimexxColors.danger,
+              size: 24,
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
+            const SizedBox(width: 10),
+            Expanded(
               child: Text(
-                'Cancel',
-                style: GoogleFonts.poppins(
-                  color: const Color(0xFFB0B0B0),
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFDC143C),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Text(
-                single ? 'Delete' : 'Clear All',
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
+                single ? 'Hapus Riwayat' : 'Bersihkan Semua Riwayat',
+                style: NimexxTypography.title(),
               ),
             ),
           ],
-        );
-      },
+        ),
+        content: Text(
+          single
+              ? 'Item riwayat ini akan dihapus secara permanen.'
+              : 'Seluruh riwayat tontonan akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.',
+          style: NimexxTypography.body(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: NimexxColors.accent,
+              minimumSize: const Size(88, 42),
+            ),
+            child: Text(single ? 'Hapus' : 'Bersihkan'),
+          ),
+        ],
+      ),
     );
   }
 
   Future<void> _clearAllHistory(
     String userId,
-    CollectionReference historyRef,
     BuildContext context,
   ) async {
     try {
-      final snapshots = await historyRef.get();
-      for (var doc in snapshots.docs) {
-        await doc.reference.delete();
-      }
+      await _historyService.clearAllHistory(userId);
+      if (mounted) setState(() {});
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "All history cleared successfully",
-              style: GoogleFonts.poppins(color: Colors.white),
-            ),
-            backgroundColor: const Color(0xFF2A7C2A),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          const SnackBar(content: Text('Semua riwayat berhasil dibersihkan.')),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "Failed to clear history: $e",
-              style: GoogleFonts.poppins(color: Colors.white),
-            ),
-            backgroundColor: const Color(0xFFDC143C),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          SnackBar(content: Text('Gagal membersihkan riwayat: $e')),
         );
       }
     }
@@ -903,47 +532,52 @@ class _HistoryPageState extends State<HistoryPage>
   Future<void> _deleteSingleHistory(
     String userId,
     String docId,
+    String episodeId,
     BuildContext context,
   ) async {
     try {
-      await FirebaseFirestore.instance
-          .collection('watch_history')
-          .doc(userId)
-          .collection('history')
-          .doc(docId)
-          .delete();
+      await _historyService.removeHistoryEntry(
+        uid: userId,
+        docId: docId,
+        episodeId: episodeId,
+      );
+      if (mounted) setState(() {});
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "History deleted successfully",
-              style: GoogleFonts.poppins(color: Colors.white),
-            ),
-            backgroundColor: const Color(0xFF2A7C2A),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          const SnackBar(content: Text('Riwayat berhasil dihapus.')),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              "Failed to delete history: $e",
-              style: GoogleFonts.poppins(color: Colors.white),
-            ),
-            backgroundColor: const Color(0xFFDC143C),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+          SnackBar(content: Text('Gagal menghapus riwayat: $e')),
         );
       }
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return _buildBody(context);
+    }
+
+    return Scaffold(
+      backgroundColor: NimexxColors.canvas,
+      appBar: !kIsWeb
+          ? AppBar(
+              backgroundColor: NimexxColors.canvas,
+              title: const NimexxSectionHeader(
+                title: 'Riwayat Tontonan',
+                fontSize: 18,
+              ),
+            )
+          : null,
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: NimexxColors.canvasGradient),
+        child: _buildBody(context),
+      ),
+    );
   }
 }

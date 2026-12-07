@@ -37,9 +37,22 @@ symbols/
 # OpenCode / AI / Local artifacts
 .opencode/
 
+# Android signing secrets
+android/key.properties
+*.jks
+*.keystore
+
 # Local test & backup files
 backup_*.dart
 test_api.dart
 episode_design.html
 flutter_*.png
 /notification.mp3
+/nimexx_splash.mp4
+
+# Build outputs
+*.apk
+*.aab
+
+# Firebase CLI deploy cache
+.firebase/

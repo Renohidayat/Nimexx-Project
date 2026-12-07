@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "nimexxx-77c82"
+  },
+  "targets": {
+    "nimexxx-77c82": {
+      "hosting": {
+        "default": [
+          "nimexxx-77c82"
+        ],
+        "nimexx": [
+          "nimexx"
+        ]
+      }
+    }
+  }
+}
