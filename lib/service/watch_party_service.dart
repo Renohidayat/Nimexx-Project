@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'active_player_service.dart';
+import 'watch_party_voice_service.dart';
 
 class WatchPartyMessage {
   final String id;
@@ -167,6 +168,7 @@ class WatchPartyService extends ChangeNotifier {
   }
 
   void _subscribeRoom(String roomId, {required bool asHost}) {
+    WatchPartyVoiceService.instance.observeRoom(roomId);
     final docRef = FirebaseFirestore.instance.collection('watch_parties').doc(roomId);
     _roomSub = docRef.snapshots().listen((snap) {
       if (!snap.exists) {
@@ -273,6 +275,7 @@ class WatchPartyService extends ChangeNotifier {
   }
 
   Future<void> leaveRoom() async {
+    unawaited(WatchPartyVoiceService.instance.stopAndLeave());
     _hostSyncTimer?.cancel();
     _hostSyncTimer = null;
     await _roomSub?.cancel();

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../pages/episode_page.dart';
 import '../../service/watch_party_service.dart';
+import '../../service/watch_party_voice_service.dart';
 import '../../theme/nimexx_theme.dart';
 
 /// Opens a Watch Party (Nonton Bareng) modal sheet for creating, joining,
@@ -271,6 +272,126 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 10),
+                  ListenableBuilder(
+                    listenable: WatchPartyVoiceService.instance,
+                    builder: (_, __) {
+                      final voice = WatchPartyVoiceService.instance;
+                      final peers = voice.peers;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: voice.isVoiceJoined
+                              ? const Color(0xFF13261F)
+                              : NimexxColors.surfaceElevated,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: voice.isVoiceJoined
+                                ? Colors.greenAccent.withValues(alpha: 0.45)
+                                : Colors.white.withValues(alpha: 0.1),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  voice.isVoiceJoined
+                                      ? (voice.isMicMuted
+                                          ? Icons.mic_off_rounded
+                                          : Icons.mic_rounded)
+                                      : Icons.headset_mic_rounded,
+                                  size: 18,
+                                  color: voice.isVoiceJoined
+                                      ? (voice.isMicMuted
+                                          ? Colors.amber
+                                          : Colors.greenAccent)
+                                      : NimexxColors.accentBright,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    voice.isVoiceJoined
+                                        ? 'Open Voice Aktif • ${peers.length} di voice'
+                                        : 'Open Voice (${peers.length} bergabung)',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                if (!voice.isVoiceJoined)
+                                  ElevatedButton.icon(
+                                    onPressed: voice.isJoining
+                                        ? null
+                                        : () => voice.joinVoice(roomId: room.roomId),
+                                    icon: const Icon(Icons.call_rounded, size: 14),
+                                    label: Text(
+                                      voice.isJoining ? 'Menyambung...' : 'Gabung Voice',
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: NimexxColors.accentBright,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                  )
+                                else ...[
+                                  IconButton(
+                                    tooltip: voice.isMicMuted
+                                        ? 'Nyalakan Mic'
+                                        : 'Matikan Mic',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => voice.toggleMicMute(),
+                                    icon: Icon(
+                                      voice.isMicMuted
+                                          ? Icons.mic_off_rounded
+                                          : Icons.mic_rounded,
+                                      size: 19,
+                                      color: voice.isMicMuted
+                                          ? Colors.amber
+                                          : Colors.greenAccent,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Keluar Open Voice',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => voice.leaveVoice(),
+                                    icon: const Icon(
+                                      Icons.call_end_rounded,
+                                      size: 19,
+                                      color: Colors.redAccent,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (voice.lastError != null &&
+                                voice.lastError!.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                voice.lastError!,
+                                style: const TextStyle(
+                                  color: Colors.redAccent,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     height: 170,

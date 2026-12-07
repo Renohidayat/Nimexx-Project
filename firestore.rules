@@ -240,6 +240,49 @@ service cloud.firestore {
         request.auth.uid in get(/databases/$(database)/documents/watch_parties/$(roomId)).data.get('participants', []);
     }
 
+    match /watch_parties/{roomId}/voice_peers/{peerUid} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+        request.auth.uid == peerUid &&
+        exists(/databases/$(database)/documents/watch_parties/$(roomId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/watch_parties/$(roomId)).data.get('participants', []);
+      allow delete: if isSignedIn() && (
+        request.auth.uid == peerUid ||
+        (exists(/databases/$(database)/documents/watch_parties/$(roomId)) &&
+          get(/databases/$(database)/documents/watch_parties/$(roomId)).data.hostUid == request.auth.uid)
+      );
+    }
+
+    match /watch_parties/{roomId}/voice_calls/{callId} {
+      allow get: if isSignedIn() && (
+        callId.matches('^' + request.auth.uid + '__.*$') ||
+        callId.matches('^.*__' + request.auth.uid + '$') ||
+        (resource != null && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.callerUid == request.auth.uid ||
+        resource.data.calleeUid == request.auth.uid
+      );
+      allow create, update: if isSignedIn() &&
+        (request.resource.data.callerUid == request.auth.uid ||
+         request.resource.data.calleeUid == request.auth.uid) &&
+        exists(/databases/$(database)/documents/watch_parties/$(roomId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/watch_parties/$(roomId)).data.get('participants', []);
+      allow delete: if isSignedIn() && (
+        callId.matches('^' + request.auth.uid + '__.*$') ||
+        callId.matches('^.*__' + request.auth.uid + '$') ||
+        (exists(/databases/$(database)/documents/watch_parties/$(roomId)) &&
+          get(/databases/$(database)/documents/watch_parties/$(roomId)).data.hostUid == request.auth.uid)
+      );
+
+      match /{candidateColl}/{candId} {
+        allow read, create, delete: if isSignedIn() &&
+          (candidateColl == 'callerCandidates' || candidateColl == 'calleeCandidates') &&
+          (callId.matches('^' + request.auth.uid + '__.*$') ||
+           callId.matches('^.*__' + request.auth.uid + '$'));
+      }
+    }
+
     match /episodes/{episodeId}/danmaku/{danmakuId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
