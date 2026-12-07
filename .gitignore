@@ -34,8 +34,12 @@ build/
 # Symbol processing related
 symbols/
 
-# OpenCode / AI / Local artifacts
+# Local AI / Workflow docs & machine-specific leftovers
 .opencode/
+aturan.md
+DESIGN.md
+android/local.properties.txt
+android/gradle/wrapper/gradle-wrapper.properties.txt
 
 # Android signing secrets
 android/key.properties
