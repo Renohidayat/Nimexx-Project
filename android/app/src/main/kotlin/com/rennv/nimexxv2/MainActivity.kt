@@ -1,5 +1,6 @@
 package com.rennv.nimexxv2
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,12 +25,15 @@ import android.os.CancellationSignal
 import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
@@ -54,6 +58,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var mediaReceiverRegistered: Boolean = false
     private var pendingNotificationExtras: Map<String, String>? = null
     private var pendingDeepLinkUri: String? = null
+    private var pendingAudioPermResult: MethodChannel.Result? = null
+    private val REQ_RECORD_AUDIO = 9201
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -239,6 +245,12 @@ class MainActivity : FlutterFragmentActivity() {
                 "canUseBiometrics" -> {
                     result.success(canAuthenticateBiometrics())
                 }
+                "hasAudioPermission" -> {
+                    result.success(hasRecordAudioPermission())
+                }
+                "requestAudioPermission" -> {
+                    requestRecordAudioPermission(result)
+                }
                 "authenticateBiometric" -> {
                     val title = call.argument<String>("title") ?: "Buka Kunci Nimexx"
                     val subtitle = call.argument<String>("subtitle") ?: "Verifikasi identitas untuk melanjutkan"
@@ -306,12 +318,59 @@ class MainActivity : FlutterFragmentActivity() {
         mediaReceiverRegistered = true
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingAudioPermResult?.success(granted)
+            pendingAudioPermResult = null
+        }
+    }
+
+    private fun hasRecordAudioPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestRecordAudioPermission(result: MethodChannel.Result) {
+        if (hasRecordAudioPermission()) {
+            result.success(true)
+            return
+        }
+        pendingAudioPermResult?.success(false)
+        pendingAudioPermResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.RECORD_AUDIO),
+            REQ_RECORD_AUDIO
+        )
+    }
+
     private fun getCurrentWindowBrightness(): Double {
         val current = window.attributes.screenBrightness
-        if (current >= 0f) return current.toDouble()
+        if (current >= 0f) return current.toDouble().coerceIn(0.03, 1.0)
+        try {
+            val floatBright = Settings.System.getFloat(contentResolver, "screen_brightness_float", -1f)
+            if (floatBright in 0f..1f) {
+                return floatBright.toDouble().coerceIn(0.05, 1.0)
+            }
+        } catch (_: Exception) {
+        }
         return try {
             val sysVal = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
-            (sysVal / 255.0).coerceIn(0.05, 1.0)
+            val maxScale = when {
+                sysVal > 2047 -> 4095.0
+                sysVal > 255 -> 2047.0
+                else -> 255.0
+            }
+            (sysVal / maxScale).coerceIn(0.05, 1.0)
         } catch (_: Exception) {
             0.5
         }
@@ -347,7 +406,7 @@ class MainActivity : FlutterFragmentActivity() {
         return try {
             val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val target = (level.coerceIn(0f, 1f) * max).toInt().coerceIn(0, max)
+            val target = (level.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
             am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
             true
         } catch (_: Exception) {

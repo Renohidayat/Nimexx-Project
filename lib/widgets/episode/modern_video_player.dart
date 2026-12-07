@@ -12,12 +12,13 @@ import '../../service/anime_service.dart';
 import '../../service/cast_relay_service.dart';
 import '../../service/device_platform_service.dart';
 import '../../service/history_service.dart';
+import '../../service/intro_skip_service.dart';
 import '../../service/local_video_proxy.dart';
 import '../../service/scene_bookmark_service.dart';
 import '../../service/telemetry_service.dart';
-import '../../service/watch_party_service.dart';
 import '../common/nimexx_anime_image.dart';
 import 'cast_control_sheet.dart';
+import 'player_overlay_shell.dart';
 
 class ModernVideoPlayer extends StatefulWidget {
   final EpisodeDetail episode;
@@ -94,29 +95,26 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
 
   Timer? _stallCheckTimer;
   Timer? _noticeTimer;
-  Timer? _hudTimer;
   Timer? _autoNextTimer;
   bool _isDisposed = false;
 
-  // Player UX & Auto-Next (#11 / #14 / #15)
+  // Player UX, Auto-Intro Detection & Auto-Next (#11 / #14 / #15)
   bool _preloadedNext = false;
-  bool _showSkipIntroPill = false;
-  bool _skipIntroDismissed = false;
   bool _autoNextCancelled = false;
-  int? _autoNextCountdownSec;
-  bool _isBoosted2x = false;
-  double _speedBeforeBoost = 1.0;
-  double _dragBrightness = 0.5;
-  double _dragVolume = 0.5;
-  bool _draggingLeftSide = false;
-  IconData? _hudIcon;
-  String? _hudLabel;
-  double? _hudProgress;
+  int _skipLookupNonce = 0;
   bool _danmakuEnabled = SceneBookmarkService.instance.isDanmakuEnabled;
+
+  final ValueNotifier<EpisodeSkipTimes?> _skipTimesNotifier =
+      ValueNotifier<EpisodeSkipTimes?>(null);
+  final ValueNotifier<bool> _skipDismissedNotifier =
+      ValueNotifier<bool>(false);
+  final ValueNotifier<int?> _autoNextCountdownNotifier =
+      ValueNotifier<int?>(null);
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadSkipTimes());
     if (ActivePlayerService.instance.canAdopt(widget.episodeId)) {
       _adoptGlobalController();
     } else if (widget.selectedStream != null) {
@@ -212,10 +210,11 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       _lastKnownDuration = Duration.zero;
       _resumedFrom = null;
       _preloadedNext = false;
-      _skipIntroDismissed = false;
-      _showSkipIntroPill = false;
       _autoNextCancelled = false;
-      _autoNextCountdownSec = null;
+      _skipTimesNotifier.value = null;
+      _skipDismissedNotifier.value = false;
+      _autoNextCountdownNotifier.value = null;
+      unawaited(_loadSkipTimes());
       if (ActivePlayerService.instance.canAdopt(widget.episodeId)) {
         _adoptGlobalController();
       } else if (widget.selectedStream != null) {
@@ -437,7 +436,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     if (rawUri.scheme == 'file') {
       controller = createFileVideoController(
         rawUri,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
     } else {
       Uri playUri = rawUri;
@@ -457,7 +456,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         playUri,
         formatHint: stream.type == 'hls' ? VideoFormat.hls : null,
         httpHeaders: viaProxy ? const {} : const {'User-Agent': _userAgent},
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
     }
     _pendingController = controller;
@@ -583,6 +582,18 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         subtitlesButtonText: 'Subtitle',
         cancelButtonText: 'Batal',
       ),
+      optionsBuilder: (optCtx, options) async {
+        await showModalBottomSheet<void>(
+          context: optCtx,
+          isScrollControlled: true,
+          useRootNavigator: true,
+          backgroundColor: surfaceColor,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+          ),
+          builder: (_) => NimexxPlayerOptionsSheet(options: options),
+        );
+      },
       additionalOptions: (optContext) => [
         OptionItem(
           onTap: (ctx) async {
@@ -629,7 +640,9 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
             _skipIntro();
           },
           iconData: Icons.fast_forward_rounded,
-          title: 'Lewati Intro (+85 dtk)',
+          title: _skipTimesNotifier.value?.hasExactIntro == true
+              ? 'Lewati Intro (${_formatDuration(_skipTimesNotifier.value!.intro!.end)})'
+              : 'Lewati Intro (+${_skipTimesNotifier.value?.learnedIntroDurationSec ?? 85} dtk)',
         ),
       ],
       materialProgressColors: ChewieProgressColors(
@@ -643,6 +656,39 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         DeviceOrientation.landscapeRight,
       ],
       deviceOrientationsAfterFullScreen: const [DeviceOrientation.portraitUp],
+      routePageBuilder:
+          (ctx, animation, secondaryAnimation, controllerProvider) {
+        return AnimatedBuilder(
+          animation: animation,
+          builder: (_, __) {
+            return Scaffold(
+              resizeToAvoidBottomInset: false,
+              backgroundColor: Colors.black,
+              body: PlayerOverlayShell(
+                videoController: controller,
+                isFullScreen: true,
+                animeTitle: widget.animeTitle,
+                animeEndpoint: widget.animeEndpoint,
+                episodeId: widget.episodeId,
+                episodeTitle: widget.episodeTitle,
+                skipTimesListenable: _skipTimesNotifier,
+                skipDismissedListenable: _skipDismissedNotifier,
+                autoNextCountdownListenable: _autoNextCountdownNotifier,
+                danmakuEnabled: _danmakuEnabled,
+                danmakuLayerBuilder: widget.danmakuLayerBuilder,
+                onCancelAutoNext: _cancelAutoNext,
+                onNextEpisodeNow: () {
+                  _autoNextTimer?.cancel();
+                  widget.onNextEpisodeRequested?.call();
+                },
+                onDismissSkipPill: () => _skipDismissedNotifier.value = true,
+                onSkipSegment: _skipSegmentOrFallback,
+                child: controllerProvider,
+              ),
+            );
+          },
+        );
+      },
       bufferingBuilder: (_) => const Center(
         child: CircularProgressIndicator(color: primaryOrange),
       ),
@@ -725,20 +771,12 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         widget.onPreloadNextEpisode!.call();
       }
 
-      // Floating Skip Intro pill within first 3 minutes (#11)
-      final shouldShowIntro = !_skipIntroDismissed &&
-          v.position <= const Duration(minutes: 3) &&
-          v.duration > const Duration(seconds: 95);
-      if (shouldShowIntro != _showSkipIntroPill && mounted) {
-        setState(() => _showSkipIntroPill = shouldShowIntro);
-      }
-
       // Auto-Next Episode Countdown inside final 6 seconds (#11)
       final remaining = v.duration - v.position;
       if (remaining > const Duration(seconds: 7) && _autoNextTimer != null) {
         _autoNextTimer?.cancel();
         _autoNextTimer = null;
-        if (mounted) setState(() => _autoNextCountdownSec = null);
+        _autoNextCountdownNotifier.value = null;
       } else if (widget.hasNextEpisode &&
           widget.onNextEpisodeRequested != null &&
           SceneBookmarkService.instance.isAutoNextEnabled &&
@@ -1061,40 +1099,96 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     }
   }
 
-  Future<void> _skipIntro() async {
+  Future<void> _loadSkipTimes() async {
+    final nonce = ++_skipLookupNonce;
+    final slug = widget.animeEndpoint.trim().isNotEmpty
+        ? widget.animeEndpoint.trim()
+        : widget.episode.seriesSlug.trim();
+
+    final result = await IntroSkipService.instance.getSkipTimes(
+      animeTitle: widget.animeTitle.trim().isNotEmpty
+          ? widget.animeTitle
+          : widget.episode.seriesTitle,
+      seriesSlug: slug,
+      episodeTitle: widget.episodeTitle.trim().isNotEmpty
+          ? widget.episodeTitle
+          : widget.episode.title,
+      episodeLabel: widget.episode.episodeLabel,
+      episodeId: widget.episodeId,
+      episodeDetail: widget.episode,
+      onProgress: (partial) {
+        if (!_isDisposed && mounted && nonce == _skipLookupNonce) {
+          _skipTimesNotifier.value = partial;
+        }
+      },
+    );
+
+    if (_isDisposed || !mounted || nonce != _skipLookupNonce) return;
+    _skipTimesNotifier.value = result;
+  }
+
+  Future<void> _skipSegmentOrFallback(
+    SkipSegment? exactSegment,
+    int fallbackDeltaSec,
+  ) async {
     final vc = _videoController;
     if (vc == null || !vc.value.isInitialized) return;
     final Duration total = vc.value.duration;
-    final Duration target = vc.value.position + const Duration(seconds: 85);
+
+    if (exactSegment != null) {
+      final Duration target = exactSegment.end;
+      final Duration clamped =
+          (total > Duration.zero && target > total) ? total : target;
+      await vc.seekTo(clamped);
+      _skipDismissedNotifier.value = true;
+      final kind = exactSegment.type == SkipSegmentType.outro ? 'outro' : 'intro';
+      _showTransientNotice(
+        'Lewati $kind → ${_formatDuration(clamped)}',
+        seconds: 2,
+      );
+      return;
+    }
+
+    final Duration delta = Duration(seconds: fallbackDeltaSec);
+    final Duration target = vc.value.position + delta;
     final Duration clamped =
         (total > Duration.zero && target > total) ? total : target;
     await vc.seekTo(clamped);
-    if (mounted) {
-      setState(() {
-        _skipIntroDismissed = true;
-        _showSkipIntroPill = false;
-      });
-    }
-    _showTransientNotice('Lewati intro +85 dtk', seconds: 2);
+    _skipDismissedNotifier.value = true;
+    _showTransientNotice('Lewati intro +$fallbackDeltaSec dtk', seconds: 2);
+  }
+
+  Future<void> _skipIntro() async {
+    final skip = _skipTimesNotifier.value;
+    final vc = _videoController;
+    final pos = vc?.value.position ?? Duration.zero;
+    final exact = (skip?.hasExactIntro == true &&
+            pos < skip!.intro!.end - const Duration(seconds: 2))
+        ? skip.intro
+        : null;
+    await _skipSegmentOrFallback(
+      exact,
+      skip?.learnedIntroDurationSec ?? 85,
+    );
   }
 
   void _startAutoNextCountdown() {
     _autoNextTimer?.cancel();
-    if (!mounted) return;
-    setState(() => _autoNextCountdownSec = 5);
+    if (_isDisposed) return;
+    _autoNextCountdownNotifier.value = 5;
     _autoNextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_isDisposed || !mounted || _autoNextCancelled) {
         timer.cancel();
         return;
       }
-      final current = _autoNextCountdownSec ?? 0;
+      final current = _autoNextCountdownNotifier.value ?? 0;
       if (current <= 1) {
         timer.cancel();
         _autoNextTimer = null;
-        setState(() => _autoNextCountdownSec = null);
+        _autoNextCountdownNotifier.value = null;
         widget.onNextEpisodeRequested?.call();
       } else {
-        setState(() => _autoNextCountdownSec = current - 1);
+        _autoNextCountdownNotifier.value = current - 1;
       }
     });
   }
@@ -1103,63 +1197,9 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _autoNextTimer?.cancel();
     _autoNextTimer = null;
     if (mounted) {
-      setState(() {
-        _autoNextCancelled = true;
-        _autoNextCountdownSec = null;
-      });
+      setState(() => _autoNextCancelled = true);
     }
-  }
-
-  void _showGestureHud(IconData icon, String label, {double? progress}) {
-    _hudTimer?.cancel();
-    if (!mounted) return;
-    setState(() {
-      _hudIcon = icon;
-      _hudLabel = label;
-      _hudProgress = progress;
-    });
-    _hudTimer = Timer(const Duration(milliseconds: 900), () {
-      if (mounted) {
-        setState(() {
-          _hudIcon = null;
-          _hudLabel = null;
-          _hudProgress = null;
-        });
-      }
-    });
-  }
-
-  Future<void> _handleDoubleTapSeek(TapDownDetails details, double boxWidth) async {
-    final vc = _videoController;
-    if (vc == null || !vc.value.isInitialized) return;
-    final bool isRight = details.localPosition.dx >= boxWidth / 2;
-    final delta = Duration(seconds: isRight ? 10 : -10);
-    var target = vc.value.position + delta;
-    if (target < Duration.zero) target = Duration.zero;
-    final dur = vc.value.duration;
-    if (dur > Duration.zero && target > dur) target = dur;
-    await vc.seekTo(target);
-    _showGestureHud(
-      isRight ? Icons.forward_10_rounded : Icons.replay_10_rounded,
-      isRight ? '+10 detik' : '-10 detik',
-    );
-  }
-
-  Future<void> _startHold2xSpeed() async {
-    final vc = _videoController;
-    if (vc == null || !vc.value.isInitialized || _isBoosted2x) return;
-    _speedBeforeBoost = vc.value.playbackSpeed;
-    await vc.setPlaybackSpeed(2.0);
-    if (mounted) setState(() => _isBoosted2x = true);
-  }
-
-  Future<void> _endHold2xSpeed() async {
-    if (!_isBoosted2x) return;
-    final vc = _videoController;
-    if (vc != null && vc.value.isInitialized) {
-      await vc.setPlaybackSpeed(_speedBeforeBoost);
-    }
-    if (mounted) setState(() => _isBoosted2x = false);
+    _autoNextCountdownNotifier.value = null;
   }
 
   void _openSleepTimerSheet() {
@@ -1465,8 +1505,10 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _isDisposed = true;
     _stallCheckTimer?.cancel();
     _noticeTimer?.cancel();
-    _hudTimer?.cancel();
     _autoNextTimer?.cancel();
+    _skipTimesNotifier.dispose();
+    _skipDismissedNotifier.dispose();
+    _autoNextCountdownNotifier.dispose();
     unawaited(DevicePlatformService.instance.resetScreenBrightness());
     try {
       _persistProgress(syncCloud: true);
@@ -1602,326 +1644,29 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final boxWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 360.0;
-        TapDownDetails? lastTapDown;
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onDoubleTapDown: (details) => lastTapDown = details,
-          onDoubleTap: () {
-            if (lastTapDown != null) {
-              unawaited(_handleDoubleTapSeek(lastTapDown!, boxWidth));
-            }
-          },
-          onLongPressStart: (_) => unawaited(_startHold2xSpeed()),
-          onLongPressEnd: (_) => unawaited(_endHold2xSpeed()),
-          onLongPressCancel: () => unawaited(_endHold2xSpeed()),
-          onVerticalDragStart: (details) async {
-            _draggingLeftSide = details.localPosition.dx < boxWidth / 2;
-            if (_draggingLeftSide) {
-              _dragBrightness =
-                  await DevicePlatformService.instance.getScreenBrightness();
-            } else {
-              _dragVolume = await DevicePlatformService.instance.getMediaVolume();
-            }
-          },
-          onVerticalDragUpdate: (details) {
-            final delta = -(details.delta.dy / 160.0);
-            if (_draggingLeftSide) {
-              _dragBrightness = (_dragBrightness + delta).clamp(0.03, 1.0);
-              unawaited(
-                DevicePlatformService.instance
-                    .setScreenBrightness(_dragBrightness),
-              );
-              _showGestureHud(
-                Icons.brightness_6_rounded,
-                'Cerah ${(_dragBrightness * 100).round()}%',
-                progress: _dragBrightness,
-              );
-            } else {
-              _dragVolume = (_dragVolume + delta).clamp(0.0, 1.0);
-              unawaited(
-                DevicePlatformService.instance.setMediaVolume(_dragVolume),
-              );
-              _showGestureHud(
-                _dragVolume <= 0.02
-                    ? Icons.volume_off_rounded
-                    : Icons.volume_up_rounded,
-                'Volume ${(_dragVolume * 100).round()}%',
-                progress: _dragVolume,
-              );
-            }
-          },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Chewie(
-                key: ValueKey<int>(_playerViewId),
-                controller: _chewieController!,
-              ),
-              if (_danmakuEnabled && widget.danmakuLayerBuilder != null)
-                ValueListenableBuilder<VideoPlayerValue>(
-                  valueListenable: _videoController!,
-                  builder: (ctx, value, _) {
-                    return IgnorePointer(
-                      child: widget.danmakuLayerBuilder!(ctx, value.position),
-                    );
-                  },
-                ),
-              ListenableBuilder(
-                listenable: WatchPartyService.instance,
-                builder: (ctx, _) {
-                  final party = WatchPartyService.instance.room;
-                  final msgs = WatchPartyService.instance.messages;
-                  if (party == null) return const SizedBox.shrink();
-                  final recent =
-                      msgs.length > 3 ? msgs.sublist(msgs.length - 3) : msgs;
-                  return Positioned(
-                    left: 10,
-                    bottom: 48,
-                    child: IgnorePointer(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 250),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: primaryOrange.withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                'Party ${party.roomId} • ${party.participants.length} penonton',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            for (final m in recent)
-                              Container(
-                                margin: const EdgeInsets.only(top: 3),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.56),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  '${m.senderName}: ${m.text}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              ValueListenableBuilder<VideoPlayerValue>(
-                valueListenable: _videoController!,
-                builder: (_, value, __) {
-                  if (!value.isBuffering || !value.isPlaying) {
-                    return const SizedBox.shrink();
-                  }
-                  return IgnorePointer(
-                    child: Container(
-                      color: Colors.black26,
-                      child: const Center(
-                        child: SizedBox(
-                          width: 30,
-                          height: 30,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: primaryOrange,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              if (_isBoosted2x)
-                Positioned(
-                  top: 12,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                              color: primaryOrange.withValues(alpha: 0.7)),
-                        ),
-                        child: const Text(
-                          '⚡ Kecepatan 2.0x',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (_hudLabel != null && _hudIcon != null)
-                Center(
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.black87,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14)),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_hudIcon, color: primaryOrange, size: 22),
-                          const SizedBox(height: 6),
-                          Text(
-                            _hudLabel!,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          if (_hudProgress != null) ...[
-                            const SizedBox(height: 6),
-                            SizedBox(
-                              width: 84,
-                              child: LinearProgressIndicator(
-                                value: _hudProgress,
-                                minHeight: 4,
-                                backgroundColor: Colors.white24,
-                                color: primaryOrange,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (_showSkipIntroPill && _autoNextCountdownSec == null)
-                Positioned(
-                  right: 12,
-                  bottom: 46,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: _skipIntro,
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.8),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                              color: primaryOrange.withValues(alpha: 0.75)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.fast_forward_rounded,
-                                color: primaryOrange, size: 15),
-                            SizedBox(width: 5),
-                            Text(
-                              'Lewati Intro (+85d)',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (_autoNextCountdownSec != null)
-                Positioned(
-                  right: 12,
-                  bottom: 46,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xEE131620),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: primaryOrange.withValues(alpha: 0.8)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Episode Berikutnya (${_autoNextCountdownSec}d)',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        InkWell(
-                          onTap: _cancelAutoNext,
-                          child: const Text(
-                            'Batal',
-                            style: TextStyle(
-                              color: Colors.white60,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        InkWell(
-                          onTap: () {
-                            _autoNextTimer?.cancel();
-                            widget.onNextEpisodeRequested?.call();
-                          },
-                          child: const Text(
-                            'Putar',
-                            style: TextStyle(
-                              color: primaryOrange,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
+    return PlayerOverlayShell(
+      videoController: _videoController!,
+      isFullScreen: false,
+      animeTitle: widget.animeTitle,
+      animeEndpoint: widget.animeEndpoint,
+      episodeId: widget.episodeId,
+      episodeTitle: widget.episodeTitle,
+      skipTimesListenable: _skipTimesNotifier,
+      skipDismissedListenable: _skipDismissedNotifier,
+      autoNextCountdownListenable: _autoNextCountdownNotifier,
+      danmakuEnabled: _danmakuEnabled,
+      danmakuLayerBuilder: widget.danmakuLayerBuilder,
+      onCancelAutoNext: _cancelAutoNext,
+      onNextEpisodeNow: () {
+        _autoNextTimer?.cancel();
+        widget.onNextEpisodeRequested?.call();
       },
+      onDismissSkipPill: () => _skipDismissedNotifier.value = true,
+      onSkipSegment: _skipSegmentOrFallback,
+      child: Chewie(
+        key: ValueKey<int>(_playerViewId),
+        controller: _chewieController!,
+      ),
     );
   }
 
@@ -1934,30 +1679,39 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
         _qualityMode == 'auto' ? 'AUTO • $activeQuality' : activeQuality;
     final bool canSkip = _videoController?.value.isInitialized == true;
 
-    return PlayerControlToolbar(
-      badgeText: badgeText,
-      statusNotice: _statusNotice ?? _activeStream?.driver,
-      canSkip: canSkip,
-      resumedFrom: _resumedFrom,
-      castRelayListenable: CastRelayService.instance,
-      isCastActive: () => CastRelayService.instance.state.isAnyCastActive,
-      hasDanmaku: widget.danmakuLayerBuilder != null,
-      danmakuEnabled: _danmakuEnabled,
-      activePlayerListenable: ActivePlayerService.instance,
-      hasSleepTimer: () => ActivePlayerService.instance.hasSleepTimer,
-      hasMinimize: widget.onMinimizeRequested != null,
-      onQualityTap: _openQualitySelectorSheet,
-      onRestartTap: _restartFromBeginning,
-      onSkipIntroTap: _skipIntro,
-      onCastTap: _openCastSheet,
-      onToggleDanmaku: () async {
-        final next = !_danmakuEnabled;
-        await SceneBookmarkService.instance.setDanmakuEnabled(next);
-        if (mounted) setState(() => _danmakuEnabled = next);
+    return ValueListenableBuilder<EpisodeSkipTimes?>(
+      valueListenable: _skipTimesNotifier,
+      builder: (_, skip, __) {
+        final String skipLabel = skip?.hasExactIntro == true
+            ? 'Skip OP'
+            : 'Intro +${skip?.learnedIntroDurationSec ?? 85}s';
+        return PlayerControlToolbar(
+          badgeText: badgeText,
+          statusNotice: _statusNotice ?? _activeStream?.driver,
+          canSkip: canSkip,
+          skipIntroLabel: skipLabel,
+          resumedFrom: _resumedFrom,
+          castRelayListenable: CastRelayService.instance,
+          isCastActive: () => CastRelayService.instance.state.isAnyCastActive,
+          hasDanmaku: widget.danmakuLayerBuilder != null,
+          danmakuEnabled: _danmakuEnabled,
+          activePlayerListenable: ActivePlayerService.instance,
+          hasSleepTimer: () => ActivePlayerService.instance.hasSleepTimer,
+          hasMinimize: widget.onMinimizeRequested != null,
+          onQualityTap: _openQualitySelectorSheet,
+          onRestartTap: _restartFromBeginning,
+          onSkipIntroTap: _skipIntro,
+          onCastTap: _openCastSheet,
+          onToggleDanmaku: () async {
+            final next = !_danmakuEnabled;
+            await SceneBookmarkService.instance.setDanmakuEnabled(next);
+            if (mounted) setState(() => _danmakuEnabled = next);
+          },
+          onBookmarkTap: _promptSaveSceneBookmark,
+          onSleepTimerTap: _openSleepTimerSheet,
+          onMinimizeTap: widget.onMinimizeRequested,
+        );
       },
-      onBookmarkTap: _promptSaveSceneBookmark,
-      onSleepTimerTap: _openSleepTimerSheet,
-      onMinimizeTap: widget.onMinimizeRequested,
     );
   }
 }
@@ -1968,6 +1722,7 @@ class PlayerControlToolbar extends StatelessWidget {
   final String badgeText;
   final String? statusNotice;
   final bool canSkip;
+  final String skipIntroLabel;
   final Duration? resumedFrom;
   final Listenable? castRelayListenable;
   final bool Function()? isCastActive;
@@ -1990,6 +1745,7 @@ class PlayerControlToolbar extends StatelessWidget {
     required this.badgeText,
     this.statusNotice,
     required this.canSkip,
+    this.skipIntroLabel = 'Intro +85s',
     this.resumedFrom,
     this.castRelayListenable,
     this.isCastActive,
@@ -2142,9 +1898,9 @@ class PlayerControlToolbar extends StatelessWidget {
                               color: Colors.white.withValues(alpha: 0.12),
                             ),
                           ),
-                          child: const Text(
-                            'Intro +85s',
-                            style: TextStyle(
+                          child: Text(
+                            skipIntroLabel,
+                            style: const TextStyle(
                               color: Colors.white70,
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
@@ -2227,6 +1983,75 @@ class PlayerControlToolbar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Overflow-safe dark bottom sheet replacing Chewie's fixed Column dialog
+/// so 6+ options remain scrollable cleanly in short landscape fullscreen viewports.
+class NimexxPlayerOptionsSheet extends StatelessWidget {
+  final List<OptionItem> options;
+
+  const NimexxPlayerOptionsSheet({
+    super.key,
+    required this.options,
+  });
+
+  static const Color _primaryOrange = Color(0xFFE54B3C);
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.sizeOf(context).height * 0.86;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.only(top: 6),
+                itemCount: options.length,
+                itemBuilder: (itemCtx, i) {
+                  final opt = options[i];
+                  return ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    onTap: () => opt.onTap(itemCtx),
+                    leading: Icon(opt.iconData, color: _primaryOrange, size: 20),
+                    title: Text(
+                      opt.title,
+                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                    ),
+                    subtitle: opt.subtitle != null
+                        ? Text(
+                            opt.subtitle!,
+                            style: const TextStyle(
+                              color: Colors.white60,
+                              fontSize: 11.5,
+                            ),
+                          )
+                        : null,
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 1, color: Colors.white12),
+            ListTile(
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              onTap: () => Navigator.of(context).pop(),
+              leading:
+                  const Icon(Icons.close_rounded, color: Colors.white60, size: 20),
+              title: const Text(
+                'Batal',
+                style: TextStyle(color: Colors.white70, fontSize: 13.5),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

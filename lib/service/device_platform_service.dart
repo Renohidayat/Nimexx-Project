@@ -112,6 +112,24 @@ class DevicePlatformService {
     } catch (_) {}
   }
 
+  Future<bool> hasAudioPermission() async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('hasAudioPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestAudioPermission() async {
+    if (kIsWeb) return false;
+    try {
+      return await _channel.invokeMethod<bool>('requestAudioPermission') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> updateMediaNotification({
     required String title,
     required String subtitle,
