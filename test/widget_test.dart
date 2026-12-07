@@ -2310,6 +2310,8 @@ class _InstantMockHttpClient implements HttpClient {
     return host == 'ylnime-api.vercel.app' ||
         host == 'ylnime.com' ||
         host == 'graphql.anilist.co' ||
+        host == 'api.aniskip.com' ||
+        host == 'api.jikan.moe' ||
         host == 'kitsu.io';
   }
 
