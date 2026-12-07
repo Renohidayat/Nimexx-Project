@@ -20,7 +20,7 @@ The app includes home banners, AniList seasonal matching, `Baru Tamat` finished-
 
 | Layer | Implementation |
 | --- | --- |
-| Framework | Flutter (`sdk: >=3.7.2 <4.0.0`), Material 3 (Obsidian Cinema theme in `DESIGN.md`) |
+| Framework | Flutter (`sdk: >=3.7.2 <4.0.0`), Material 3 (dark theme) |
 | Backend API | YLnime REST API (`https://ylnime-api.vercel.app/api/v1` default) |
 | Cloud services | Firebase Auth (Google Sign-In), Cloud Firestore, Cloud Messaging, Remote Config |
 | Local storage | Hive (`hive`, `hive_flutter`) |
@@ -29,7 +29,7 @@ The app includes home banners, AniList seasonal matching, `Baru Tamat` finished-
 ## Repository layout
 
 - `lib/pages/` - Main navigation tabs, anime detail, episode player screen, discovery, watchlist, history, and profile views
-- `lib/widgets/` - Reusable Obsidian Cinema cards, video player shell, watch party chat drawer, danmaku, and reward cards
+- `lib/widgets/` - Reusable dark UI cards, video player shell, watch party chat drawer, danmaku, and reward cards
 - `lib/service/` - API client, intro/MP4 detector, cast relay, local video proxy, downloads, notifications, and WebRTC signaling
 - `lib/admin/` - Admin studio modules for comments, remote config gates, user moderation, and analytics (`fl_chart`)
 - `lib/model/` - Data models for anime catalog, episodes, schedules, search, and history
@@ -67,7 +67,3 @@ Prerequisites: Flutter SDK (`>=3.7.2`), Android SDK for APK builds, Firebase pro
    ```bash
    flutter build apk --release --target-platform android-arm64 --split-per-abi
    ```
-
-## Workflow
-
-Repository branch, commit, and pull request conventions are documented in `aturan.md`. Visual tokens and palette contrast constraints are documented in `DESIGN.md`.
