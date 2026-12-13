@@ -141,8 +141,15 @@ class MessagingService {
 
     const initializationSettingsAndroid =
         AndroidInitializationSettings('@drawable/ic_notification');
-    const initializationSettings =
-        InitializationSettings(android: initializationSettingsAndroid);
+    const initializationSettingsIOS = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+    const initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+      iOS: initializationSettingsIOS,
+    );
 
     await _localNotificationsPlugin.initialize(
       settings: initializationSettings,
@@ -415,7 +422,14 @@ class MessagingService {
         id: docId.hashCode,
         title: senderName,
         body: messageText,
-        notificationDetails: NotificationDetails(android: androidDetails),
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
         payload: jsonEncode(payloadMap),
       );
     } catch (_) {}
@@ -633,6 +647,11 @@ class MessagingService {
 
     final platformChannelSpecifics = NotificationDetails(
       android: androidPlatformChannelSpecifics,
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
     );
 
     String? payload;

@@ -1,0 +1,112 @@
+name: Build iOS Simulator (Appetize)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_unsigned_ipa:
+        description: 'Juga buat file Nimexx-unsigned.ipa (device arm64 tanpa signing)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+  push:
+    branches: [ main, 'feat/**' ]
+    paths:
+      - 'lib/**'
+      - 'ios/**'
+      - 'assets/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/ios-simulator.yml'
+
+jobs:
+  build-ios-simulator:
+    name: Build iOS Simulator Bundle
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter 3.38.10
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: 'stable'
+          cache: true
+
+      - name: Restore GoogleService-Info.plist from secret (optional)
+        if: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 != '' }}
+        env:
+          PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: echo "$PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+
+      - name: Check Firebase iOS configuration
+        run: |
+          if ! grep -q "static const FirebaseOptions ios" lib/firebase_options.dart; then
+            echo "::warning::lib/firebase_options.dart belum dikonfigurasi untuk iOS. Jalankan 'flutterfire configure --project=nimexxx-77c82 --ios-bundle-id=id.nimexx.app' agar aplikasi tidak gagal saat Firebase.initializeApp() di Simulator."
+          fi
+          if [ ! -f ios/Runner/GoogleService-Info.plist ]; then
+            echo "::warning::ios/Runner/GoogleService-Info.plist belum ditemukan."
+          fi
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/.cocoapods
+          key: pods-${{ runner.os }}-${{ hashFiles('ios/Podfile', 'pubspec.lock') }}
+          restore-keys: |
+            pods-${{ runner.os }}-
+
+      - name: Configure iOS project and CocoaPods
+        run: flutter build ios --config-only --simulator --no-pub
+
+      - name: Build universal iOS Simulator Runner.app (x86_64 + arm64)
+        run: |
+          xcodebuild \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            BUILD_DIR="${{ github.workspace }}/build/ios" \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS="x86_64 arm64" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY="" \
+            build
+          file build/ios/Debug-iphonesimulator/Runner.app/Runner
+
+      - name: Package Runner-simulator.zip for Appetize.io
+        run: |
+          cd build/ios/Debug-iphonesimulator
+          zip -r "${{ github.workspace }}/Runner-simulator.zip" Runner.app
+
+      - name: Upload Simulator Artifact (Runner-simulator.zip)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimexx-ios-simulator-appetize
+          path: Runner-simulator.zip
+
+      - name: Build optional unsigned IPA
+        if: ${{ inputs.build_unsigned_ipa == 'true' }}
+        run: |
+          flutter build ios --release --no-codesign --no-pub
+          mkdir -p build/unsigned_ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/unsigned_ipa/Payload/
+          cd build/unsigned_ipa
+          zip -r "${{ github.workspace }}/Nimexx-unsigned.ipa" Payload
+
+      - name: Upload Unsigned IPA Artifact
+        if: ${{ inputs.build_unsigned_ipa == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nimexx-ios-unsigned-ipa
+          path: Nimexx-unsigned.ipa

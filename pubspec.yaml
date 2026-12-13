@@ -42,8 +42,8 @@ dependencies:
 
   # State Management & Routing
   rxdart: ^0.27.7
-  image_picker: ^1.2.4
-  video_player: ^2.14.1
+  image_picker: ^1.2.3
+  video_player: ^2.11.1
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   firebase_messaging: ^15.2.10
@@ -61,7 +61,8 @@ dev_dependencies:
 
 flutter_icons:
   android: true
-  ios: false
+  ios: true
+  remove_alpha_ios: true
   image_path: "assets/icons/app_icon.png" 
 
 flutter:

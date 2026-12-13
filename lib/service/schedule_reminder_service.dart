@@ -101,6 +101,11 @@ class ScheduleReminderService {
                 importance: Importance.high,
                 priority: Priority.high,
               ),
+              iOS: DarwinNotificationDetails(
+                presentAlert: true,
+                presentBadge: true,
+                presentSound: true,
+              ),
             ),
             payload: jsonEncode({
               'type': 'schedule_reminder',

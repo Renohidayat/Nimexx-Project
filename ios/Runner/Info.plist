@@ -45,6 +45,44 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+
+	<!-- Izin akses kamera, galeri, mikrofon, jaringan lokal, dan biometrik -->
+	<key>NSCameraUsageDescription</key>
+	<string>Nimexx memerlukan akses kamera untuk mengambil foto profil.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Nimexx memerlukan akses galeri foto untuk memilih gambar profil.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Nimexx memerlukan akses mikrofon untuk obrolan suara di Watch Party.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nimexx memerlukan akses jaringan lokal untuk fitur cast ke perangkat terdekat.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Nimexx menggunakan Face ID untuk membuka kunci aplikasi.</string>
+
+	<!-- Background mode untuk audio/video dan notifikasi jarak jauh -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
+
+	<!-- Deep link nimexx:// & Google Sign-In REVERSED_CLIENT_ID -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>id.nimexx.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nimexx</string>
+				<string>com.googleusercontent.apps.853090632109-e1mqurpqob3voihb78vicuk86n2cra9p</string>
+			</array>
+		</dict>
+	</array>
 
 	<!-- Tambahkan ini untuk mengizinkan akses internet non-HTTPS -->
 	<key>NSAppTransportSecurity</key>

@@ -23,20 +23,11 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return macos;
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -65,5 +56,36 @@ class DefaultFirebaseOptions {
     messagingSenderId: '853090632109',
     projectId: 'nimexxx-77c82',
     storageBucket: 'nimexxx-77c82.firebasestorage.app',
+  );
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'AIzaSyBOfw3Wpo-Xi9BuaYjD1A8MPKXvL0CNkSY',
+    appId: '1:853090632109:ios:9bd5de782aff1f5d556124',
+    messagingSenderId: '853090632109',
+    projectId: 'nimexxx-77c82',
+    storageBucket: 'nimexxx-77c82.firebasestorage.app',
+    androidClientId: '853090632109-2q9nber9u3obd1kcggjigm2lj9c5ejeq.apps.googleusercontent.com',
+    iosClientId: '853090632109-c8jvgq4berhperhef0lo96kqprvhffgb.apps.googleusercontent.com',
+    iosBundleId: 'com.example.nimexx',
+  );
+
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyBOfw3Wpo-Xi9BuaYjD1A8MPKXvL0CNkSY',
+    appId: '1:853090632109:ios:ce4cafd37bcefde2556124',
+    messagingSenderId: '853090632109',
+    projectId: 'nimexxx-77c82',
+    storageBucket: 'nimexxx-77c82.firebasestorage.app',
+    androidClientId: '853090632109-2q9nber9u3obd1kcggjigm2lj9c5ejeq.apps.googleusercontent.com',
+    iosClientId: '853090632109-e1mqurpqob3voihb78vicuk86n2cra9p.apps.googleusercontent.com',
+    iosBundleId: 'id.nimexx.app',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyAgqgVEW9KP68lEdcoOzoRbHnlQe2e7i0U',
+    appId: '1:853090632109:web:4acd018bd62e8e41556124',
+    messagingSenderId: '853090632109',
+    projectId: 'nimexxx-77c82',
+    authDomain: 'nimexxx-77c82.firebaseapp.com',
+    storageBucket: 'nimexxx-77c82.firebasestorage.app',
+    measurementId: 'G-484S3TZKZ9',
   );
 }

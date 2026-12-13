@@ -394,7 +394,7 @@ class DownloadService extends ChangeNotifier {
     required int progressPct,
     required bool indeterminate,
   }) async {
-    if (kIsWeb) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     await _ensureDownloadChannel();
     try {
       final title = item.animeTitle.isNotEmpty
@@ -447,6 +447,11 @@ class DownloadService extends ChangeNotifier {
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
             autoCancel: true,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: false,
+            presentSound: true,
           ),
         ),
       );
