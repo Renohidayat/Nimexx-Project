@@ -69,7 +69,7 @@ jobs:
       - name: Configure iOS project and CocoaPods
         run: flutter build ios --config-only --simulator --no-pub
 
-      - name: Build universal iOS Simulator Runner.app (x86_64 + arm64)
+      - name: Build x86_64 iOS Simulator Runner.app for Appetize.io
         run: |
           xcodebuild \
             -workspace ios/Runner.xcworkspace \
@@ -79,7 +79,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             BUILD_DIR="${{ github.workspace }}/build/ios" \
             ONLY_ACTIVE_ARCH=NO \
-            ARCHS="x86_64 arm64" \
+            ARCHS="x86_64" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_IDENTITY="" \
@@ -90,6 +90,39 @@ jobs:
         run: |
           cd build/ios/Debug-iphonesimulator
           zip -r "${{ github.workspace }}/Runner-simulator.zip" Runner.app
+          ls -lh "${{ github.workspace }}/Runner-simulator.zip"
+
+      - name: Upload Simulator Build to Appetize.io
+        env:
+          APPETIZE_API_TOKEN: ${{ secrets.APPETIZE_API_TOKEN }}
+          APPETIZE_PUBLIC_KEY: ${{ secrets.APPETIZE_PUBLIC_KEY }}
+        run: |
+          if [ -z "$APPETIZE_API_TOKEN" ]; then
+            echo "APPETIZE_API_TOKEN secret tidak diset; lewati upload otomatis."
+            exit 0
+          fi
+          ENDPOINT="https://api.appetize.io/v1/apps"
+          if [ -n "$APPETIZE_PUBLIC_KEY" ]; then
+            ENDPOINT="https://api.appetize.io/v1/apps/$APPETIZE_PUBLIC_KEY"
+          fi
+          curl -sS -X POST "$ENDPOINT" \
+            -H "X-API-KEY: $APPETIZE_API_TOKEN" \
+            -F "file=@${{ github.workspace }}/Runner-simulator.zip" \
+            -F "platform=ios" \
+            -o appetize_response.json
+          python3 -c "
+          import json, sys
+          raw = open('appetize_response.json').read()
+          d = json.loads(raw)
+          pk = d.get('publicKey', '')
+          if not pk:
+            print('Appetize upload failed:', raw)
+            sys.exit(1)
+          url = d.get('appURL') or f'https://appetize.io/app/{pk}'
+          print('Appetize publicKey:', pk)
+          print('Appetize appURL:', url)
+          "
+          rm -f appetize_response.json
 
       - name: Upload Simulator Artifact (Runner-simulator.zip)
         uses: actions/upload-artifact@v4
