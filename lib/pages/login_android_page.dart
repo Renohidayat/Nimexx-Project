@@ -438,7 +438,15 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
             padding: const EdgeInsets.symmetric(horizontal: 40),
             child: ElevatedButton(
               onPressed: () async {
-                final user = await _authService.signInWithGoogle();
+                dynamic user;
+                String? errMsg;
+                try {
+                  user = await _authService.signInWithGoogle();
+                  errMsg = _authService.lastAuthError;
+                } catch (e) {
+                  errMsg = _authService.lastAuthError ?? e.toString();
+                }
+                if (!mounted) return;
                 if (user != null) {
                   final userDoc =
                       await FirebaseFirestore.instance
@@ -486,10 +494,11 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
                     const SnackBar(content: Text('Login berhasil')),
                   );
                 } else {
+                  final text = (errMsg != null && errMsg.trim().isNotEmpty)
+                      ? 'Login gagal: $errMsg'
+                      : 'Login dibatalkan atau gagal';
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Login dibatalkan atau gagal'),
-                    ),
+                    SnackBar(content: Text(text)),
                   );
                 }
               },

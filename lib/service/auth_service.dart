@@ -2,10 +2,19 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../firebase_options.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final GoogleSignIn? _googleSignIn = kIsWeb ? null : GoogleSignIn();
+  final GoogleSignIn? _googleSignIn = kIsWeb
+      ? null
+      : GoogleSignIn(
+          clientId: defaultTargetPlatform == TargetPlatform.iOS
+              ? DefaultFirebaseOptions.ios.iosClientId
+              : null,
+        );
+
+  String? lastAuthError;
 
   Stream<User?> get authState => _auth.authStateChanges();
   Stream<DocumentSnapshot<Map<String, dynamic>>> userBanStatusStream(
@@ -62,6 +71,7 @@ class AuthService {
   }
 
   Future<User?> signInWithGoogle() async {
+    lastAuthError = null;
     try {
       UserCredential userCredential;
       if (kIsWeb) {
@@ -96,9 +106,11 @@ class AuthService {
       }
 
       return user;
-    } on FirebaseAuthException {
+    } on FirebaseAuthException catch (e) {
+      lastAuthError = e.message ?? e.code;
       rethrow;
     } catch (e) {
+      lastAuthError = e.toString();
       debugPrint('❌ Google Sign-In error: $e');
       return null;
     }

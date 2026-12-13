@@ -68,7 +68,9 @@
 		<string>remote-notification</string>
 	</array>
 
-	<!-- Deep link nimexx:// & Google Sign-In REVERSED_CLIENT_ID -->
+	<!-- Deep link nimexx:// & Google Sign-In GIDClientID / REVERSED_CLIENT_ID -->
+	<key>GIDClientID</key>
+	<string>853090632109-e1mqurpqob3voihb78vicuk86n2cra9p.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
