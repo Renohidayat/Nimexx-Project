@@ -148,12 +148,21 @@ import UserNotifications
         let isPlaying = (args?["isPlaying"] as? Bool) ?? false
         let hasNext = (args?["hasNext"] as? Bool) ?? false
         self.currentIsPlaying = isPlaying
-        self.configurePlaybackAudioSession()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        let durationMs = (args?["durationMs"] as? NSNumber)?.doubleValue ?? 0
+        let positionMs = (args?["positionMs"] as? NSNumber)?.doubleValue ?? 0
+        self.configurePlaybackAudioSessionIfNeeded()
+        var info: [String: Any] = [
           MPMediaItemPropertyTitle: title,
           MPMediaItemPropertyArtist: subtitle,
           MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
+        if durationMs > 0 {
+          info[MPMediaItemPropertyPlaybackDuration] = durationMs / 1000.0
+        }
+        if positionMs >= 0 {
+          info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = positionMs / 1000.0
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = hasNext
         result(true)
       case "clearMediaNotification":
@@ -208,29 +217,46 @@ import UserNotifications
   private func handleBackgroundRefreshTask(_ task: BGAppRefreshTask) {
     scheduleBackgroundRefreshTask()
     var finished = false
+    let finish: (Bool) -> Void = { success in
+      DispatchQueue.main.async {
+        guard !finished else { return }
+        finished = true
+        task.setTaskCompleted(success: success)
+      }
+    }
     task.expirationHandler = {
-      finished = true
-      task.setTaskCompleted(success: false)
+      finish(false)
     }
     DispatchQueue.main.async { [weak self] in
-      self?.platformChannel?.invokeMethod("onBackgroundRefresh", arguments: nil)
-      DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
-        if !finished {
-          finished = true
-          task.setTaskCompleted(success: true)
-        }
+      guard let channel = self?.platformChannel else {
+        finish(false)
+        return
+      }
+      channel.invokeMethod("onBackgroundRefresh", arguments: nil) { _ in
+        finish(true)
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 20.0) {
+        finish(false)
       }
     }
   }
 
+  private func configurePlaybackAudioSessionIfNeeded() {
+    let session = AVAudioSession.sharedInstance()
+    if session.category == .playAndRecord {
+      return
+    }
+    configurePlaybackAudioSession()
+  }
+
   private func configurePlaybackAudioSession() {
     let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(
-      .playback,
-      mode: .moviePlayback,
-      options: [.allowAirPlay, .allowBluetoothA2DP]
-    )
-    try? session.setActive(true)
+    do {
+      try session.setCategory(.playback, mode: .moviePlayback)
+      try session.setActive(true)
+    } catch {
+      NSLog("Nimexx AVAudioSession setup failed: \(error.localizedDescription)")
+    }
   }
 
   private func setupRemoteCommandCenter() {
@@ -281,7 +307,12 @@ import UserNotifications
         )
         volumeView.alpha = 0.01
         volumeView.isUserInteractionEnabled = false
-        self.window?.addSubview(volumeView)
+        let targetWindow = self.window
+          ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first(where: { $0.isKeyWindow })
+        targetWindow?.addSubview(volumeView)
         self.hiddenVolumeView = volumeView
       }
       if let slider = self.hiddenVolumeView?.subviews.first(where: { $0 is UISlider })

@@ -82,11 +82,22 @@ class CastRelayService extends ChangeNotifier {
       String? best;
       for (final iface in interfaces) {
         final lower = iface.name.toLowerCase();
+        // Skip cellular, VPN tunnels, and Apple peer-to-peer interfaces so LAN QR
+        // cast selects the active Wi-Fi/Hotspot interface (e.g. en0 / bridge100).
+        if (lower.startsWith('pdp_ip') ||
+            lower.startsWith('utun') ||
+            lower.startsWith('awdl') ||
+            lower.startsWith('llw') ||
+            lower.startsWith('ipsec')) {
+          continue;
+        }
         for (final addr in iface.addresses) {
           if (addr.isLoopback || addr.isLinkLocal) continue;
           final ip = addr.address;
           best ??= ip;
-          if (ip.startsWith('192.168.') ||
+          if (lower == 'en0' ||
+              lower == 'bridge100' ||
+              ip.startsWith('192.168.') ||
               ip.startsWith('10.') ||
               lower.startsWith('wlan') ||
               lower.startsWith('ap') ||

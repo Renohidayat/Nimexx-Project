@@ -116,6 +116,16 @@ class _AuthWrapperState extends State<AuthWrapper> {
           return _loginPage();
         }
 
+        // Prevent a brief Home screen flash while registerWithEmail/loginWithEmail
+        // signs out an unverified email/password account.
+        final isPasswordOnly = !widget.hasPreResolved &&
+            user.providerData.isNotEmpty &&
+            user.providerData.every((p) => p.providerId == 'password');
+        if (isPasswordOnly && !user.emailVerified) {
+          _syncAdminGateBypass(false);
+          return _loginPage();
+        }
+
         _ensureUserStreams(user.uid);
 
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(

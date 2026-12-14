@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../service/app_lock_service.dart';
@@ -1412,20 +1413,29 @@ class _ProfilePageState extends State<ProfilePage> {
               ActionChip(
                 avatar: const Icon(Icons.notifications_active_outlined,
                     size: 16, color: NimexxColors.warning),
-                label: const Text('Widget & Pengingat',
-                    style: TextStyle(color: Colors.white, fontSize: 12)),
+                label: Text(
+                    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+                        ? 'Pengingat Rilis'
+                        : 'Widget & Pengingat',
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
                 backgroundColor: NimexxColors.surface,
                 side: const BorderSide(color: NimexxColors.borderSubtle),
                 onPressed: () async {
                   final today = await ScheduleReminderService.instance
                       .syncTodayWidgetAndReminders();
                   if (!mounted) return;
+                  final isIos =
+                      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
                         today.isEmpty
-                            ? 'Widget Home diperbarui (belum ada rilis favorit hari ini).'
-                            : 'Widget Home disinkronkan (${today.length} anime hari ini).',
+                            ? (isIos
+                                ? 'Pengingat jadwal diperbarui (belum ada rilis favorit hari ini).'
+                                : 'Widget Home diperbarui (belum ada rilis favorit hari ini).')
+                            : (isIos
+                                ? 'Pengingat rilis disinkronkan (${today.length} anime hari ini).'
+                                : 'Widget Home disinkronkan (${today.length} anime hari ini).'),
                       ),
                     ),
                   );

@@ -4,6 +4,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
+import '../model/ongoing_anime.dart';
+import '../model/release_schedule.dart';
 import 'anime_service.dart';
 import 'device_platform_service.dart';
 import 'favorite_service.dart';
@@ -98,24 +100,31 @@ class ScheduleReminderService {
     }
   }
 
+  static String _normalizeSlug(String raw) =>
+      raw.trim().toLowerCase().replaceAll(RegExp(r'^/+|/+$'), '');
+
   /// Schedules up to 7 recurring weekly local notifications (one per airing weekday
   /// matching the user's favorites) so iOS alerts fire even when force-closed/offline.
   Future<int> scheduleWeeklyFavoriteReminders({
-    required List<dynamic> schedule,
+    required List<ReleaseSchedule> schedule,
     required Set<String> favoriteSlugs,
     FlutterLocalNotificationsPlugin? pluginOverride,
   }) async {
     if (kIsWeb) return 0;
     await cancelWeeklyFavoriteReminders(pluginOverride: pluginOverride);
-    if (!isReminderEnabled || favoriteSlugs.isEmpty) return 0;
+    final normalizedFavs = favoriteSlugs
+        .map(_normalizeSlug)
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    if (!isReminderEnabled || normalizedFavs.isEmpty) return 0;
 
     final byWeekday = <int, List<String>>{};
     for (final item in schedule) {
-      final weekday = weekdayFromIndonesian((item.updatedDay ?? '').toString());
+      final weekday = weekdayFromIndonesian(item.updatedDay);
       if (weekday == null) continue;
-      final slug = (item.endpoint ?? '').toString().trim().toLowerCase();
-      final title = (item.title ?? '').toString().trim();
-      if (title.isEmpty || !favoriteSlugs.contains(slug)) continue;
+      final slug = _normalizeSlug(item.endpoint);
+      final title = item.title.trim();
+      if (title.isEmpty || !normalizedFavs.contains(slug)) continue;
       byWeekday.putIfAbsent(weekday, () => <String>[]).add(title);
     }
 
@@ -159,21 +168,26 @@ class ScheduleReminderService {
     return scheduledCount;
   }
 
-  /// Checks `/ongoing` for newer episode numbers compared to the Hive baseline
+  /// Checks `/ongoing` for newer episode labels compared to the Hive baseline
   /// and notifies the user locally (used by iOS BGAppRefreshTask & foreground sync).
   Future<List<String>> checkOngoingUpdatesAndNotify({
     FlutterLocalNotificationsPlugin? pluginOverride,
+    List<OngoingAnime>? ongoingOverride,
+    List<Map<String, dynamic>>? favoritesOverride,
   }) async {
     if (kIsWeb || !isReminderEnabled) return const [];
     try {
-      final results = await Future.wait([
-        AnimeService().fetchOngoingAnime(),
-        FavoriteService.getFavorites(),
-      ]);
-      final ongoing = results[0] as List<dynamic>;
-      final favorites = results[1] as List<Map<String, dynamic>>;
+      final List<OngoingAnime> ongoing;
+      final List<Map<String, dynamic>> favorites;
+      if (ongoingOverride != null && favoritesOverride != null) {
+        ongoing = ongoingOverride;
+        favorites = favoritesOverride;
+      } else {
+        ongoing = ongoingOverride ?? await AnimeService().fetchOngoingAnime();
+        favorites = favoritesOverride ?? await FavoriteService.getFavorites();
+      }
       final favSlugs = favorites
-          .map((e) => (e['endpoint'] ?? '').toString().trim().toLowerCase())
+          .map((e) => _normalizeSlug((e['endpoint'] ?? '').toString()))
           .where((s) => s.isNotEmpty)
           .toSet();
 
@@ -182,7 +196,7 @@ class ScheduleReminderService {
       if (rawCached is Map) {
         rawCached.forEach((k, v) {
           if (k != null && v != null) {
-            previousMap[k.toString()] = v.toString();
+            previousMap[_normalizeSlug(k.toString())] = v.toString();
           }
         });
       }
@@ -191,9 +205,9 @@ class ScheduleReminderService {
       final newReleases = <({String title, String endpoint, String episode})>[];
 
       for (final item in ongoing) {
-        final slug = (item.endpoint ?? '').toString().trim().toLowerCase();
-        final title = (item.title ?? '').toString().trim();
-        final ep = (item.currentEpisode ?? '').toString().trim();
+        final slug = _normalizeSlug(item.endpoint);
+        final title = item.title.trim();
+        final ep = item.totalEpisode.trim();
         if (slug.isEmpty || title.isEmpty || ep.isEmpty) continue;
 
         final prevEp = previousMap[slug];
@@ -263,15 +277,10 @@ class ScheduleReminderService {
     if (kIsWeb) return const [];
     try {
       final todayName = indonesianWeekday(DateTime.now()).toLowerCase();
-      final results = await Future.wait([
-        AnimeService().fetchSchedule(),
-        FavoriteService.getFavorites(),
-      ]);
-
-      final schedule = results[0] as List<dynamic>;
-      final favorites = results[1] as List<Map<String, dynamic>>;
+      final schedule = await AnimeService().fetchSchedule();
+      final favorites = await FavoriteService.getFavorites();
       final favSlugs = favorites
-          .map((e) => (e['endpoint'] ?? '').toString().trim().toLowerCase())
+          .map((e) => _normalizeSlug((e['endpoint'] ?? '').toString()))
           .where((s) => s.isNotEmpty)
           .toSet();
 
@@ -282,7 +291,7 @@ class ScheduleReminderService {
         final dayStr = item.updatedDay.toLowerCase();
         if (!dayStr.contains(todayName)) continue;
         final title = item.title.trim();
-        final slug = item.endpoint.trim().toLowerCase();
+        final slug = _normalizeSlug(item.endpoint);
         if (title.isEmpty) continue;
         todayAll.add(title);
         if (favSlugs.contains(slug)) {
@@ -307,6 +316,10 @@ class ScheduleReminderService {
         schedule: schedule,
         favoriteSlugs: favSlugs,
       );
+
+      // Seed or check /ongoing baseline immediately so the first iOS background
+      // wake can alert right away when a new episode drops.
+      await checkOngoingUpdatesAndNotify(favoritesOverride: favorites);
 
       if (isReminderEnabled && todayFavs.isNotEmpty) {
         final now = DateTime.now();
