@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import LocalAuthentication
+import MediaPlayer
 import UIKit
 import UserNotifications
 
@@ -12,12 +13,16 @@ import UserNotifications
   private var platformChannel: FlutterMethodChannel?
   private var pendingDeepLinkUri: String?
   private var initialScreenBrightness: CGFloat?
+  private var currentIsPlaying = false
+  private var hiddenVolumeView: MPVolumeView?
+  private var isRemoteCommandsRegistered = false
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
+    configurePlaybackAudioSession()
 
     if let url = launchOptions?[.url] as? URL,
        url.scheme?.lowercased() == "nimexx" {
@@ -76,6 +81,7 @@ import UserNotifications
       binaryMessenger: messenger
     )
     platformChannel = pChannel
+    setupRemoteCommandCenter()
     pChannel.setMethodCallHandler { [weak self] call, result in
       guard let self = self else {
         result(FlutterMethodNotImplemented)
@@ -106,8 +112,9 @@ import UserNotifications
       case "getMediaVolume":
         result(Double(AVAudioSession.sharedInstance().outputVolume))
       case "setMediaVolume":
-        // iOS does not provide a public API to override hardware media volume directly.
-        result(false)
+        let args = call.arguments as? [String: Any]
+        let value = args?["value"] as? Double ?? 0.5
+        self.setSystemMediaVolume(value, result: result)
       case "hasAudioPermission":
         result(AVAudioSession.sharedInstance().recordPermission == .granted)
       case "requestAudioPermission":
@@ -131,7 +138,27 @@ import UserNotifications
             result(success)
           }
         }
-      case "updateMediaNotification", "clearMediaNotification", "updateScheduleWidget":
+      case "updateMediaNotification":
+        let args = call.arguments as? [String: Any]
+        let title = (args?["title"] as? String) ?? "Nimexx"
+        let subtitle = (args?["subtitle"] as? String) ?? ""
+        let isPlaying = (args?["isPlaying"] as? Bool) ?? false
+        let hasNext = (args?["hasNext"] as? Bool) ?? false
+        self.currentIsPlaying = isPlaying
+        self.configurePlaybackAudioSession()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+          MPMediaItemPropertyTitle: title,
+          MPMediaItemPropertyArtist: subtitle,
+          MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+        ]
+        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = hasNext
+        result(true)
+      case "clearMediaNotification":
+        self.currentIsPlaying = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = false
+        result(true)
+      case "updateScheduleWidget":
         result(true)
       case "consumePendingLaunchPayload":
         var payload: [String: Any] = [:]
@@ -142,6 +169,79 @@ import UserNotifications
         result(payload)
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func configurePlaybackAudioSession() {
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(
+      .playback,
+      mode: .moviePlayback,
+      options: [.allowAirPlay, .allowBluetoothA2DP]
+    )
+    try? session.setActive(true)
+  }
+
+  private func setupRemoteCommandCenter() {
+    guard !isRemoteCommandsRegistered else { return }
+    isRemoteCommandsRegistered = true
+    UIApplication.shared.beginReceivingRemoteControlEvents()
+
+    let center = MPRemoteCommandCenter.shared()
+    center.playCommand.isEnabled = true
+    center.pauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.isEnabled = true
+    center.nextTrackCommand.isEnabled = false
+
+    center.playCommand.addTarget { [weak self] _ in
+      guard let self = self else { return .commandFailed }
+      if !self.currentIsPlaying {
+        self.platformChannel?.invokeMethod("onMediaAction", arguments: "play_pause")
+      }
+      return .success
+    }
+    center.pauseCommand.addTarget { [weak self] _ in
+      guard let self = self else { return .commandFailed }
+      if self.currentIsPlaying {
+        self.platformChannel?.invokeMethod("onMediaAction", arguments: "play_pause")
+      }
+      return .success
+    }
+    center.togglePlayPauseCommand.addTarget { [weak self] _ in
+      self?.platformChannel?.invokeMethod("onMediaAction", arguments: "play_pause")
+      return .success
+    }
+    center.nextTrackCommand.addTarget { [weak self] _ in
+      self?.platformChannel?.invokeMethod("onMediaAction", arguments: "next")
+      return .success
+    }
+  }
+
+  private func setSystemMediaVolume(_ value: Double, result: @escaping FlutterResult) {
+    let clamped = Float(min(max(value, 0.0), 1.0))
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        result(false)
+        return
+      }
+      if self.hiddenVolumeView == nil {
+        let volumeView = MPVolumeView(
+          frame: CGRect(x: -1000, y: -1000, width: 1, height: 1)
+        )
+        volumeView.alpha = 0.01
+        volumeView.isUserInteractionEnabled = false
+        self.window?.addSubview(volumeView)
+        self.hiddenVolumeView = volumeView
+      }
+      if let slider = self.hiddenVolumeView?.subviews.first(where: { $0 is UISlider })
+        as? UISlider
+      {
+        slider.value = clamped
+        slider.sendActions(for: .valueChanged)
+        result(true)
+      } else {
+        result(false)
       }
     }
   }
