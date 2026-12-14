@@ -1,11 +1,14 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../firebase_options.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  // TODO(ios-appstore): If distributed on the App Store alongside Google Sign-In,
+  // Apple Guideline 4.8 requires adding Sign in with Apple (sign_in_with_apple).
   final GoogleSignIn? _googleSignIn = kIsWeb
       ? null
       : GoogleSignIn(
@@ -62,6 +65,18 @@ class AuthService {
 
       await userCredential.user?.sendEmailVerification();
       await _createOrUpdateUser(userCredential.user!);
+      await _auth.signOut();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      return _getFirebaseErrorMessage(e);
+    } catch (e) {
+      return "Terjadi kesalahan: $e";
+    }
+  }
+
+  Future<String?> sendPasswordReset(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email.trim());
       return null;
     } on FirebaseAuthException catch (e) {
       return _getFirebaseErrorMessage(e);
@@ -109,6 +124,11 @@ class AuthService {
     } on FirebaseAuthException catch (e) {
       lastAuthError = e.message ?? e.code;
       rethrow;
+    } on PlatformException catch (e) {
+      final msg = (e.message ?? '').trim();
+      lastAuthError = msg.isNotEmpty ? '${e.code}: $msg' : e.code;
+      debugPrint('❌ Google Sign-In PlatformException: $lastAuthError');
+      return null;
     } catch (e) {
       lastAuthError = e.toString();
       debugPrint('❌ Google Sign-In error: $e');
@@ -300,6 +320,8 @@ class AuthService {
     switch (e.code) {
       case 'invalid-email':
         return "Format email salah.";
+      case 'invalid-credential':
+        return "Email atau password salah.";
       case 'user-disabled':
         return "Akun ini dinonaktifkan.";
       case 'user-not-found':
@@ -310,6 +332,10 @@ class AuthService {
         return "Email sudah digunakan.";
       case 'weak-password':
         return "Password terlalu lemah.";
+      case 'too-many-requests':
+        return "Terlalu banyak percobaan. Coba beberapa saat lagi.";
+      case 'network-request-failed':
+        return "Koneksi internet bermasalah.";
       default:
         return e.message ?? "Terjadi kesalahan autentikasi.";
     }
