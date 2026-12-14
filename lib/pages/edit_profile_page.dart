@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../service/app_lock_service.dart';
 import '../service/cloudinary_service.dart';
 
 class EditProfilePage extends StatefulWidget {
@@ -63,14 +64,24 @@ class _EditProfilePageState extends State<EditProfilePage> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
+    AppLockService.instance.suppressAutoLockFor(const Duration(seconds: 120));
+    XFile? pickedFile;
+    try {
+      pickedFile = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 70,
+      );
+    } finally {
+      AppLockService.instance.clearLockSuppression();
+    }
 
-    if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
+    final selected = pickedFile;
+    if (selected != null) {
+      final bytes = await selected.readAsBytes();
       if (!mounted) return;
       setState(() {
         _imageBytes = bytes;
-        _imageFilename = pickedFile.name;
+        _imageFilename = selected.name;
       });
     }
   }

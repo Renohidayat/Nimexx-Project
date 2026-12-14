@@ -40,6 +40,7 @@ import 'pages/profile_page.dart';
 import 'pages/watch_party_page.dart';
 import 'service/analytics_service.dart';
 import 'service/app_lock_service.dart';
+import 'service/favorite_service.dart';
 import 'service/schedule_reminder_service.dart';
 import 'pages/public_profile_page.dart';
 import 'pages/release_schedule_page.dart';
@@ -108,6 +109,9 @@ Future<void> _initPostLaunchServices() async {
       TelemetryService.recordError(e, st, context: 'messaging_init'),
     );
   }
+  FavoriteService.onFavoritesChanged = () {
+    ScheduleReminderService.instance.scheduleDebouncedSync();
+  };
   unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
 }
 
