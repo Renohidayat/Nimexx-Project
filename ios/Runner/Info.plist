@@ -65,7 +65,12 @@
 	<array>
 		<string>audio</string>
 		<string>fetch</string>
+		<string>processing</string>
 		<string>remote-notification</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>id.nimexx.app.refresh</string>
 	</array>
 
 	<!-- Deep link nimexx:// & Google Sign-In GIDClientID / REVERSED_CLIENT_ID -->

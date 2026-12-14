@@ -15,6 +15,7 @@ import '../pages/episode_page.dart';
 import '../pages/private_chat_page.dart';
 import 'device_platform_service.dart';
 import 'remote_config_service.dart';
+import 'schedule_reminder_service.dart';
 import 'watch_party_service.dart';
 
 @pragma('vm:entry-point')
@@ -215,6 +216,10 @@ class MessagingService {
       DevicePlatformService.instance.onDeepLinkReceived = (uri) {
         _dispatchDeepLinkUri(uri);
       };
+      DevicePlatformService.instance.onBackgroundRefreshRequested = () {
+        unawaited(ScheduleReminderService.instance.checkOngoingUpdatesAndNotify());
+        unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
+      };
 
       try {
         final launchPayload =
@@ -314,8 +319,15 @@ class MessagingService {
     }
   }
 
+  static const String _webVapidKey = String.fromEnvironment(
+    'FIREBASE_WEB_VAPID_KEY',
+  );
+
   static Future<void> syncUserFcmToken() async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      await _syncWebPushToken();
+      return;
+    }
     await ensureAnimeUpdatesSubscription();
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -323,6 +335,33 @@ class MessagingService {
       final token = await _firebaseMessaging.getToken();
       if (token != null && token.isNotEmpty) {
         await _persistTokenForCurrentUser(token);
+      }
+    } catch (_) {}
+  }
+
+  /// Syncs Web/Safari iOS 16.4+ PWA push token when `FIREBASE_WEB_VAPID_KEY` is configured.
+  static Future<void> _syncWebPushToken() async {
+    if (_webVapidKey.trim().isEmpty) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final settings = await _firebaseMessaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        return;
+      }
+      final token = await _firebaseMessaging.getToken(
+        vapidKey: _webVapidKey.trim(),
+      );
+      if (token != null && token.isNotEmpty) {
+        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+          'webFcmToken': token,
+          'webFcmUpdatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       }
     } catch (_) {}
   }
@@ -610,7 +649,7 @@ class MessagingService {
             .trim();
 
     final Uint8List? imageBytes = await _downloadImageBytes(thumbUrl);
-    final StyleInformation? styleInfo = imageBytes != null
+    final StyleInformation styleInfo = imageBytes != null
         ? BigPictureStyleInformation(
             ByteArrayAndroidBitmap(imageBytes),
             largeIcon: ByteArrayAndroidBitmap(imageBytes),

@@ -13,6 +13,7 @@ class DevicePlatformService {
 
   VoidCallback? onMediaPlayPauseAction;
   VoidCallback? onMediaNextAction;
+  VoidCallback? onBackgroundRefreshRequested;
   void Function(Map<String, dynamic> extras)? onNotificationExtrasReceived;
   void Function(String deepLink)? onDeepLinkReceived;
 
@@ -38,6 +39,8 @@ class DevicePlatformService {
       if (uri.isNotEmpty) {
         onDeepLinkReceived?.call(uri);
       }
+    } else if (call.method == 'onBackgroundRefresh') {
+      onBackgroundRefreshRequested?.call();
     }
   }
 
