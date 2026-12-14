@@ -1,10 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../service/auth_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'privacy_policy_page.dart';
 
 class WelcomeAndLoginAndroidPage extends StatefulWidget {
-  const WelcomeAndLoginAndroidPage({super.key});
+  const WelcomeAndLoginAndroidPage({
+    super.key,
+    this.authService,
+    this.initialShowLogin = false,
+  });
+
+  final AuthService? authService;
+  final bool initialShowLogin;
 
   @override
   State<WelcomeAndLoginAndroidPage> createState() =>
@@ -28,10 +36,20 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
   late Animation<double> _textOpacity;
   late Animation<Offset> _textOffset;
   bool _showOnboarding = false;
-  bool _showLogin = false;
+  late bool _showLogin = widget.initialShowLogin;
   bool _hasStartedOnboarding = false;
 
-  final _authService = AuthService();
+  late final AuthService _authService = widget.authService ?? AuthService();
+
+  final _formKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  bool _isLoading = false;
+  bool _isRegisterMode = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  String? _statusMessage;
 
   final List<Map<String, dynamic>> onboardingData = [
     {
@@ -165,6 +183,9 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
     _welcomeController.dispose();
     _onboardingAnimController.dispose();
     _pageController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -420,133 +441,490 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
     );
   }
 
+  InputDecoration _authInputDecoration({
+    required String label,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(color: Color(0xFFA6ADBB), fontSize: 14),
+      prefixIcon: Icon(icon, color: const Color(0xFFA6ADBB), size: 20),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: const Color(0xFF1B202E),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFF272E42)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFF272E42)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFD93829), width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.redAccent),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
+      ),
+    );
+  }
+
+  Future<void> _handleEmailAuth() async {
+    if (_isLoading) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isLoading = true;
+      _statusMessage = null;
+    });
+
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    try {
+      if (_isRegisterMode) {
+        final err = await _authService.registerWithEmail(
+          email: email,
+          password: password,
+        );
+        if (!mounted) return;
+        if (err == null) {
+          setState(() {
+            _isRegisterMode = false;
+            _passwordController.clear();
+            _confirmPasswordController.clear();
+            _statusMessage =
+                'Akun dibuat. Cek email ($email) untuk verifikasi sebelum login.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Link verifikasi dikirim ke email Anda'),
+            ),
+          );
+        } else {
+          setState(() => _statusMessage = err);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(err)),
+          );
+        }
+      } else {
+        final err = await _authService.loginWithEmail(
+          email: email,
+          password: password,
+        );
+        if (!mounted) return;
+        if (err == null) {
+          Navigator.pushNamedAndRemoveUntil(context, '/', (route) => false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Login berhasil')),
+          );
+        } else {
+          setState(() => _statusMessage = err);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(err)),
+          );
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handlePasswordReset() async {
+    if (_isLoading) return;
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Masukkan email terlebih dahulu untuk reset password'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final err = await _authService.sendPasswordReset(email);
+      if (!mounted) return;
+      final msg =
+          err ?? 'Link reset password telah dikirim ke $email.';
+      setState(() => _statusMessage = msg);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isLoading = true;
+      _statusMessage = null;
+    });
+
+    dynamic user;
+    String? errMsg;
+    try {
+      user = await _authService.signInWithGoogle();
+      errMsg = _authService.lastAuthError;
+    } catch (e) {
+      errMsg = _authService.lastAuthError ?? e.toString();
+    }
+
+    try {
+      if (!mounted) return;
+      if (user != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+
+        final isBanned = userDoc.data()?['isBanned'] == true;
+
+        if (isBanned) {
+          await _authService.signOut();
+          if (!mounted) return;
+
+          showDialog(
+            context: context,
+            builder: (_) => AlertDialog(
+              backgroundColor: const Color(0xFF1B202E),
+              title: const Text(
+                'Akun Diblokir',
+                style: TextStyle(color: Color(0xFFF4F5F7)),
+              ),
+              content: const Text(
+                'Akun Anda telah diblokir oleh admin.',
+                style: TextStyle(color: Color(0xFFA6ADBB)),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
+
+        if (!mounted) return;
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/',
+          (route) => false,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login berhasil')),
+        );
+      } else {
+        final baseText = (errMsg != null && errMsg.trim().isNotEmpty)
+            ? 'Login gagal: $errMsg'
+            : 'Login dibatalkan atau gagal';
+        final text = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+            ? '$baseText. Anda juga dapat masuk dengan Email & Password.'
+            : baseText;
+        setState(() => _statusMessage = text);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(text)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Widget _buildLoginPage() {
     return SafeArea(
-      child: Column(
-        children: [
-          const Spacer(flex: 2),
-          const Text(
-            'Login',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: ElevatedButton(
-              onPressed: () async {
-                dynamic user;
-                String? errMsg;
-                try {
-                  user = await _authService.signInWithGoogle();
-                  errMsg = _authService.lastAuthError;
-                } catch (e) {
-                  errMsg = _authService.lastAuthError ?? e.toString();
-                }
-                if (!mounted) return;
-                if (user != null) {
-                  final userDoc =
-                      await FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(user.uid)
-                          .get();
-
-                  final isBanned = userDoc.data()?['isBanned'] == true;
-
-                  if (isBanned) {
-                    await _authService.signOut();
-                    if (!mounted) return;
-
-                    showDialog(
-                      context: context,
-                      builder:
-                          (_) => AlertDialog(
-                            backgroundColor: const Color(0xFF1B202E),
-                            title: const Text(
-                              'Akun Diblokir',
-                              style: TextStyle(color: Color(0xFFF4F5F7)),
-                            ),
-                            content: const Text(
-                              'Akun Anda telah diblokir oleh admin.',
-                              style: TextStyle(color: Color(0xFFA6ADBB)),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.of(context).pop(),
-                                child: const Text('OK'),
-                              ),
-                            ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 40).clamp(0.0, double.infinity),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const SizedBox(height: 12),
+                  Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _isRegisterMode ? 'Daftar Akun' : 'Login',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
                           ),
-                    );
-                    return;
-                  }
-
-                  if (!mounted) return;
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    '/',
-                    (route) => false,
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Login berhasil')),
-                  );
-                } else {
-                  final text = (errMsg != null && errMsg.trim().isNotEmpty)
-                      ? 'Login gagal: $errMsg'
-                      : 'Login dibatalkan atau gagal';
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(text)),
-                  );
-                }
-              },
-
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD93829),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                minimumSize: const Size.fromHeight(50),
-              ),
-              child: const Text(
-                'Masuk dengan Google',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _isRegisterMode
+                              ? 'Buat akun Nimexx dengan email aktif Anda'
+                              : 'Masuk untuk sinkronisasi riwayat & favorit anime',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFFA6ADBB),
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        if (_statusMessage != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1B202E),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF272E42)),
+                            ),
+                            child: Text(
+                              _statusMessage!,
+                              style: const TextStyle(
+                                color: Color(0xFFF4F5F7),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        TextFormField(
+                          controller: _emailController,
+                          enabled: !_isLoading,
+                          keyboardType: TextInputType.emailAddress,
+                          autocorrect: false,
+                          style: const TextStyle(color: Color(0xFFF4F5F7)),
+                          decoration: _authInputDecoration(
+                            label: 'Email',
+                            icon: Icons.email_outlined,
+                          ),
+                          validator: (value) {
+                            final v = value?.trim() ?? '';
+                            if (v.isEmpty) return 'Email wajib diisi';
+                            if (!v.contains('@') || !v.contains('.')) {
+                              return 'Format email tidak valid';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _passwordController,
+                          enabled: !_isLoading,
+                          obscureText: _obscurePassword,
+                          style: const TextStyle(color: Color(0xFFF4F5F7)),
+                          decoration: _authInputDecoration(
+                            label: 'Password',
+                            icon: Icons.lock_outline,
+                            suffixIcon: IconButton(
+                              onPressed: () {
+                                setState(() => _obscurePassword = !_obscurePassword);
+                              },
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                color: const Color(0xFFA6ADBB),
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                          validator: (value) {
+                            final v = value ?? '';
+                            if (v.isEmpty) return 'Password wajib diisi';
+                            if (v.length < 6) {
+                              return 'Password minimal 6 karakter';
+                            }
+                            return null;
+                          },
+                        ),
+                        if (_isRegisterMode) ...[
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _confirmPasswordController,
+                            enabled: !_isLoading,
+                            obscureText: _obscureConfirmPassword,
+                            style: const TextStyle(color: Color(0xFFF4F5F7)),
+                            decoration: _authInputDecoration(
+                              label: 'Konfirmasi Password',
+                              icon: Icons.lock_reset_outlined,
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(
+                                    () => _obscureConfirmPassword =
+                                        !_obscureConfirmPassword,
+                                  );
+                                },
+                                icon: Icon(
+                                  _obscureConfirmPassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  color: const Color(0xFFA6ADBB),
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if ((value ?? '') != _passwordController.text) {
+                                return 'Konfirmasi password tidak cocok';
+                              }
+                              return null;
+                            },
+                          ),
+                        ] else ...[
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _isLoading ? null : _handlePasswordReset,
+                              child: const Text(
+                                'Lupa password?',
+                                style: TextStyle(
+                                  color: Color(0xFFA6ADBB),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_isRegisterMode) const SizedBox(height: 18),
+                        ElevatedButton(
+                          onPressed: _isLoading ? null : _handleEmailAuth,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFD93829),
+                            disabledBackgroundColor:
+                                const Color(0xFFD93829).withValues(alpha: 0.5),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            minimumSize: const Size.fromHeight(50),
+                          ),
+                          child: _isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  _isRegisterMode
+                                      ? 'Daftar dengan Email'
+                                      : 'Masuk dengan Email',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: _isLoading
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _isRegisterMode = !_isRegisterMode;
+                                    _statusMessage = null;
+                                    _formKey.currentState?.reset();
+                                  });
+                                },
+                          child: Text(
+                            _isRegisterMode
+                                ? 'Sudah punya akun? Masuk'
+                                : 'Belum punya akun? Daftar',
+                            style: const TextStyle(color: Color(0xFFF4F5F7)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Row(
+                          children: [
+                            Expanded(
+                              child: Divider(color: Color(0xFF272E42)),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'atau',
+                                style: TextStyle(
+                                  color: Color(0xFFA6ADBB),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Divider(color: Color(0xFF272E42)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
+                          onPressed: _isLoading ? null : _handleGoogleSignIn,
+                          icon: const Icon(Icons.login, size: 18),
+                          label: const Text(
+                            'Masuk dengan Google',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: const Color(0xFF1B202E),
+                            side: const BorderSide(color: Color(0xFF272E42)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            minimumSize: const Size.fromHeight(50),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    children: [
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Dengan masuk, Anda menyetujui Kebijakan Privasi',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFFA6ADBB), fontSize: 13),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PrivacyPolicyPage(),
+                            ),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFF4F5F7),
+                          side: const BorderSide(color: Color(0xFF272E42)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Kebijakan Privasi'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ),
-          const Spacer(flex: 3),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24),
-            child: Text(
-              'Dengan masuk, Anda menyetujui Kebijakan Privasi',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Color(0xFFA6ADBB), fontSize: 13),
-            ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const PrivacyPolicyPage()),
-              );
-            },
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFF4F5F7),
-              side: const BorderSide(color: Color(0xFF272E42)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: const Text('Kebijakan Privasi'),
-          ),
-          const SizedBox(height: 20),
-        ],
+          );
+        },
       ),
     );
   }

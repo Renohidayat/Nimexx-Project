@@ -180,6 +180,18 @@ class WatchPartyVoiceService extends ChangeNotifier {
             forceHandleAudioRouting: true,
           ),
         );
+      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await Helper.setAppleAudioConfiguration(
+          AppleAudioConfiguration(
+            appleAudioCategory: AppleAudioCategory.playAndRecord,
+            appleAudioCategoryOptions: {
+              AppleAudioCategoryOption.mixWithOthers,
+              AppleAudioCategoryOption.defaultToSpeaker,
+              AppleAudioCategoryOption.allowBluetooth,
+            },
+            appleAudioMode: AppleAudioMode.voiceChat,
+          ),
+        );
       }
 
       _localStream = await navigator.mediaDevices.getUserMedia({
@@ -638,6 +650,19 @@ class WatchPartyVoiceService extends ChangeNotifier {
       try {
         await Helper.clearAndroidCommunicationDevice();
         await Helper.setAndroidAudioConfiguration(AndroidAudioConfiguration.media);
+      } catch (_) {}
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        await Helper.setAppleAudioConfiguration(
+          AppleAudioConfiguration(
+            appleAudioCategory: AppleAudioCategory.playback,
+            appleAudioCategoryOptions: {
+              AppleAudioCategoryOption.allowAirPlay,
+              AppleAudioCategoryOption.allowBluetoothA2DP,
+            },
+            appleAudioMode: AppleAudioMode.moviePlayback,
+          ),
+        );
       } catch (_) {}
     }
 
