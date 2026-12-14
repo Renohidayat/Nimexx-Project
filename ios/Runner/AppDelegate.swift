@@ -298,12 +298,20 @@ import UserNotifications
 
   private func resolveAppStorageDir() -> String? {
     let fm = FileManager.default
-    guard let baseUrl = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+    guard var baseUrl = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
       return nil
     }
     if !fm.fileExists(atPath: baseUrl.path) {
       try? fm.createDirectory(at: baseUrl, withIntermediateDirectories: true)
     }
+    var offlineUrl = baseUrl.appendingPathComponent("nimexx_offline", isDirectory: true)
+    if !fm.fileExists(atPath: offlineUrl.path) {
+      try? fm.createDirectory(at: offlineUrl, withIntermediateDirectories: true)
+    }
+    var excludeValues = URLResourceValues()
+    excludeValues.isExcludedFromBackup = true
+    try? baseUrl.setResourceValues(excludeValues)
+    try? offlineUrl.setResourceValues(excludeValues)
     return baseUrl.path
   }
 }
