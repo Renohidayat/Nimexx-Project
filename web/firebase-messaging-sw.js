@@ -26,3 +26,38 @@ firebase.initializeApp({
 const messaging = firebase.messaging();
 
 // Your own code goes below this line. FlutterFire CLI does not touch it.
+messaging.onBackgroundMessage((payload) => {
+  const data = payload.data || {};
+  if (data.type === 'global_chat') return;
+
+  const title = (payload.notification && payload.notification.title) || data.title || 'Nimexx';
+  const body = (payload.notification && payload.notification.body) || data.body || 'Ada update anime terbaru!';
+  const icon = (payload.notification && payload.notification.icon) || 'icons/Icon-192.png';
+
+  return self.registration.showNotification(title, {
+    body,
+    icon,
+    badge: 'icons/Icon-192.png',
+    data,
+  });
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = (event.notification && event.notification.data) || {};
+  const targetUrl = data.url || '/';
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+      return null;
+    })
+  );
+});

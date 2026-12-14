@@ -2,18 +2,23 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 import 'anime_service.dart';
 import 'device_platform_service.dart';
 import 'favorite_service.dart';
 
 /// Synchronizes today's airing favorite anime with the Android Home Screen Widget
-/// and manages personal release reminder alerts.
+/// and manages personal release reminder alerts (including offline weekly iOS alerts).
 class ScheduleReminderService {
   ScheduleReminderService._();
   static final ScheduleReminderService instance = ScheduleReminderService._();
 
   static const String _reminderEnabledKey = 'pref_release_reminder_v1';
   static const String _notifiedTodayKey = 'pref_release_notified_day_v1';
+  static const String _seenOngoingEpsKey = 'pref_last_seen_ongoing_eps_v1';
+  static const int _weeklyReminderBaseId = 8800;
+  static bool _tzInitialized = false;
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -22,6 +27,221 @@ class ScheduleReminderService {
 
   Future<void> setReminderEnabled(bool enabled) async {
     await _box?.put(_reminderEnabledKey, enabled);
+    if (!enabled) {
+      await cancelWeeklyFavoriteReminders();
+    }
+  }
+
+  static void _ensureTimeZonesInitialized() {
+    if (_tzInitialized) return;
+    tz_data.initializeTimeZones();
+    try {
+      tz.setLocalLocation(tz.getLocation('Asia/Jakarta'));
+    } catch (_) {
+      tz.setLocalLocation(tz.UTC);
+    }
+    _tzInitialized = true;
+  }
+
+  /// Maps an Indonesian weekday label (e.g. "Senin") to Dart's weekday (1..7).
+  @visibleForTesting
+  static int? weekdayFromIndonesian(String rawDay) {
+    final lower = rawDay.trim().toLowerCase();
+    const mapping = <String, int>{
+      'senin': DateTime.monday,
+      'selasa': DateTime.tuesday,
+      'rabu': DateTime.wednesday,
+      'kamis': DateTime.thursday,
+      'jumat': DateTime.friday,
+      'sabtu': DateTime.saturday,
+      'minggu': DateTime.sunday,
+    };
+    for (final entry in mapping.entries) {
+      if (lower.contains(entry.key)) return entry.value;
+    }
+    return null;
+  }
+
+  /// Computes the next future local [tz.TZDateTime] for [weekday] at [hour]:[minute].
+  @visibleForTesting
+  static tz.TZDateTime nextWeekdayDateTime(
+    int weekday, {
+    int hour = 9,
+    int minute = 0,
+    tz.TZDateTime? from,
+  }) {
+    _ensureTimeZonesInitialized();
+    final now = from ?? tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      minute,
+    );
+    while (scheduled.weekday != weekday || !scheduled.isAfter(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+
+  Future<void> cancelWeeklyFavoriteReminders({
+    FlutterLocalNotificationsPlugin? pluginOverride,
+  }) async {
+    if (kIsWeb) return;
+    final plugin = pluginOverride ?? FlutterLocalNotificationsPlugin();
+    for (var weekday = DateTime.monday; weekday <= DateTime.sunday; weekday++) {
+      try {
+        await plugin.cancel(id: _weeklyReminderBaseId + weekday);
+      } catch (_) {}
+    }
+  }
+
+  /// Schedules up to 7 recurring weekly local notifications (one per airing weekday
+  /// matching the user's favorites) so iOS alerts fire even when force-closed/offline.
+  Future<int> scheduleWeeklyFavoriteReminders({
+    required List<dynamic> schedule,
+    required Set<String> favoriteSlugs,
+    FlutterLocalNotificationsPlugin? pluginOverride,
+  }) async {
+    if (kIsWeb) return 0;
+    await cancelWeeklyFavoriteReminders(pluginOverride: pluginOverride);
+    if (!isReminderEnabled || favoriteSlugs.isEmpty) return 0;
+
+    final byWeekday = <int, List<String>>{};
+    for (final item in schedule) {
+      final weekday = weekdayFromIndonesian((item.updatedDay ?? '').toString());
+      if (weekday == null) continue;
+      final slug = (item.endpoint ?? '').toString().trim().toLowerCase();
+      final title = (item.title ?? '').toString().trim();
+      if (title.isEmpty || !favoriteSlugs.contains(slug)) continue;
+      byWeekday.putIfAbsent(weekday, () => <String>[]).add(title);
+    }
+
+    if (byWeekday.isEmpty) return 0;
+    final plugin = pluginOverride ?? FlutterLocalNotificationsPlugin();
+    var scheduledCount = 0;
+
+    for (final entry in byWeekday.entries) {
+      final nextDate = nextWeekdayDateTime(entry.key);
+      final titles = entry.value.take(3).join(', ');
+      try {
+        await plugin.zonedSchedule(
+          id: _weeklyReminderBaseId + entry.key,
+          title: 'Jadwal Anime Favoritmu Hari Ini!',
+          body: titles,
+          scheduledDate: nextDate,
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              'nimexx_channel_premium_v1',
+              'Anime Updates',
+              icon: '@drawable/ic_notification',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+            iOS: DarwinNotificationDetails(
+              presentAlert: true,
+              presentBadge: true,
+              presentSound: true,
+            ),
+          ),
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          payload: jsonEncode({
+            'type': 'schedule_reminder',
+            'openRoute': '/schedule',
+          }),
+        );
+        scheduledCount++;
+      } catch (_) {}
+    }
+    return scheduledCount;
+  }
+
+  /// Checks `/ongoing` for newer episode numbers compared to the Hive baseline
+  /// and notifies the user locally (used by iOS BGAppRefreshTask & foreground sync).
+  Future<List<String>> checkOngoingUpdatesAndNotify({
+    FlutterLocalNotificationsPlugin? pluginOverride,
+  }) async {
+    if (kIsWeb || !isReminderEnabled) return const [];
+    try {
+      final results = await Future.wait([
+        AnimeService().fetchOngoingAnime(),
+        FavoriteService.getFavorites(),
+      ]);
+      final ongoing = results[0] as List<dynamic>;
+      final favorites = results[1] as List<Map<String, dynamic>>;
+      final favSlugs = favorites
+          .map((e) => (e['endpoint'] ?? '').toString().trim().toLowerCase())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+
+      final rawCached = _box?.get(_seenOngoingEpsKey);
+      final previousMap = <String, String>{};
+      if (rawCached is Map) {
+        rawCached.forEach((k, v) {
+          if (k != null && v != null) {
+            previousMap[k.toString()] = v.toString();
+          }
+        });
+      }
+
+      final updatedMap = Map<String, String>.from(previousMap);
+      final newReleases = <({String title, String endpoint, String episode})>[];
+
+      for (final item in ongoing) {
+        final slug = (item.endpoint ?? '').toString().trim().toLowerCase();
+        final title = (item.title ?? '').toString().trim();
+        final ep = (item.currentEpisode ?? '').toString().trim();
+        if (slug.isEmpty || title.isEmpty || ep.isEmpty) continue;
+
+        final prevEp = previousMap[slug];
+        updatedMap[slug] = ep;
+        if (previousMap.isNotEmpty && prevEp != null && prevEp != ep) {
+          if (favSlugs.isEmpty || favSlugs.contains(slug)) {
+            newReleases.add((title: title, endpoint: slug, episode: ep));
+          }
+        }
+      }
+
+      await _box?.put(_seenOngoingEpsKey, updatedMap);
+      if (newReleases.isEmpty) return const [];
+
+      final first = newReleases.first;
+      final plugin = pluginOverride ?? FlutterLocalNotificationsPlugin();
+      await plugin.show(
+        id: 7702,
+        title: newReleases.length == 1
+            ? '${first.title} ${first.episode} Rilis!'
+            : '${newReleases.length} Anime Baru Rilis!',
+        body: newReleases
+            .take(3)
+            .map((e) => '${e.title} (${e.episode})')
+            .join(', '),
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'nimexx_channel_premium_v1',
+            'Anime Updates',
+            icon: '@drawable/ic_notification',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
+        payload: jsonEncode({
+          'type': 'anime_update',
+          'endpoint': first.endpoint,
+        }),
+      );
+      return newReleases.map((e) => e.title).toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   static String indonesianWeekday(DateTime now) {
@@ -81,6 +301,11 @@ class ScheduleReminderService {
       await DevicePlatformService.instance.updateScheduleWidget(
         title: widgetTitle,
         body: widgetBody,
+      );
+
+      await scheduleWeeklyFavoriteReminders(
+        schedule: schedule,
+        favoriteSlugs: favSlugs,
       );
 
       if (isReminderEnabled && todayFavs.isNotEmpty) {

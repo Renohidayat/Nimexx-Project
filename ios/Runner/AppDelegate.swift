@@ -1,4 +1,5 @@
 import AVFoundation
+import BackgroundTasks
 import Flutter
 import LocalAuthentication
 import MediaPlayer
@@ -9,6 +10,7 @@ import UserNotifications
 @objc class AppDelegate: FlutterAppDelegate {
   private let appInfoChannelName = "com.rennv.nimexxv2/app_info"
   private let platformUtilsChannelName = "com.rennv.nimexxv2/platform_utils"
+  private let refreshTaskIdentifier = "id.nimexx.app.refresh"
 
   private var platformChannel: FlutterMethodChannel?
   private var pendingDeepLinkUri: String?
@@ -22,6 +24,7 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
+    registerBackgroundRefreshTask()
     configurePlaybackAudioSession()
 
     if let url = launchOptions?[.url] as? URL,
@@ -169,6 +172,53 @@ import UserNotifications
         result(payload)
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  override func applicationDidEnterBackground(_ application: UIApplication) {
+    scheduleBackgroundRefreshTask()
+    super.applicationDidEnterBackground(application)
+  }
+
+  private func registerBackgroundRefreshTask() {
+    if #available(iOS 13.0, *) {
+      BGTaskScheduler.shared.register(
+        forTaskWithIdentifier: refreshTaskIdentifier,
+        using: nil
+      ) { [weak self] task in
+        guard let refreshTask = task as? BGAppRefreshTask else {
+          task.setTaskCompleted(success: false)
+          return
+        }
+        self?.handleBackgroundRefreshTask(refreshTask)
+      }
+    }
+  }
+
+  private func scheduleBackgroundRefreshTask() {
+    if #available(iOS 13.0, *) {
+      let request = BGAppRefreshTaskRequest(identifier: refreshTaskIdentifier)
+      request.earliestBeginDate = Date(timeIntervalSinceNow: 4 * 3600)
+      try? BGTaskScheduler.shared.submit(request)
+    }
+  }
+
+  @available(iOS 13.0, *)
+  private func handleBackgroundRefreshTask(_ task: BGAppRefreshTask) {
+    scheduleBackgroundRefreshTask()
+    var finished = false
+    task.expirationHandler = {
+      finished = true
+      task.setTaskCompleted(success: false)
+    }
+    DispatchQueue.main.async { [weak self] in
+      self?.platformChannel?.invokeMethod("onBackgroundRefresh", arguments: nil)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) {
+        if !finished {
+          finished = true
+          task.setTaskCompleted(success: true)
+        }
       }
     }
   }
