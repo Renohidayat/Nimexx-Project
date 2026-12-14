@@ -145,7 +145,7 @@ class WatchPartyVoiceService extends ChangeNotifier {
     if (_isVoiceJoined && _voiceRoomId == targetRoom) return true;
 
     if (kIsWeb) {
-      _lastError = 'Open Voice saat ini tersedia di aplikasi Android.';
+      _lastError = 'Open Voice tersedia di aplikasi Android dan iOS.';
       notifyListeners();
       return false;
     }

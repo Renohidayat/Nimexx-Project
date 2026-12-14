@@ -45,7 +45,8 @@ messaging.onBackgroundMessage((payload) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = (event.notification && event.notification.data) || {};
-  const targetUrl = data.url || '/';
+  const rawUrl = typeof data.url === 'string' ? data.url.trim() : '/';
+  const targetUrl = /^\/(?!\/)/.test(rawUrl) ? rawUrl : '/';
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {

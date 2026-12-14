@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import '../theme/nimexx_theme.dart';
@@ -58,7 +59,9 @@ class AppLockService extends ChangeNotifier {
     if (!canBio) return false;
     final ok = await DevicePlatformService.instance.authenticateBiometric(
       title: 'Kunci Aplikasi Nimexx',
-      subtitle: 'Gunakan sidik jari atau kunci layar untuk membuka aplikasi',
+      subtitle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+          ? 'Gunakan Face ID, Touch ID, atau kode sandi untuk membuka aplikasi'
+          : 'Gunakan sidik jari atau kunci layar untuk membuka aplikasi',
     );
     if (ok) {
       _unlockedThisSession = true;

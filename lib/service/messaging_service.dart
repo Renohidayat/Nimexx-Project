@@ -5,7 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show Uint8List, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, Uint8List, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -168,6 +169,15 @@ class MessagingService {
     );
 
     if (!kIsWeb) {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        try {
+          await _localNotificationsPlugin
+              .resolvePlatformSpecificImplementation<
+                IOSFlutterLocalNotificationsPlugin
+              >()
+              ?.requestPermissions(alert: true, badge: true, sound: true);
+        } catch (_) {}
+      }
       final androidImpl = _localNotificationsPlugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -216,9 +226,11 @@ class MessagingService {
       DevicePlatformService.instance.onDeepLinkReceived = (uri) {
         _dispatchDeepLinkUri(uri);
       };
-      DevicePlatformService.instance.onBackgroundRefreshRequested = () {
-        unawaited(ScheduleReminderService.instance.checkOngoingUpdatesAndNotify());
-        unawaited(ScheduleReminderService.instance.syncTodayWidgetAndReminders());
+      DevicePlatformService.instance.onBackgroundRefreshRequested = () async {
+        await Future.wait([
+          ScheduleReminderService.instance.checkOngoingUpdatesAndNotify(),
+          ScheduleReminderService.instance.syncTodayWidgetAndReminders(),
+        ]);
       };
 
       try {

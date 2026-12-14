@@ -333,6 +333,8 @@ class ActivePlayerService extends ChangeNotifier {
       subtitle: _episodeTitle.isNotEmpty ? _episodeTitle : 'Memutar video',
       isPlaying: playing,
       hasNext: onNextEpisodeCallback != null,
+      positionMs: vc.value.position.inMilliseconds,
+      durationMs: vc.value.duration.inMilliseconds,
     );
   }
 
