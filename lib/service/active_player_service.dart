@@ -137,6 +137,9 @@ class ActivePlayerService extends ChangeNotifier {
     DevicePlatformService.instance.onMediaNextAction = () {
       onNextEpisodeCallback?.call();
     };
+    DevicePlatformService.instance.onMediaSeekAction = (target) {
+      unawaited(seekToPosition(target));
+    };
     unawaited(_syncAutoPipState());
     unawaited(_syncMediaNotification(force: true));
     _safeNotify();
@@ -224,12 +227,19 @@ class ActivePlayerService extends ChangeNotifier {
   Future<void> seekRelative(Duration delta) async {
     final vc = _controller;
     if (vc == null || !vc.value.isInitialized) return;
+    await seekToPosition(vc.value.position + delta);
+  }
+
+  Future<void> seekToPosition(Duration target) async {
+    final vc = _controller;
+    if (vc == null || !vc.value.isInitialized) return;
     final dur = vc.value.duration;
-    var target = vc.value.position + delta;
-    if (target < Duration.zero) target = Duration.zero;
-    if (dur > Duration.zero && target > dur) target = dur;
-    await vc.seekTo(target);
-    _lastKnownPosition = target;
+    var clamped = target;
+    if (clamped < Duration.zero) clamped = Duration.zero;
+    if (dur > Duration.zero && clamped > dur) clamped = dur;
+    await vc.seekTo(clamped);
+    _lastKnownPosition = clamped;
+    unawaited(_syncMediaNotification(force: true));
     _safeNotify();
   }
 
@@ -346,6 +356,9 @@ class ActivePlayerService extends ChangeNotifier {
     _sleepRemaining = null;
     _sleepAfterEpisode = false;
     onNextEpisodeCallback = null;
+    DevicePlatformService.instance.onMediaPlayPauseAction = null;
+    DevicePlatformService.instance.onMediaNextAction = null;
+    DevicePlatformService.instance.onMediaSeekAction = null;
     _lastNotifiedPlaying = false;
     _lastNotifiedEpId = '';
     unawaited(DevicePlatformService.instance.clearMediaNotification());

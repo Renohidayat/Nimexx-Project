@@ -15,6 +15,15 @@ class AppLockService extends ChangeNotifier {
   static const String _biometricKey = 'app_lock_biometric_v1';
 
   bool _unlockedThisSession = false;
+  DateTime? _suppressLockUntil;
+
+  void suppressAutoLockFor(Duration duration) {
+    _suppressLockUntil = DateTime.now().add(duration);
+  }
+
+  void clearLockSuppression() {
+    _suppressLockUntil = null;
+  }
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -71,6 +80,11 @@ class AppLockService extends ChangeNotifier {
   }
 
   void lockSession() {
+    final until = _suppressLockUntil;
+    if (until != null && DateTime.now().isBefore(until)) {
+      return;
+    }
+    _suppressLockUntil = null;
     _unlockedThisSession = false;
     notifyListeners();
   }

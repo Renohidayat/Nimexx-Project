@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../firebase_options.dart';
+import 'app_lock_service.dart';
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -94,7 +95,13 @@ class AuthService {
         googleProvider.setCustomParameters({'prompt': 'select_account'});
         userCredential = await _auth.signInWithPopup(googleProvider);
       } else {
-        final googleUser = await _googleSignIn?.signIn();
+        AppLockService.instance.suppressAutoLockFor(const Duration(seconds: 120));
+        GoogleSignInAccount? googleUser;
+        try {
+          googleUser = await _googleSignIn?.signIn();
+        } finally {
+          AppLockService.instance.clearLockSuppression();
+        }
         if (googleUser == null) return null;
 
         final googleAuth = await googleUser.authentication;

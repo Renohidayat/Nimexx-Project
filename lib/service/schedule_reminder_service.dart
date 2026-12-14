@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -21,6 +22,32 @@ class ScheduleReminderService {
   static const String _seenOngoingEpsKey = 'pref_last_seen_ongoing_eps_v1';
   static const int _weeklyReminderBaseId = 8800;
   static bool _tzInitialized = false;
+  Timer? _debouncedSyncTimer;
+
+  /// Debounces favorite-toggle reschedules so rapid taps avoid redundant HTTP calls.
+  void scheduleDebouncedSync({Duration delay = const Duration(milliseconds: 1500)}) {
+    if (kIsWeb) return;
+    _debouncedSyncTimer?.cancel();
+    _debouncedSyncTimer = Timer(delay, () {
+      _debouncedSyncTimer = null;
+      unawaited(syncTodayWidgetAndReminders());
+    });
+  }
+
+  /// Rejects OngoingAnime fallback metadata (e.g. view counts / "Sub Indo") so
+  /// checkOngoingUpdatesAndNotify only reacts to real episode labels.
+  @visibleForTesting
+  static bool isEpisodeLabelValid(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower.isEmpty) return false;
+    if (lower.contains('views') ||
+        lower.contains('terpopuler') ||
+        lower == 'sub indo' ||
+        lower == 'unknown') {
+      return false;
+    }
+    return RegExp(r'\d').hasMatch(lower);
+  }
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -170,12 +197,17 @@ class ScheduleReminderService {
 
   /// Checks `/ongoing` for newer episode labels compared to the Hive baseline
   /// and notifies the user locally (used by iOS BGAppRefreshTask & foreground sync).
+  ///
+  /// Local alert `7702` is emitted only on iOS (since Android already receives
+  /// real-time FCM push notifications on `anime_updates`).
   Future<List<String>> checkOngoingUpdatesAndNotify({
     FlutterLocalNotificationsPlugin? pluginOverride,
     List<OngoingAnime>? ongoingOverride,
     List<Map<String, dynamic>>? favoritesOverride,
   }) async {
     if (kIsWeb || !isReminderEnabled) return const [];
+    final bool emitLocalAlert =
+        defaultTargetPlatform == TargetPlatform.iOS || pluginOverride != null;
     try {
       final List<OngoingAnime> ongoing;
       final List<Map<String, dynamic>> favorites;
@@ -208,7 +240,7 @@ class ScheduleReminderService {
         final slug = _normalizeSlug(item.endpoint);
         final title = item.title.trim();
         final ep = item.totalEpisode.trim();
-        if (slug.isEmpty || title.isEmpty || ep.isEmpty) continue;
+        if (slug.isEmpty || title.isEmpty || !isEpisodeLabelValid(ep)) continue;
 
         final prevEp = previousMap[slug];
         updatedMap[slug] = ep;
@@ -220,7 +252,7 @@ class ScheduleReminderService {
       }
 
       await _box?.put(_seenOngoingEpsKey, updatedMap);
-      if (newReleases.isEmpty) return const [];
+      if (!emitLocalAlert || newReleases.isEmpty) return const [];
 
       final first = newReleases.first;
       final plugin = pluginOverride ?? FlutterLocalNotificationsPlugin();

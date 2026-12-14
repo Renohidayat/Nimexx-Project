@@ -14,6 +14,7 @@ import UserNotifications
 
   private var platformChannel: FlutterMethodChannel?
   private var pendingDeepLinkUri: String?
+  private var pendingNotificationExtras: [String: String]?
   private var initialScreenBrightness: CGFloat?
   private var currentIsPlaying = false
   private var hiddenVolumeView: MPVolumeView?
@@ -25,11 +26,16 @@ import UserNotifications
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
     registerBackgroundRefreshTask()
-    configurePlaybackAudioSession()
 
     if let url = launchOptions?[.url] as? URL,
        url.scheme?.lowercased() == "nimexx" {
       pendingDeepLinkUri = url.absoluteString
+    }
+    if let remoteUserInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+      let extracted = extractNotificationExtras(from: remoteUserInfo)
+      if !extracted.isEmpty {
+        pendingNotificationExtras = extracted
+      }
     }
 
     GeneratedPluginRegistrant.register(with: self)
@@ -174,6 +180,10 @@ import UserNotifications
         result(true)
       case "consumePendingLaunchPayload":
         var payload: [String: Any] = [:]
+        if let extras = self.pendingNotificationExtras {
+          payload["extras"] = extras
+          self.pendingNotificationExtras = nil
+        }
         if let deepLink = self.pendingDeepLinkUri {
           payload["deepLink"] = deepLink
           self.pendingDeepLinkUri = nil
@@ -269,6 +279,7 @@ import UserNotifications
     center.pauseCommand.isEnabled = true
     center.togglePlayPauseCommand.isEnabled = true
     center.nextTrackCommand.isEnabled = false
+    center.changePlaybackPositionCommand.isEnabled = true
 
     center.playCommand.addTarget { [weak self] _ in
       guard let self = self else { return .commandFailed }
@@ -292,6 +303,46 @@ import UserNotifications
       self?.platformChannel?.invokeMethod("onMediaAction", arguments: "next")
       return .success
     }
+    center.changePlaybackPositionCommand.addTarget { [weak self] event in
+      guard let self = self,
+            let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
+        return .commandFailed
+      }
+      let targetMs = max(0, Int((posEvent.positionTime * 1000.0).rounded()))
+      self.platformChannel?.invokeMethod("onMediaAction", arguments: "seek:\(targetMs)")
+      return .success
+    }
+  }
+
+  private func extractNotificationExtras(from userInfo: [AnyHashable: Any]) -> [String: String] {
+    let relevantKeys = [
+      "type",
+      "openRoute",
+      "endpoint",
+      "animeEndpoint",
+      "animeTitle",
+      "episodeId",
+      "episodeTitle",
+      "thumbUrl",
+      "senderId",
+      "senderName",
+      "senderAvatar",
+      "peerId",
+      "roomId",
+      "fromUserId",
+      "commentId",
+      "partyCode",
+    ]
+    var extracted: [String: String] = [:]
+    for key in relevantKeys {
+      if let raw = userInfo[key] {
+        let value = String(describing: raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !value.isEmpty {
+          extracted[key] = value
+        }
+      }
+    }
+    return extracted
   }
 
   private func setSystemMediaVolume(_ value: Double, result: @escaping FlutterResult) {

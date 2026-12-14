@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:nimexx/model/ongoing_anime.dart';
+import 'package:nimexx/service/app_lock_service.dart';
+import 'package:nimexx/service/device_platform_service.dart';
 import 'package:nimexx/service/schedule_reminder_service.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -115,6 +118,61 @@ void main() {
       expect(second, ['Solo Leveling']);
       expect(fakePlugin.calls.length, 1);
       expect(fakePlugin.calls.first.title, contains('Solo Leveling Ep 2'));
+    } finally {
+      await box.close();
+      await tmpDir.delete(recursive: true);
+    }
+  });
+
+  test('isEpisodeLabelValid rejects Views/Terpopuler/Sub Indo fallbacks', () {
+    expect(ScheduleReminderService.isEpisodeLabelValid('Ep 12'), isTrue);
+    expect(ScheduleReminderService.isEpisodeLabelValid('Episode 1'), isTrue);
+    expect(ScheduleReminderService.isEpisodeLabelValid('24'), isTrue);
+    expect(ScheduleReminderService.isEpisodeLabelValid('#1 Terpopuler • 132,167 Views'), isFalse);
+    expect(ScheduleReminderService.isEpisodeLabelValid('132,167 Views'), isFalse);
+    expect(ScheduleReminderService.isEpisodeLabelValid('Sub Indo'), isFalse);
+    expect(ScheduleReminderService.isEpisodeLabelValid('Unknown'), isFalse);
+    expect(ScheduleReminderService.isEpisodeLabelValid(''), isFalse);
+  });
+
+  test('DevicePlatformService dispatches lockscreen seek:<ms> actions cleanly', () async {
+    Duration? received;
+    DevicePlatformService.instance.onMediaSeekAction = (pos) => received = pos;
+    try {
+      const codec = StandardMethodCodec();
+      final bytes = codec.encodeMethodCall(
+        const MethodCall('onMediaAction', 'seek:42500'),
+      );
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+        'com.rennv.nimexxv2/platform_utils',
+        bytes,
+        (_) {},
+      );
+      expect(received, const Duration(milliseconds: 42500));
+    } finally {
+      DevicePlatformService.instance.onMediaSeekAction = null;
+    }
+  });
+
+  test('AppLockService suppresses auto-lock during system modal windows', () async {
+    final tmpDir = await Directory.systemTemp.createTemp('nimexx_lock_test_');
+    Hive.init(tmpDir.path);
+    final box = await Hive.openBox('api_cache');
+    try {
+      final svc = AppLockService.instance;
+      await svc.enableWithPin('1234', useBiometric: false);
+      expect(svc.isLocked, isFalse);
+
+      svc.suppressAutoLockFor(const Duration(minutes: 1));
+      svc.lockSession();
+      expect(svc.isLocked, isFalse);
+
+      svc.clearLockSuppression();
+      svc.lockSession();
+      expect(svc.isLocked, isTrue);
+
+      await svc.disableLock();
     } finally {
       await box.close();
       await tmpDir.delete(recursive: true);
