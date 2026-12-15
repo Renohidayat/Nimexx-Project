@@ -145,7 +145,7 @@ class WatchPartyVoiceService extends ChangeNotifier {
     if (_isVoiceJoined && _voiceRoomId == targetRoom) return true;
 
     if (kIsWeb) {
-      _lastError = 'Open Voice saat ini tersedia di aplikasi Android.';
+      _lastError = 'Open Voice tersedia di aplikasi Android dan iOS.';
       notifyListeners();
       return false;
     }
@@ -178,6 +178,18 @@ class WatchPartyVoiceService extends ChangeNotifier {
             androidAudioAttributesContentType:
                 AndroidAudioAttributesContentType.speech,
             forceHandleAudioRouting: true,
+          ),
+        );
+      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await Helper.setAppleAudioConfiguration(
+          AppleAudioConfiguration(
+            appleAudioCategory: AppleAudioCategory.playAndRecord,
+            appleAudioCategoryOptions: {
+              AppleAudioCategoryOption.mixWithOthers,
+              AppleAudioCategoryOption.defaultToSpeaker,
+              AppleAudioCategoryOption.allowBluetooth,
+            },
+            appleAudioMode: AppleAudioMode.voiceChat,
           ),
         );
       }
@@ -638,6 +650,19 @@ class WatchPartyVoiceService extends ChangeNotifier {
       try {
         await Helper.clearAndroidCommunicationDevice();
         await Helper.setAndroidAudioConfiguration(AndroidAudioConfiguration.media);
+      } catch (_) {}
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      try {
+        await Helper.setAppleAudioConfiguration(
+          AppleAudioConfiguration(
+            appleAudioCategory: AppleAudioCategory.playback,
+            appleAudioCategoryOptions: {
+              AppleAudioCategoryOption.allowAirPlay,
+              AppleAudioCategoryOption.allowBluetoothA2DP,
+            },
+            appleAudioMode: AppleAudioMode.moviePlayback,
+          ),
+        );
       } catch (_) {}
     }
 

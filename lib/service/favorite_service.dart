@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show VoidCallback, kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -7,6 +7,8 @@ import 'artwork_recovery_service.dart';
 class FavoriteService {
   static final _firestore = FirebaseFirestore.instance;
   static final _auth = FirebaseAuth.instance;
+
+  static VoidCallback? onFavoritesChanged;
 
   static String safeDocId(String raw) => raw.replaceAll('/', '__');
 
@@ -143,6 +145,9 @@ class FavoriteService {
           'synced_favorites': list.length,
         }, SetOptions(merge: true));
       } catch (_) {}
+    }
+    if (!kIsWeb) {
+      onFavoritesChanged?.call();
     }
   }
 

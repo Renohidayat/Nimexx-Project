@@ -42,12 +42,13 @@ dependencies:
 
   # State Management & Routing
   rxdart: ^0.27.7
-  image_picker: ^1.2.4
-  video_player: ^2.14.1
+  image_picker: ^1.2.3
+  video_player: ^2.11.1
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   firebase_messaging: ^15.2.10
   flutter_local_notifications: ^22.3.1
+  timezone: ^0.11.1
   qr_flutter: ^4.1.0
   dart_cast: ^0.8.1
   flutter_webrtc: ^1.7.0
@@ -61,7 +62,8 @@ dev_dependencies:
 
 flutter_icons:
   android: true
-  ios: false
+  ios: true
+  remove_alpha_ios: true
   image_path: "assets/icons/app_icon.png" 
 
 flutter:

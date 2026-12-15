@@ -13,6 +13,8 @@ class DevicePlatformService {
 
   VoidCallback? onMediaPlayPauseAction;
   VoidCallback? onMediaNextAction;
+  void Function(Duration position)? onMediaSeekAction;
+  Future<void> Function()? onBackgroundRefreshRequested;
   void Function(Map<String, dynamic> extras)? onNotificationExtrasReceived;
   void Function(String deepLink)? onDeepLinkReceived;
 
@@ -23,6 +25,11 @@ class DevicePlatformService {
         onMediaPlayPauseAction?.call();
       } else if (action == 'next') {
         onMediaNextAction?.call();
+      } else if (action.startsWith('seek:')) {
+        final ms = int.tryParse(action.substring(5));
+        if (ms != null && ms >= 0) {
+          onMediaSeekAction?.call(Duration(milliseconds: ms));
+        }
       }
     } else if (call.method == 'onNotificationExtras') {
       final raw = call.arguments;
@@ -37,6 +44,11 @@ class DevicePlatformService {
       final uri = call.arguments?.toString() ?? '';
       if (uri.isNotEmpty) {
         onDeepLinkReceived?.call(uri);
+      }
+    } else if (call.method == 'onBackgroundRefresh') {
+      final handler = onBackgroundRefreshRequested;
+      if (handler != null) {
+        await handler();
       }
     }
   }
@@ -135,6 +147,8 @@ class DevicePlatformService {
     required String subtitle,
     required bool isPlaying,
     bool hasNext = false,
+    int? positionMs,
+    int? durationMs,
   }) async {
     if (kIsWeb) return;
     try {
@@ -143,6 +157,8 @@ class DevicePlatformService {
         'subtitle': subtitle,
         'isPlaying': isPlaying,
         'hasNext': hasNext,
+        if (positionMs != null) 'positionMs': positionMs,
+        if (durationMs != null) 'durationMs': durationMs,
       });
     } catch (_) {}
   }

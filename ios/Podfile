@@ -1,0 +1,100 @@
+platform :ios, '15.0'
+
+# CocoaPods analytics sends network stats synchronously affecting flutter build latency.
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  # Use locally cached precompiled FirebaseFirestore xcframeworks when present
+  # to avoid cloning/compiling BoringSSL-GRPC & gRPC-Core from source.
+  local_firestore_dir = File.expand_path('~/Library/Caches/firestore-11.15.0')
+  if Dir.exist?(local_firestore_dir)
+    pod 'FirebaseFirestore', :path => local_firestore_dir
+    pod 'FirebaseFirestoreBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreBinary.podspec')
+    pod 'FirebaseFirestoreInternalBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreInternalBinary.podspec')
+    pod 'FirebaseFirestoreAbseilBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreAbseilBinary.podspec')
+    pod 'FirebaseFirestoreGRPCCoreBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreGRPCCoreBinary.podspec')
+    pod 'FirebaseFirestoreGRPCCPPBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreGRPCCPPBinary.podspec')
+    pod 'FirebaseFirestoreGRPCBoringSSLBinary', :podspec => File.join(local_firestore_dir, 'FirebaseFirestoreGRPCBoringSSLBinary.podspec')
+  end
+  local_webrtc_podspec = File.expand_path('~/Library/Caches/webrtc-150.7871.09/WebRTC-SDK.podspec.json')
+  if File.exist?(local_webrtc_podspec)
+    pod 'WebRTC-SDK', :podspec => local_webrtc_podspec
+  end
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      # Ensure universal simulator builds (x86_64 + arm64) work across plugins like WebRTC.
+      config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = ''
+    end
+  end
+
+  # Firebase 11.15.0 uses Swift 6 features (`sending`, `nonisolated(unsafe)`,
+  # and access-level imports). Enable/strip them only on Xcode 15.x (Swift 5.9)
+  # so local Ventura simulator builds succeed without affecting Xcode 16+ CI.
+  xcode_ver = `xcodebuild -version 2>/dev/null`.lines.first.to_s
+  if xcode_ver.include?('Xcode 15.')
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        flags = config.build_settings['OTHER_SWIFT_FLAGS']
+        flags_str = flags.is_a?(Array) ? flags.join(' ') : flags.to_s
+        unless flags_str.include?('AccessLevelOnImport')
+          config.build_settings['OTHER_SWIFT_FLAGS'] =
+            "#{flags_str} $(inherited) -enable-experimental-feature AccessLevelOnImport".strip
+        end
+      end
+    end
+    [
+      'Pods/FirebaseSharedSwift/FirebaseSharedSwift/Sources/third_party/FirebaseDataEncoder/FirebaseDataEncoder.swift',
+      'Pods/FirebaseAuth/FirebaseAuth/Sources/Swift/SystemService/AuthAPNSTokenManager.swift',
+      'Pods/FirebaseAuth/FirebaseAuth/Sources/Swift/Backend/IdentityToolkitRequest.swift',
+      'Pods/FirebaseAuth/FirebaseAuth/Sources/Swift/Backend/RPC/SecureTokenRequest.swift',
+      'Pods/FirebaseCoreInternal/FirebaseCore/Internal/Sources/Utilities/FIRAllocatedUnfairLock.swift',
+    ].each do |rel_path|
+      full_path = File.expand_path(rel_path, __dir__)
+      next unless File.exist?(full_path)
+      original = File.read(full_path)
+      patched = original
+        .gsub('nonisolated(unsafe) ', '')
+        .gsub('-> sending ', '-> ')
+        .gsub(': sending ', ': ')
+      if patched != original
+        File.chmod(0644, full_path)
+        File.write(full_path, patched)
+      end
+    end
+  end
+end

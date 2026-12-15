@@ -13,8 +13,27 @@
           "projectId": "nimexxx-77c82",
           "configurations": {
             "android": "1:853090632109:android:f08bfb0081933907556124",
-            "web": "1:853090632109:web:8e1b3a478aec82e8556124"
+            "ios": "1:853090632109:ios:ce4cafd37bcefde2556124",
+            "macos": "1:853090632109:ios:9bd5de782aff1f5d556124",
+            "web": "1:853090632109:web:8e1b3a478aec82e8556124",
+            "windows": "1:853090632109:web:4acd018bd62e8e41556124"
           }
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "nimexxx-77c82",
+          "appId": "1:853090632109:ios:ce4cafd37bcefde2556124",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "macos": {
+        "default": {
+          "projectId": "nimexxx-77c82",
+          "appId": "1:853090632109:ios:9bd5de782aff1f5d556124",
+          "uploadDebugSymbols": false,
+          "fileOutput": "macos/Runner/GoogleService-Info.plist"
         }
       }
     }

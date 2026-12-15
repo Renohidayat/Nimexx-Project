@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -236,8 +237,11 @@ class _CastControlSheetState extends State<_CastControlSheet> {
               _buildNativeDiscoveryCard(st),
               const SizedBox(height: 12),
 
-              // 4. System Wireless Display / Miracast fallback
-              _buildSystemMirrorCard(),
+              // 4. System Wireless Display (Android Miracast / iOS AirPlay hint)
+              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                _buildIosAirPlayInfoCard()
+              else
+                _buildSystemMirrorCard(),
             ],
           ),
         ),
@@ -693,6 +697,47 @@ class _CastControlSheetState extends State<_CastControlSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildIosAirPlayInfoCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: NimexxColors.surfaceElevated.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(NimexxTokens.radiusMd),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.airplay_rounded, color: Colors.white70, size: 20),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'AirPlay & Transmisi Layar iOS',
+                  style: TextStyle(
+                    color: NimexxColors.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Gunakan Browser Cast di atas atau Control Center iOS → Screen Mirroring untuk Apple TV / AirPlay.',
+                  style: TextStyle(
+                    color: NimexxColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

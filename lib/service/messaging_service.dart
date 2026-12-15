@@ -5,7 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart' show Uint8List, kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, Uint8List, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -15,6 +16,7 @@ import '../pages/episode_page.dart';
 import '../pages/private_chat_page.dart';
 import 'device_platform_service.dart';
 import 'remote_config_service.dart';
+import 'schedule_reminder_service.dart';
 import 'watch_party_service.dart';
 
 @pragma('vm:entry-point')
@@ -141,8 +143,15 @@ class MessagingService {
 
     const initializationSettingsAndroid =
         AndroidInitializationSettings('@drawable/ic_notification');
-    const initializationSettings =
-        InitializationSettings(android: initializationSettingsAndroid);
+    const initializationSettingsIOS = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+    const initializationSettings = InitializationSettings(
+      android: initializationSettingsAndroid,
+      iOS: initializationSettingsIOS,
+    );
 
     await _localNotificationsPlugin.initialize(
       settings: initializationSettings,
@@ -160,6 +169,15 @@ class MessagingService {
     );
 
     if (!kIsWeb) {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        try {
+          await _localNotificationsPlugin
+              .resolvePlatformSpecificImplementation<
+                IOSFlutterLocalNotificationsPlugin
+              >()
+              ?.requestPermissions(alert: true, badge: true, sound: true);
+        } catch (_) {}
+      }
       final androidImpl = _localNotificationsPlugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -207,6 +225,12 @@ class MessagingService {
       };
       DevicePlatformService.instance.onDeepLinkReceived = (uri) {
         _dispatchDeepLinkUri(uri);
+      };
+      DevicePlatformService.instance.onBackgroundRefreshRequested = () async {
+        await Future.wait([
+          ScheduleReminderService.instance.checkOngoingUpdatesAndNotify(),
+          ScheduleReminderService.instance.syncTodayWidgetAndReminders(),
+        ]);
       };
 
       try {
@@ -307,8 +331,15 @@ class MessagingService {
     }
   }
 
+  static const String _webVapidKey = String.fromEnvironment(
+    'FIREBASE_WEB_VAPID_KEY',
+  );
+
   static Future<void> syncUserFcmToken() async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      await _syncWebPushToken();
+      return;
+    }
     await ensureAnimeUpdatesSubscription();
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
@@ -316,6 +347,33 @@ class MessagingService {
       final token = await _firebaseMessaging.getToken();
       if (token != null && token.isNotEmpty) {
         await _persistTokenForCurrentUser(token);
+      }
+    } catch (_) {}
+  }
+
+  /// Syncs Web/Safari iOS 16.4+ PWA push token when `FIREBASE_WEB_VAPID_KEY` is configured.
+  static Future<void> _syncWebPushToken() async {
+    if (_webVapidKey.trim().isEmpty) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final settings = await _firebaseMessaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
+          settings.authorizationStatus != AuthorizationStatus.provisional) {
+        return;
+      }
+      final token = await _firebaseMessaging.getToken(
+        vapidKey: _webVapidKey.trim(),
+      );
+      if (token != null && token.isNotEmpty) {
+        await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+          'webFcmToken': token,
+          'webFcmUpdatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
       }
     } catch (_) {}
   }
@@ -415,7 +473,14 @@ class MessagingService {
         id: docId.hashCode,
         title: senderName,
         body: messageText,
-        notificationDetails: NotificationDetails(android: androidDetails),
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+          ),
+        ),
         payload: jsonEncode(payloadMap),
       );
     } catch (_) {}
@@ -596,7 +661,7 @@ class MessagingService {
             .trim();
 
     final Uint8List? imageBytes = await _downloadImageBytes(thumbUrl);
-    final StyleInformation? styleInfo = imageBytes != null
+    final StyleInformation styleInfo = imageBytes != null
         ? BigPictureStyleInformation(
             ByteArrayAndroidBitmap(imageBytes),
             largeIcon: ByteArrayAndroidBitmap(imageBytes),
@@ -633,6 +698,11 @@ class MessagingService {
 
     final platformChannelSpecifics = NotificationDetails(
       android: androidPlatformChannelSpecifics,
+      iOS: const DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
     );
 
     String? payload;

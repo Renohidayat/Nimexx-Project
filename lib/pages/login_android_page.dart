@@ -4,7 +4,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'privacy_policy_page.dart';
 
 class WelcomeAndLoginAndroidPage extends StatefulWidget {
-  const WelcomeAndLoginAndroidPage({super.key});
+  const WelcomeAndLoginAndroidPage({
+    super.key,
+    this.authService,
+    this.initialShowLogin = false,
+  });
+
+  final AuthService? authService;
+  final bool initialShowLogin;
 
   @override
   State<WelcomeAndLoginAndroidPage> createState() =>
@@ -28,10 +35,13 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
   late Animation<double> _textOpacity;
   late Animation<Offset> _textOffset;
   bool _showOnboarding = false;
-  bool _showLogin = false;
+  late bool _showLogin = widget.initialShowLogin;
   bool _hasStartedOnboarding = false;
 
-  final _authService = AuthService();
+  late final AuthService _authService = widget.authService ?? AuthService();
+
+  bool _isLoading = false;
+  String? _statusMessage;
 
   final List<Map<String, dynamic>> onboardingData = [
     {
@@ -420,6 +430,82 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
     );
   }
 
+  Future<void> _handleGoogleSignIn() async {
+    if (_isLoading) return;
+    setState(() {
+      _isLoading = true;
+      _statusMessage = null;
+    });
+
+    dynamic user;
+    String? errMsg;
+    try {
+      user = await _authService.signInWithGoogle();
+      errMsg = _authService.lastAuthError;
+    } catch (e) {
+      errMsg = _authService.lastAuthError ?? e.toString();
+    }
+
+    try {
+      if (!mounted) return;
+      if (user != null) {
+        final userDoc = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+
+        final isBanned = userDoc.data()?['isBanned'] == true;
+
+        if (isBanned) {
+          await _authService.signOut();
+          if (!mounted) return;
+
+          showDialog(
+            context: context,
+            builder: (_) => AlertDialog(
+              backgroundColor: const Color(0xFF1B202E),
+              title: const Text(
+                'Akun Diblokir',
+                style: TextStyle(color: Color(0xFFF4F5F7)),
+              ),
+              content: const Text(
+                'Akun Anda telah diblokir oleh admin.',
+                style: TextStyle(color: Color(0xFFA6ADBB)),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
+
+        if (!mounted) return;
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/',
+          (route) => false,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login berhasil')),
+        );
+      } else {
+        final text = (errMsg != null && errMsg.trim().isNotEmpty)
+            ? 'Login gagal: $errMsg'
+            : 'Login dibatalkan atau gagal';
+        setState(() => _statusMessage = text);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(text)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Widget _buildLoginPage() {
     return SafeArea(
       child: Column(
@@ -434,80 +520,58 @@ class _WelcomeAndLoginAndroidPageState extends State<WelcomeAndLoginAndroidPage>
             ),
           ),
           const SizedBox(height: 24),
+          if (_statusMessage != null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 40),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1B202E),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF272E42)),
+                ),
+                child: Text(
+                  _statusMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFF4F5F7),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 40),
             child: ElevatedButton(
-              onPressed: () async {
-                final user = await _authService.signInWithGoogle();
-                if (user != null) {
-                  final userDoc =
-                      await FirebaseFirestore.instance
-                          .collection('users')
-                          .doc(user.uid)
-                          .get();
-
-                  final isBanned = userDoc.data()?['isBanned'] == true;
-
-                  if (isBanned) {
-                    await _authService.signOut();
-                    if (!mounted) return;
-
-                    showDialog(
-                      context: context,
-                      builder:
-                          (_) => AlertDialog(
-                            backgroundColor: const Color(0xFF1B202E),
-                            title: const Text(
-                              'Akun Diblokir',
-                              style: TextStyle(color: Color(0xFFF4F5F7)),
-                            ),
-                            content: const Text(
-                              'Akun Anda telah diblokir oleh admin.',
-                              style: TextStyle(color: Color(0xFFA6ADBB)),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.of(context).pop(),
-                                child: const Text('OK'),
-                              ),
-                            ],
-                          ),
-                    );
-                    return;
-                  }
-
-                  if (!mounted) return;
-                  Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    '/',
-                    (route) => false,
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Login berhasil')),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Login dibatalkan atau gagal'),
-                    ),
-                  );
-                }
-              },
-
+              onPressed: _isLoading ? null : _handleGoogleSignIn,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFD93829),
+                disabledBackgroundColor:
+                    const Color(0xFFD93829).withValues(alpha: 0.5),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
                 minimumSize: const Size.fromHeight(50),
               ),
-              child: const Text(
-                'Masuk dengan Google',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Masuk dengan Google',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
             ),
           ),
           const Spacer(flex: 3),

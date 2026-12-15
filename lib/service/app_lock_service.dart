@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import '../theme/nimexx_theme.dart';
@@ -14,6 +15,15 @@ class AppLockService extends ChangeNotifier {
   static const String _biometricKey = 'app_lock_biometric_v1';
 
   bool _unlockedThisSession = false;
+  DateTime? _suppressLockUntil;
+
+  void suppressAutoLockFor(Duration duration) {
+    _suppressLockUntil = DateTime.now().add(duration);
+  }
+
+  void clearLockSuppression() {
+    _suppressLockUntil = null;
+  }
 
   Box? get _box => Hive.isBoxOpen('api_cache') ? Hive.box('api_cache') : null;
 
@@ -58,7 +68,9 @@ class AppLockService extends ChangeNotifier {
     if (!canBio) return false;
     final ok = await DevicePlatformService.instance.authenticateBiometric(
       title: 'Kunci Aplikasi Nimexx',
-      subtitle: 'Gunakan sidik jari atau kunci layar untuk membuka aplikasi',
+      subtitle: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+          ? 'Gunakan Face ID, Touch ID, atau kode sandi untuk membuka aplikasi'
+          : 'Gunakan sidik jari atau kunci layar untuk membuka aplikasi',
     );
     if (ok) {
       _unlockedThisSession = true;
@@ -68,6 +80,11 @@ class AppLockService extends ChangeNotifier {
   }
 
   void lockSession() {
+    final until = _suppressLockUntil;
+    if (until != null && DateTime.now().isBefore(until)) {
+      return;
+    }
+    _suppressLockUntil = null;
     _unlockedThisSession = false;
     notifyListeners();
   }
