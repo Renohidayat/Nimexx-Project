@@ -2,8 +2,10 @@
 import 'dart:async';
 import 'package:chewie/chewie.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hive/hive.dart';
 import 'package:video_player/video_player.dart';
 import '../../helper/offline_video_factory.dart';
 import '../../model/episode_detail.dart';
@@ -36,6 +38,39 @@ class ModernVideoPlayer extends StatefulWidget {
   final VoidCallback? onPreloadNextEpisode;
   final VoidCallback? onBookmarkAdded;
   final Widget Function(BuildContext context, Duration position)? danmakuLayerBuilder;
+
+  static const String compatRenderPrefKey = 'pref_video_compat_render_v1';
+
+  static bool isCompatRenderEnabled() {
+    if (!Hive.isBoxOpen('api_cache')) return false;
+    return Hive.box('api_cache').get(compatRenderPrefKey) == true;
+  }
+
+  static Future<void> setCompatRenderEnabled(bool enabled) async {
+    if (!Hive.isBoxOpen('api_cache')) return;
+    await Hive.box('api_cache').put(compatRenderPrefKey, enabled);
+  }
+
+  @visibleForTesting
+  static bool isHlsStream(StreamLink stream, String mediaUrl) =>
+      stream.type.toLowerCase() == 'hls' ||
+      mediaUrl.toLowerCase().contains('.m3u8');
+
+  @visibleForTesting
+  static bool hasValidVideoTrack(VideoPlayerValue value) =>
+      value.isInitialized &&
+      !value.hasError &&
+      value.size.width > 0 &&
+      value.size.height > 0;
+
+  @visibleForTesting
+  static VideoViewType resolvePreferredViewType({
+    required bool compatMode,
+    required bool forcedPlatformView,
+  }) =>
+      (compatMode || forcedPlatformView)
+          ? VideoViewType.platformView
+          : VideoViewType.textureView;
 
   const ModernVideoPlayer({
     super.key,
@@ -81,8 +116,12 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
   String _qualityMode = 'auto';
 
   final Set<String> _failedUrls = {};
+  final Set<String> _triedPlatformViewUrls = {};
   final Map<String, List<StreamLink>> _onDemandStreams = {};
   int _autoDowngradeCount = 0;
+  VideoViewType _activeViewType = VideoViewType.textureView;
+  DateTime? _videoStartedAt;
+  bool _compatRenderMode = ModernVideoPlayer.isCompatRenderEnabled();
 
   DateTime? _bufferingStartedAt;
   final List<DateTime> _recentBufferEvents = [];
@@ -136,6 +175,8 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _activeStream = global.activeStream ?? widget.selectedStream;
     _videoController = vc;
     _pendingController = null;
+    _activeViewType = vc.viewType;
+    _videoStartedAt = DateTime.now();
     _chewieController = _createChewieController(
       vc,
       autoPlay: vc.value.isPlaying,
@@ -204,8 +245,10 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       _autoNextTimer?.cancel();
       _autoNextTimer = null;
       _failedUrls.clear();
+      _triedPlatformViewUrls.clear();
       _onDemandStreams.clear();
       _autoDowngradeCount = 0;
+      _videoStartedAt = null;
       _lastKnownPosition = Duration.zero;
       _lastKnownDuration = Duration.zero;
       _resumedFrom = null;
@@ -389,10 +432,72 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     );
   }
 
+  bool _canFallbackToPlatformView(String mediaUrl) =>
+      !kIsWeb &&
+      _activeViewType == VideoViewType.textureView &&
+      !_triedPlatformViewUrls.contains(mediaUrl);
+
+  String _compatViewLabel() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return 'AVPlayerLayer';
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'SurfaceView';
+    }
+    return 'PlatformView';
+  }
+
+  Future<void> _retryWithPlatformView(
+    StreamLink stream,
+    Duration? seekTo, {
+    required String reason,
+  }) async {
+    _triedPlatformViewUrls.add(stream.playableUrl);
+    TelemetryService.recordPlayerQoE(
+      event: 'video_fallback_platform_view',
+      episodeId: widget.episodeId,
+      quality: stream.quality,
+      driver: stream.driver,
+      detail: reason,
+    );
+    _showTransientNotice('Mencoba mode render kompatibel...', seconds: 3);
+    await _startNativeStream(
+      stream,
+      seekTo: (seekTo != null && seekTo > Duration.zero) ? seekTo : null,
+      forcePlatformView: true,
+      token: ++_initToken,
+    );
+  }
+
+  Future<void> _toggleCompatRenderMode() async {
+    final bool next = !_compatRenderMode;
+    await ModernVideoPlayer.setCompatRenderEnabled(next);
+    if (_isDisposed || !mounted) return;
+    setState(() {
+      _compatRenderMode = next;
+    });
+    _showTransientNotice(
+      next
+          ? 'Mode Render Kompatibel aktif (${_compatViewLabel()})'
+          : 'Mode Render Otomatis aktif',
+      seconds: 3,
+    );
+    final current = _activeStream;
+    if (current != null) {
+      _triedPlatformViewUrls.clear();
+      await _startNativeStream(
+        current,
+        seekTo: _lastKnownPosition > Duration.zero ? _lastKnownPosition : null,
+        token: ++_initToken,
+      );
+    }
+  }
+
   Future<void> _startNativeStream(
     StreamLink stream, {
     Duration? seekTo,
     bool markResumed = false,
+    bool forcePlatformView = false,
     int? token,
   }) async {
     final int runToken = token ?? ++_initToken;
@@ -431,16 +536,25 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       return;
     }
 
+    final VideoViewType targetViewType =
+        ModernVideoPlayer.resolvePreferredViewType(
+      compatMode: _compatRenderMode,
+      forcedPlatformView:
+          forcePlatformView || _triedPlatformViewUrls.contains(mediaUrl),
+    );
+    final bool isHls = ModernVideoPlayer.isHlsStream(stream, mediaUrl);
+
     late final VideoPlayerController controller;
     bool viaProxy = false;
     if (rawUri.scheme == 'file') {
       controller = createFileVideoController(
         rawUri,
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        viewType: targetViewType,
       );
     } else {
       Uri playUri = rawUri;
-      if (stream.type != 'hls') {
+      if (!isHls) {
         final proxied = await LocalVideoProxy.instance.prepareStreamUrl(
           mediaUrl,
           headers: const {'User-Agent': _userAgent},
@@ -454,11 +568,14 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
 
       controller = VideoPlayerController.networkUrl(
         playUri,
-        formatHint: stream.type == 'hls' ? VideoFormat.hls : null,
+        formatHint: isHls ? VideoFormat.hls : null,
         httpHeaders: viaProxy ? const {} : const {'User-Agent': _userAgent},
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+        viewType: targetViewType,
       );
     }
+    _activeViewType = targetViewType;
+    _videoStartedAt = DateTime.now();
     _pendingController = controller;
 
     try {
@@ -469,6 +586,14 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
       }
       await _safeDisposeVideo(controller);
       if (_isDisposed || !mounted || runToken != _initToken) return;
+      if (e is! TimeoutException && _canFallbackToPlatformView(mediaUrl)) {
+        await _retryWithPlatformView(
+          stream,
+          seekTo,
+          reason: 'init_error: $e',
+        );
+        return;
+      }
       _failedUrls.add(mediaUrl);
       TelemetryService.recordPlayerQoE(
         event: 'video_init_fail',
@@ -528,6 +653,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
 
     _videoController = controller;
     _chewieController = chewie;
+    _videoStartedAt = DateTime.now();
     _playerViewId++;
     controller.addListener(_onVideoTick);
     _startStallWatchdog(runToken);
@@ -622,18 +748,35 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
           iconData: Icons.cast_rounded,
           title: 'Putar di TV / PC / Device Lain',
         ),
-        OptionItem(
-          onTap: (ctx) async {
-            Navigator.of(ctx).pop();
-            if (_chewieController?.isFullScreen == true) {
-              _chewieController?.exitFullScreen();
-              await Future<void>.delayed(const Duration(milliseconds: 250));
-            }
-            unawaited(ActivePlayerService.instance.enterOsPictureInPicture());
-          },
-          iconData: Icons.picture_in_picture_rounded,
-          title: 'Mode Layar Mengambang (PiP)',
-        ),
+        if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
+          OptionItem(
+            onTap: (ctx) async {
+              Navigator.of(ctx).pop();
+              if (_chewieController?.isFullScreen == true) {
+                _chewieController?.exitFullScreen();
+                await Future<void>.delayed(const Duration(milliseconds: 250));
+              }
+              unawaited(ActivePlayerService.instance.enterOsPictureInPicture());
+            },
+            iconData: Icons.picture_in_picture_rounded,
+            title: 'Mode Layar Mengambang (PiP)',
+          ),
+        if (!kIsWeb)
+          OptionItem(
+            onTap: (ctx) async {
+              Navigator.of(ctx).pop();
+              if (_chewieController?.isFullScreen == true) {
+                _chewieController?.exitFullScreen();
+                await Future<void>.delayed(const Duration(milliseconds: 250));
+              }
+              if (mounted) await _toggleCompatRenderMode();
+            },
+            iconData: Icons.layers_rounded,
+            title: 'Mode Render Kompatibel',
+            subtitle: _compatRenderMode
+                ? 'Aktif (${_compatViewLabel()})'
+                : 'Otomatis (Gunakan jika layar hitam)',
+          ),
         OptionItem(
           onTap: (ctx) {
             Navigator.of(ctx).pop();
@@ -706,6 +849,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
             ElevatedButton.icon(
               onPressed: () {
                 _failedUrls.clear();
+                _triedPlatformViewUrls.clear();
                 _bootInitialPlayback(forceRefresh: true);
               },
               icon: const Icon(Icons.refresh, size: 16),
@@ -723,19 +867,66 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
     _stallCheckTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_isDisposed || !mounted || token != _initToken) return;
       final vc = _videoController;
-      if (vc == null || !vc.value.isInitialized) return;
+      if (vc == null) return;
 
       final v = vc.value;
       if (v.hasError) {
         _stallCheckTimer?.cancel();
         final failed = _activeStream;
         if (failed != null) {
+          if (_canFallbackToPlatformView(failed.playableUrl)) {
+            unawaited(
+              _retryWithPlatformView(
+                failed,
+                _lastKnownPosition,
+                reason: v.errorDescription ?? 'playback_error',
+              ),
+            );
+            return;
+          }
           _failedUrls.add(failed.playableUrl);
           _failoverFrom(
             failed,
             _lastKnownPosition,
             token,
             reason: 'Stream bermasalah, beralih ke cadangan...',
+          );
+        }
+        return;
+      }
+      if (!v.isInitialized) return;
+
+      if (!ModernVideoPlayer.hasValidVideoTrack(v) &&
+          _videoStartedAt != null &&
+          DateTime.now().difference(_videoStartedAt!) >=
+              const Duration(seconds: 4)) {
+        _stallCheckTimer?.cancel();
+        final failed = _activeStream;
+        if (failed != null) {
+          if (_canFallbackToPlatformView(failed.playableUrl)) {
+            unawaited(
+              _retryWithPlatformView(
+                failed,
+                _lastKnownPosition,
+                reason: 'zero_size_${v.size.width}x${v.size.height}',
+              ),
+            );
+            return;
+          }
+          TelemetryService.recordPlayerQoE(
+            event: 'video_zero_size',
+            episodeId: widget.episodeId,
+            quality: failed.quality,
+            driver: failed.driver,
+            detail: 'size=${v.size.width}x${v.size.height} viewType=$_activeViewType',
+          );
+          _failedUrls.add(failed.playableUrl);
+          _failoverFrom(
+            failed,
+            _lastKnownPosition,
+            token,
+            reason:
+                'Gambar tidak tampil di perangkat ini, mencoba server/kualitas lain...',
           );
         }
         return;
@@ -1392,6 +1583,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                     _qualityMode = 'auto';
                     _autoDowngradeCount = 0;
                     _failedUrls.clear();
+                    _triedPlatformViewUrls.clear();
                     final order = await _detectQualityOrder('auto');
                     final list = widget.episode.orderedPlayableStreams(
                       qualityOrder: order,
@@ -1464,6 +1656,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                           .toList();
                       if (list.isNotEmpty) {
                         _failedUrls.clear();
+                        _triedPlatformViewUrls.clear();
                         await _handleManualStreamSelection(list.first);
                       }
                     },
@@ -1565,6 +1758,7 @@ class _ModernVideoPlayerState extends State<ModernVideoPlayer> {
                   ElevatedButton.icon(
                     onPressed: () {
                       _failedUrls.clear();
+                      _triedPlatformViewUrls.clear();
                       _bootInitialPlayback(forceRefresh: true);
                     },
                     icon: const Icon(Icons.refresh, size: 16),
