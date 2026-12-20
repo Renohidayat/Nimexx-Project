@@ -132,6 +132,13 @@ import UserNotifications
             result(granted)
           }
         }
+      case "setVoiceAudioRoute":
+        let args = call.arguments as? [String: Any]
+        let speaker = (args?["speaker"] as? Bool) ?? true
+        result(self.configureVoiceAudioSession(preferSpeaker: speaker))
+      case "restorePlaybackAudioRoute":
+        self.configurePlaybackAudioSession()
+        result(true)
       case "canUseBiometrics":
         let context = LAContext()
         var error: NSError?
@@ -259,9 +266,45 @@ import UserNotifications
     configurePlaybackAudioSession()
   }
 
+  private func configureVoiceAudioSession(preferSpeaker: Bool) -> Bool {
+    let session = AVAudioSession.sharedInstance()
+    do {
+      var options: AVAudioSession.CategoryOptions = [
+        .mixWithOthers,
+        .allowBluetooth,
+        .allowBluetoothA2DP,
+        .allowAirPlay,
+      ]
+      if preferSpeaker {
+        options.insert(.defaultToSpeaker)
+      }
+      try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+
+      let hasExternalOutput = session.currentRoute.outputs.contains { port in
+        switch port.portType {
+        case .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .headphones, .usbAudio:
+          return true
+        default:
+          return false
+        }
+      }
+      if preferSpeaker && !hasExternalOutput {
+        try session.overrideOutputAudioPort(.speaker)
+      } else {
+        try session.overrideOutputAudioPort(.none)
+      }
+      try session.setActive(true)
+      return true
+    } catch {
+      NSLog("Nimexx voice AVAudioSession setup failed: \(error.localizedDescription)")
+      return false
+    }
+  }
+
   private func configurePlaybackAudioSession() {
     let session = AVAudioSession.sharedInstance()
     do {
+      try session.overrideOutputAudioPort(.none)
       try session.setCategory(.playback, mode: .moviePlayback)
       try session.setActive(true)
     } catch {

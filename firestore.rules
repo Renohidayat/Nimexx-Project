@@ -259,10 +259,7 @@ service cloud.firestore {
         callId.matches('^.*__' + request.auth.uid + '$') ||
         (resource != null && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid))
       );
-      allow list: if isSignedIn() && (
-        resource.data.callerUid == request.auth.uid ||
-        resource.data.calleeUid == request.auth.uid
-      );
+      allow list: if isSignedIn() && resource.data.calleeUid == request.auth.uid;
       allow create, update: if isSignedIn() &&
         (request.resource.data.callerUid == request.auth.uid ||
          request.resource.data.calleeUid == request.auth.uid) &&

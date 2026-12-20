@@ -549,11 +549,23 @@ class _PlayerOverlayShellState extends State<PlayerOverlayShell> {
                         ),
                         const SizedBox(width: 8),
                         InkWell(
-                          onTap: () {
+                          onTap: () async {
                             if (voice.isVoiceJoined) {
-                              unawaited(voice.toggleMicMute());
+                              await voice.toggleMicMute();
                             } else {
-                              unawaited(voice.joinVoice(roomId: party.roomId));
+                              final ok =
+                                  await voice.joinVoice(roomId: party.roomId);
+                              if (!ok &&
+                                  ctx.mounted &&
+                                  voice.lastError != null &&
+                                  voice.lastError!.isNotEmpty) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(voice.lastError!),
+                                    duration: const Duration(seconds: 4),
+                                  ),
+                                );
+                              }
                             }
                           },
                           borderRadius: BorderRadius.circular(999),
@@ -564,23 +576,31 @@ class _PlayerOverlayShellState extends State<PlayerOverlayShell> {
                             ),
                             decoration: BoxDecoration(
                               color: voice.isVoiceJoined
-                                  ? (voice.isMicMuted
-                                      ? Colors.amber.withValues(alpha: 0.25)
-                                      : Colors.green.withValues(alpha: 0.3))
+                                  ? (voice.hasFailedPeer
+                                      ? Colors.redAccent.withValues(alpha: 0.3)
+                                      : (voice.isMicMuted ||
+                                              voice.isConnectingPeers)
+                                          ? Colors.amber.withValues(alpha: 0.25)
+                                          : Colors.green.withValues(alpha: 0.3))
                                   : Colors.white.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Icon(
                               voice.isVoiceJoined
-                                  ? (voice.isMicMuted
-                                      ? Icons.mic_off_rounded
-                                      : Icons.mic_rounded)
+                                  ? (voice.hasFailedPeer
+                                      ? Icons.error_outline_rounded
+                                      : voice.isMicMuted
+                                          ? Icons.mic_off_rounded
+                                          : Icons.mic_rounded)
                                   : Icons.headset_mic_rounded,
                               size: 13,
                               color: voice.isVoiceJoined
-                                  ? (voice.isMicMuted
-                                      ? Colors.amber
-                                      : Colors.greenAccent)
+                                  ? (voice.hasFailedPeer
+                                      ? Colors.redAccent
+                                      : (voice.isMicMuted ||
+                                              voice.isConnectingPeers)
+                                          ? Colors.amber
+                                          : Colors.greenAccent)
                                   : Colors.white70,
                             ),
                           ),
@@ -790,26 +810,48 @@ class _PlayerOverlayShellState extends State<PlayerOverlayShell> {
                             const SizedBox(width: 6),
                             _fsBarPill(
                               icon: voice.isVoiceJoined
-                                  ? (voice.isMicMuted
-                                      ? Icons.mic_off_rounded
-                                      : Icons.mic_rounded)
+                                  ? (voice.hasFailedPeer
+                                      ? Icons.error_outline_rounded
+                                      : voice.isMicMuted
+                                          ? Icons.mic_off_rounded
+                                          : Icons.mic_rounded)
                                   : Icons.headset_mic_rounded,
                               label: voice.isVoiceJoined
-                                  ? (voice.isMicMuted ? 'Bisu' : 'Mic On')
+                                  ? (voice.hasFailedPeer
+                                      ? 'Gagal'
+                                      : voice.isConnectingPeers
+                                          ? 'Sambung...'
+                                          : voice.isMicMuted
+                                              ? 'Bisu'
+                                              : 'Mic On')
                                   : 'Voice',
                               active: voice.isVoiceJoined,
                               highlightColor: voice.isVoiceJoined
-                                  ? (voice.isMicMuted
-                                      ? Colors.amber
-                                      : Colors.greenAccent)
+                                  ? (voice.hasFailedPeer
+                                      ? Colors.redAccent
+                                      : (voice.isMicMuted ||
+                                              voice.isConnectingPeers)
+                                          ? Colors.amber
+                                          : Colors.greenAccent)
                                   : null,
-                              onTap: () {
+                              onTap: () async {
                                 if (voice.isVoiceJoined) {
-                                  unawaited(voice.toggleMicMute());
+                                  await voice.toggleMicMute();
                                 } else {
-                                  unawaited(
-                                    voice.joinVoice(roomId: party.roomId),
+                                  final ok = await voice.joinVoice(
+                                    roomId: party.roomId,
                                   );
+                                  if (!ok &&
+                                      context.mounted &&
+                                      voice.lastError != null &&
+                                      voice.lastError!.isNotEmpty) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(voice.lastError!),
+                                        duration: const Duration(seconds: 4),
+                                      ),
+                                    );
+                                  }
                                 }
                                 _scheduleFsBarHide();
                               },

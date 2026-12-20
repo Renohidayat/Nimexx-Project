@@ -142,6 +142,28 @@ class DevicePlatformService {
     }
   }
 
+  Future<bool> setVoiceAudioRoute({required bool speaker}) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('setVoiceAudioRoute', {
+            'speaker': speaker,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> restorePlaybackAudioRoute() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return false;
+    try {
+      return await _channel.invokeMethod<bool>('restorePlaybackAudioRoute') ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> updateMediaNotification({
     required String title,
     required String subtitle,

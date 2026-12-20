@@ -277,20 +277,31 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                     listenable: WatchPartyVoiceService.instance,
                     builder: (_, __) {
                       final voice = WatchPartyVoiceService.instance;
-                      final peers = voice.peers;
+                      final accentColor = !voice.isVoiceJoined
+                          ? NimexxColors.accentBright
+                          : voice.hasFailedPeer
+                              ? Colors.redAccent
+                              : (voice.isConnectingPeers || voice.isMicMuted)
+                                  ? Colors.amber
+                                  : Colors.greenAccent;
+                      final bgColor = !voice.isVoiceJoined
+                          ? NimexxColors.surfaceElevated
+                          : voice.hasFailedPeer
+                              ? const Color(0xFF2A1517)
+                              : voice.isConnectingPeers
+                                  ? const Color(0xFF282012)
+                                  : const Color(0xFF13261F);
                       return Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: voice.isVoiceJoined
-                              ? const Color(0xFF13261F)
-                              : NimexxColors.surfaceElevated,
+                          color: bgColor,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: voice.isVoiceJoined
-                                ? Colors.greenAccent.withValues(alpha: 0.45)
+                                ? accentColor.withValues(alpha: 0.45)
                                 : Colors.white.withValues(alpha: 0.1),
                           ),
                         ),
@@ -301,23 +312,19 @@ class _WatchPartySheetState extends State<_WatchPartySheet> {
                               children: [
                                 Icon(
                                   voice.isVoiceJoined
-                                      ? (voice.isMicMuted
-                                          ? Icons.mic_off_rounded
-                                          : Icons.mic_rounded)
+                                      ? (voice.hasFailedPeer
+                                          ? Icons.error_outline_rounded
+                                          : voice.isMicMuted
+                                              ? Icons.mic_off_rounded
+                                              : Icons.mic_rounded)
                                       : Icons.headset_mic_rounded,
                                   size: 18,
-                                  color: voice.isVoiceJoined
-                                      ? (voice.isMicMuted
-                                          ? Colors.amber
-                                          : Colors.greenAccent)
-                                      : NimexxColors.accentBright,
+                                  color: accentColor,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    voice.isVoiceJoined
-                                        ? 'Open Voice Aktif • ${peers.length} di voice'
-                                        : 'Open Voice (${peers.length} bergabung)',
+                                    voice.statusLabel(),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 12,

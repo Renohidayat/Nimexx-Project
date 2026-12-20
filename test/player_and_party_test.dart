@@ -381,6 +381,117 @@ void main() {
     expect(bCaller, isFalse);
   });
 
+  test('WatchPartyVoiceService queues early offers and parses TURN servers safely', () {
+    expect(
+      WatchPartyVoiceService.classifyIncomingOffer(
+        sessionId: 0,
+        lastHandledSessionId: null,
+        peerActive: true,
+      ),
+      'ignore',
+    );
+    expect(
+      WatchPartyVoiceService.classifyIncomingOffer(
+        sessionId: 100,
+        lastHandledSessionId: null,
+        peerActive: false,
+      ),
+      'queue',
+    );
+    expect(
+      WatchPartyVoiceService.classifyIncomingOffer(
+        sessionId: 100,
+        lastHandledSessionId: 100,
+        peerActive: true,
+      ),
+      'ignore',
+    );
+    expect(
+      WatchPartyVoiceService.classifyIncomingOffer(
+        sessionId: 105,
+        lastHandledSessionId: 100,
+        peerActive: true,
+      ),
+      'accept',
+    );
+
+    final servers = WatchPartyVoiceService.buildIceServers(
+      turnUrl: 'turn:relay.example.com:3478, turns:relay.example.com:5349',
+      turnUsername: 'demo',
+      turnCredential: 'secret',
+      remoteIceServers: [
+        {
+          'urls': ['turn:remote.example.com:3478'],
+          'username': 'u1',
+          'credential': 'p1',
+        },
+        {'urls': ''},
+        'invalid',
+      ],
+    );
+    expect(servers.length, 6); // 4 default STUN + env TURN + valid remote TURN
+    expect(
+      servers[4]['urls'],
+      ['turn:relay.example.com:3478', 'turns:relay.example.com:5349'],
+    );
+    expect(servers[4]['username'], 'demo');
+    expect(servers[5]['urls'], ['turn:remote.example.com:3478']);
+  });
+
+  test('WatchPartyVoiceService status labels reflect real WebRTC state', () {
+    expect(
+      WatchPartyVoiceService.formatVoiceStatus(
+        isVoiceJoined: false,
+        totalPeers: 1,
+        otherPeers: 1,
+        connectedPeers: 0,
+        failedPeers: 0,
+      ),
+      'Open Voice (1 bergabung)',
+    );
+    expect(
+      WatchPartyVoiceService.formatVoiceStatus(
+        isVoiceJoined: true,
+        totalPeers: 1,
+        otherPeers: 0,
+        connectedPeers: 0,
+        failedPeers: 0,
+      ),
+      'Open Voice Aktif • Menunggu teman',
+    );
+    expect(
+      WatchPartyVoiceService.formatVoiceStatus(
+        isVoiceJoined: true,
+        totalPeers: 2,
+        otherPeers: 1,
+        connectedPeers: 0,
+        failedPeers: 0,
+      ),
+      'Menyambungkan suara...',
+    );
+    expect(
+      WatchPartyVoiceService.formatVoiceStatus(
+        isVoiceJoined: true,
+        totalPeers: 2,
+        otherPeers: 1,
+        connectedPeers: 1,
+        failedPeers: 0,
+      ),
+      'Voice Terhubung • 1/1 teman',
+    );
+    expect(
+      WatchPartyVoiceService.formatVoiceStatus(
+        isVoiceJoined: true,
+        totalPeers: 2,
+        otherPeers: 1,
+        connectedPeers: 0,
+        failedPeers: 1,
+        compact: true,
+      ),
+      'Voice Gagal',
+    );
+  });
+
   testWidgets(
     'PlayerOverlayShell clears fullscreen icon in inline mode and exposes brightness, volume & Nobar chat in fullscreen',
     (tester) async {
