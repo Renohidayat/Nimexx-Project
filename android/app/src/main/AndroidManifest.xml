@@ -71,6 +71,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Nonaktifkan Impeller (Vulkan) di Android agar VideoPlayer TextureView
+             tidak layar hitam pada emulator & tablet GPU MediaTek/Unisoc/Mali. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
 
         <!-- Firebase Messaging Custom Default Icon, Color & Channel -->
         <meta-data

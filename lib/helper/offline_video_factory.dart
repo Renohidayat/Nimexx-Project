@@ -7,8 +7,10 @@ import 'offline_video_factory_stub.dart'
 VideoPlayerController createFileVideoController(
   Uri fileUri, {
   VideoPlayerOptions? videoPlayerOptions,
+  VideoViewType viewType = VideoViewType.textureView,
 }) =>
     impl.createFileVideoControllerImpl(
       fileUri,
       videoPlayerOptions: videoPlayerOptions,
+      viewType: viewType,
     );
